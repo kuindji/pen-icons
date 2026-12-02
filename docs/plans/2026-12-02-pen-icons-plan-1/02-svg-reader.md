@@ -28,8 +28,12 @@ Policy: `XMLValidator.validate` for well-formedness; exactly one top-level
 element, else `malformed`; a `DOCTYPE` with an internal subset (`[`) is
 `malformed`; the parser runs with `processEntities: false`,
 `preserveOrder: true`, `ignoreAttributes: false`, `attributeNamePrefix: ""`.
+Because entities are off, `parseSvg` decodes attribute values itself, once:
+numeric character references (`&#32;`, `&#x20;`) and the five predefined
+entities (`&lt; &gt; &amp; &quot; &apos;`); any other `&name;` is
+`malformed`.
 
-- [ ] **Step 1: Write failing tests**: Lucide's `calendar.svg` text (read from `node_modules/lucide-static/icons/calendar.svg`, which starts with a `<!-- @license -->` comment) parses to root `svg` with children `path, path, rect, path` in order and `rect.attrs.rx === "2"`; `"<svg"` → `malformed`; `"<svg/><svg/>"` → `malformed`; `<!DOCTYPE svg [<!ENTITY a "b">]><svg/>` → `malformed`; `"<html/>"` → `not-svg`; a document with `<?xml ...?>` and a plain `<!DOCTYPE svg PUBLIC ...>` parses.
+- [ ] **Step 1: Write failing tests**: Lucide's `calendar.svg` text (read from `node_modules/lucide-static/icons/calendar.svg`, which starts with a `<!-- @license -->` comment) parses to root `svg` with children `path, path, rect, path` in order and `rect.attrs.rx === "2"`; `"<svg"` → `malformed`; `"<svg/><svg/>"` → `malformed`; `<!DOCTYPE svg [<!ENTITY a "b">]><svg/>` → `malformed`; `"<html/>"` → `not-svg`; a document with `<?xml ...?>` and a plain `<!DOCTYPE svg PUBLIC ...>` parses; `d="M0&#32;0L12&#x20;0"` decodes to `M0 0L12 0`; `d="M0 0&foo;"` → `malformed`.
 - [ ] **Step 2: Run** `bun test ./tests/svg/xml.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** both files.
 - [ ] **Step 4: Run** the test file. Expected: PASS.
