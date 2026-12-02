@@ -122,7 +122,9 @@ Rules:
   does not, and neither does a fully transparent paint: `transparent`, a
   colour with alpha 0 (`#0000`, `#00000000`, `rgba(…, 0)`, `hsla(…, 0)`),
   an inherited or own `fill-opacity`/`stroke-opacity` of 0 for that paint, or `opacity` 0 on the
-  element or an ancestor (each removes only the paint it applies to); a stroke width of 0 means no stroke. `display: none` on an
+  element or an ancestor (each removes only the paint it applies to); a stroke width of 0 means no stroke. `display` and `opacity` are read
+  from the attribute and the inline `style` with the same precedence
+  (style wins). `display: none` on an
   element skips it and its whole subtree; `visibility: hidden` is inherited
   but a descendant with `visibility: visible` is drawn. An element with
   neither fill nor stroke is dropped (Tabler's invisible bounding path).
@@ -145,8 +147,11 @@ Rules:
   `SvgError.element`.
 - **`circle`** is set for `circle` elements whose full matrix has no skew
   and equal axis scale.
-- **Zero size.** A `rect`, `circle` or `ellipse` with a zero (or negative)
-  width, height or radius is skipped, as SVG does not render it.
+- **Zero size.** A `rect` with a zero `width` or `height`, a `circle` with
+  a zero `r`, or an `ellipse` with a zero used `rx` or `ry` is skipped, as
+  SVG does not render it. A `rect`'s corner radii never cause a skip: zero
+  radii give square corners. (Negative sizes are already rejected by the
+  units rule.)
 - **`line` elements** get `paint.fill = false` whatever their `fill` (SVG
   never fills a `line`).
 - **Limits.** After the full matrix, any non-finite coordinate or one
@@ -161,7 +166,7 @@ Rules:
   - `<g transform="translate(10 0)"><g transform="scale(2)"><path d="M1 1h1" stroke="#000"/></g></g>` in a 24 box → `[12,2]` to `[14,2]`.
   - `<g stroke="currentColor" fill="none"><path d="M0 0h1"/></g>` → stroke true, fill false; `<path style="fill:none;stroke:red;stroke-width:3" d="M0 0h1"/>` → width 3; `stroke-width="0"` with no fill → dropped.
   - `<g fill="none" stroke="currentColor"><path d="M2 2h8v8h-8z" fill="inherit"/></g>` → fill false; the same with `style="fill:inherit"` → fill false; `fill="initial"` under that `g` → fill true.
-  - `<g display="none"><path d="M0 0h1" stroke="#000" display="inline"/></g>` → no shapes; `<g visibility="hidden"><path … visibility="visible"/></g>` → one shape.
+  - `<g display="none"><path d="M0 0h1" stroke="#000" display="inline"/></g>` → no shapes; `<g display="inline" style="display:none">` around a path → no shapes; `<g style="opacity:0">` around a filled path → no shapes; `<rect width="6" height="4" rx="0" fill="#000"/>` → one shape with four corners; `<g visibility="hidden"><path … visibility="visible"/></g>` → one shape.
   - Tabler filled `heart` → one shape, fill true, stroke false; the invisible `M0 0h24v24H0z` path is dropped.
   - `<line x1="0" y1="0" x2="12" y2="0" stroke="#000"/>` (default fill black) → `fill: false`.
   - `<rect width="24" height="24" fill="transparent"/>` → dropped; `<path d="M2 2h8v8h-8z" fill="#000" fill-opacity="0" stroke="#000"/>` → stroke true, fill false.
