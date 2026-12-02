@@ -40,10 +40,11 @@ HTML-escaped. Failed icons show their error in the row. A header names Pen
 Icons and links the website.
 
 CLI: `pen-icons preview [--config <file>] [--out <file>] [--indices]`,
-default `--out pen-icons-preview.html` beside the config; prints the
-written path.
+default `--out pen-icons-preview.html` beside the config. It always writes
+the full sheet and prints its path; it returns 1 when any icon failed (its
+row shows the error), 0 otherwise, 2 on a config error.
 
-- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, positioned from the subpaths' centroids scaled ×4; with a hatched icon that has both `base` and `sized`, every `id="…"` in the document is unique and every `url(#…)` resolves to an id inside its own `<svg>`; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0; with an override `lucide/calendar: { hatch: "none" }`, both the preview's drawings of `calendar` and the generated `svg/lucide/calendar.svg` have no `<clipPath`, and the preview's index roles show no `body`.
+- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, positioned from the subpaths' centroids scaled ×4; with a hatched icon that has both `base` and `sized`, every `id="…"` in the document is unique and every `url(#…)` resolves to an id inside its own `<svg>`; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0; with a custom icon containing `<text>` beside a valid one, it writes both rows (the failed one with its error) and returns 1; with an override `lucide/calendar: { hatch: "none" }`, both the preview's drawings of `calendar` and the generated `svg/lucide/calendar.svg` have no `<clipPath`, and the preview's index roles show no `body`.
 - [ ] **Step 2: Run** `bun test ./tests/preview.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** `previewHtml` and the command.
 - [ ] **Step 4: Run** the file. Expected: PASS.
