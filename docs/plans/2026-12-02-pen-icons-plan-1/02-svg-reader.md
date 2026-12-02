@@ -110,7 +110,9 @@ Rules:
   `foreignObject`, gradients, `pattern`, `clipPath`, `mask`, `filter`, …)
   throws `unsupported-element`. `clip-path`, `mask`, `filter`, or a paint of
   `url(...)`, given as an attribute or in the inline `style`, throws
-  `unsupported-attribute`.
+  `unsupported-attribute`; so do `transform`, `transform-origin` and
+  `transform-box` in the inline `style` (only the `transform` attribute is
+  read, so CSS that would move the glyph is refused, never ignored).
 - **Paint.** `fill`, `stroke`, `stroke-width`, `fill-rule`, `visibility`,
   `fill-opacity`, `stroke-opacity`, `stroke-dasharray` from attributes and from the inline `style` (style wins), inherited down
   the tree. The keywords `inherit` (and `unset`, which is `inherit` for
@@ -128,9 +130,10 @@ Rules:
   of the element's full matrix. The source width is a number, optionally
   with `px`, or a percentage of the source viewport's normalised diagonal
   `sqrt((w² + h²) / 2)`; any other unit, or a negative value, throws
-  `unsupported-attribute` naming the element. Shape geometry (`x`, `y`,
-  `width`, `height`, `cx`, `cy`, `r`, `rx`, `ry`, `x1`…`y2`) follows the same
-  rule, with percentages of the viewport width for x-axis values, height
+  `unsupported-attribute` naming the element. Shape geometry goes through
+  the same unit parser: positions (`x`, `y`, `cx`, `cy`, `x1`…`y2`) may be
+  negative; sizes (`width`, `height`, `r`, `rx`, `ry`) may not, and zero
+  sizes follow the zero-size rule. Percentages use percentages of the viewport width for x-axis values, height
   for y-axis values and the normalised diagonal for `r`.
 - **Dashes.** A visible stroke whose resolved `stroke-dasharray` is
   anything but `none` (or all zeros) throws `unsupported-attribute` naming
@@ -163,8 +166,11 @@ Rules:
   - `<line x1="0" y1="0" x2="12" y2="0" stroke="#000"/>` (default fill black) → `fill: false`.
   - `<rect width="24" height="24" fill="transparent"/>` → dropped; `<path d="M2 2h8v8h-8z" fill="#000" fill-opacity="0" stroke="#000"/>` → stroke true, fill false.
   - `<g fill-opacity="0"><rect width="10" height="10" fill="#000" stroke="#000"/></g>` → fill false, stroke true; the same rect with its own `fill-opacity="1"` → fill true.
-  - `<g stroke-dasharray="3 3"><circle cx="12" cy="12" r="8" fill="none" stroke="#000"/></g>` → `unsupported-attribute` naming `circle#0`; `stroke-dasharray="none"` → accepted.
-  - `<rect width="50%" height="50%" fill="#000"/>` in a 24 box → 12 × 12; `width="2em"` → `unsupported-attribute`.
+  - `<g stroke-dasharray="3 3"><circle cx="12" cy="12" r="8" fill="none" stroke="#000"/></g>` → `unsupported-attribute` naming `circle#1` (the `g` is `#0`); `stroke-dasharray="none"` → accepted.
+  - `<rect width="50%" height="50%" fill="#000"/>` in a 24 box → 12 × 12; `width="2em"` → `unsupported-attribute`; `width="-2"` → `unsupported-attribute`.
+  - `<svg viewBox="-12 -12 24 24"><circle cx="-4" cy="0" r="3" fill="#000"/></svg>` → centre `(8, 12)`, radius 3.
+  - `<g transform="translate(2 0)" style="transform:translateX(12px)">` around a path → `unsupported-attribute` naming the `g`.
+  - `<path d="M2 2H10M20 20" stroke="#000" fill="none"/>` → two subpaths, the second a single point (kept so indices stay stable; the importer marks it `ignored`).
   - `stroke-width="2px"` → 2; `stroke-width="10%"` in a 24 box → 2.4; `style="stroke-width:1em"` → `unsupported-attribute`.
   - `<rect width="6" height="10" rx="8" stroke="#000"/>` → every point inside `[0,6]×[0,10]`, corner radii 3 (x) and 5 (y); `<rect … rx="2"/>` alone → `ry` 2; `<circle r="0" stroke="#000"/>` → no shape.
   - `<g transform="scale(1e155)"><path d="M0 0L1 1" stroke="#000"/></g>` → `out-of-range`; a path to `(500, 0)` in a 24 box → `out-of-range`; a path of 20 001 `L` points → `too-complex`.

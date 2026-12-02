@@ -369,6 +369,7 @@ interface Style<S> {
     validate(raw: unknown, path: string): S;
     lineWidth(settings: S): number; // the importer scales source strokes to it
     draw(art: Art, settings: S, ctx: { seed: string; size: number | undefined; idPrefix: string }): string;
+    work(art: Art, settings: S, size: number | undefined): number; // estimated points, checked against a budget before draw
 }
 ```
 

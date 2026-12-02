@@ -80,11 +80,13 @@ text of the installed package; `custom` reads "Your own SVGs: your licence."
   an entry of its parent directory (`readdir`, case-sensitive compare); a
   hard-linked stale name is an entry of its own, so only that name is
   unlinked. One exception: when a stale path equals a new path after case
-  folding and `readdir` lists the old spelling but not the new one, the two
-  are one entry on a case-insensitive volume: the stale path is not
+  folding, `readdir` lists the old spelling but not the new one, and
+  `lstat` of the new spelling succeeds, the two are one entry on a
+  case-insensitive volume: the stale path is not
   removed, and the new path is written (temp file and rename, even when its
   bytes match) so the entry takes the new spelling. On a case-sensitive
-  volume both spellings are entries, so the old one is removed as usual.
+  volume `lstat` of the not-yet-written new spelling fails, so the new file
+  is written and the old one removed as usual (and `check` reports both).
 - **Output directory.** `outDir` itself must not be a symlink (`lstat`
   before `realpath` or reading its manifest) → `OutputError` `symlink`.
 - **Containment.** Every path must resolve inside `realpath(outDir)`; no existing component
