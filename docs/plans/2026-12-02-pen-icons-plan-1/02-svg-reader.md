@@ -111,15 +111,15 @@ Rules:
   throws `unsupported-element`. `clip-path`, `mask`, `filter`, or a paint of
   `url(...)`, given as an attribute or in the inline `style`, throws
   `unsupported-attribute`.
-- **Paint.** `fill`, `stroke`, `stroke-width`, `fill-rule`, `visibility`
-  from attributes and from the inline `style` (style wins), inherited down
+- **Paint.** `fill`, `stroke`, `stroke-width`, `fill-rule`, `visibility`,
+  `fill-opacity`, `stroke-opacity`, `stroke-dasharray` from attributes and from the inline `style` (style wins), inherited down
   the tree. The keywords `inherit` (and `unset`, which is `inherit` for
   these properties) take the parent's resolved value; `initial` takes the
   SVG default. SVG defaults: fill black, stroke none, width 1, `nonzero`,
   `visible`. Any colour, `currentColor` included, counts as paint; `none`
   does not, and neither does a fully transparent paint: `transparent`, a
   colour with alpha 0 (`#0000`, `#00000000`, `rgba(…, 0)`, `hsla(…, 0)`),
-  `fill-opacity`/`stroke-opacity` 0 for that paint, or `opacity` 0 on the
+  an inherited or own `fill-opacity`/`stroke-opacity` of 0 for that paint, or `opacity` 0 on the
   element or an ancestor (each removes only the paint it applies to); a stroke width of 0 means no stroke. `display: none` on an
   element skips it and its whole subtree; `visibility: hidden` is inherited
   but a descendant with `visibility: visible` is drawn. An element with
@@ -128,7 +128,14 @@ Rules:
   of the element's full matrix. The source width is a number, optionally
   with `px`, or a percentage of the source viewport's normalised diagonal
   `sqrt((w² + h²) / 2)`; any other unit, or a negative value, throws
-  `unsupported-attribute` naming the element.
+  `unsupported-attribute` naming the element. Shape geometry (`x`, `y`,
+  `width`, `height`, `cx`, `cy`, `r`, `rx`, `ry`, `x1`…`y2`) follows the same
+  rule, with percentages of the viewport width for x-axis values, height
+  for y-axis values and the normalised diagonal for `r`.
+- **Dashes.** A visible stroke whose resolved `stroke-dasharray` is
+  anything but `none` (or all zeros) throws `unsupported-attribute` naming
+  the element: the pen draws continuous lines, and a dashed outline drawn
+  solid would change the icon.
 - **Naming.** `element` is `<tag>#<n>`, `n` the element's index among all
   elements below the root in depth-first document order (skipped ones
   counted), e.g. `path#3`; errors carry the same string in
@@ -155,6 +162,9 @@ Rules:
   - Tabler filled `heart` → one shape, fill true, stroke false; the invisible `M0 0h24v24H0z` path is dropped.
   - `<line x1="0" y1="0" x2="12" y2="0" stroke="#000"/>` (default fill black) → `fill: false`.
   - `<rect width="24" height="24" fill="transparent"/>` → dropped; `<path d="M2 2h8v8h-8z" fill="#000" fill-opacity="0" stroke="#000"/>` → stroke true, fill false.
+  - `<g fill-opacity="0"><rect width="10" height="10" fill="#000" stroke="#000"/></g>` → fill false, stroke true; the same rect with its own `fill-opacity="1"` → fill true.
+  - `<g stroke-dasharray="3 3"><circle cx="12" cy="12" r="8" fill="none" stroke="#000"/></g>` → `unsupported-attribute` naming `circle#0`; `stroke-dasharray="none"` → accepted.
+  - `<rect width="50%" height="50%" fill="#000"/>` in a 24 box → 12 × 12; `width="2em"` → `unsupported-attribute`.
   - `stroke-width="2px"` → 2; `stroke-width="10%"` in a 24 box → 2.4; `style="stroke-width:1em"` → `unsupported-attribute`.
   - `<rect width="6" height="10" rx="8" stroke="#000"/>` → every point inside `[0,6]×[0,10]`, corner radii 3 (x) and 5 (y); `<rect … rx="2"/>` alone → `ry` 2; `<circle r="0" stroke="#000"/>` → no shape.
   - `<g transform="scale(1e155)"><path d="M0 0L1 1" stroke="#000"/></g>` → `out-of-range`; a path to `(500, 0)` in a 24 box → `out-of-range`; a path of 20 001 `L` points → `too-complex`.
