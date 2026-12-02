@@ -9,7 +9,7 @@ one to build and tune, one to apply the owner's feedback.
 `DrawnIcon` (`src/draw.ts`); `importSvg`, `SubpathInfo`,
 `DEFAULT_THRESHOLDS` (`src/svg/import.ts`); `penForSize`
 (`src/styles/pen/style.ts`); `openPack`, `PackId`; `loadConfig`;
-`generate`, `drawRequestFor` (`src/generate/request.ts`); `main` (`src/cli/main.ts`).
+`generate`, `drawRequestFor` (`src/generate/request.ts`); `utf8ToBase64`, `base64ToUtf8` (`src/base64.ts`); `main` (`src/cli/main.ts`).
 
 **Produces:** `previewHtml`, the `preview` command, the sample lists, an
 all-icons check, tuned thresholds and size factors, and the owner's sign-off.
@@ -34,7 +34,8 @@ drawing gets its own id prefix through `reprefixIds` (`<row>-<band>-<base|sized>
 With `indices`, a 96 px panel per row draws the imported subpaths
 (`SubpathInfo.pts`, already in the 24 box) as plain polylines (closed back to the first point when
 `SubpathInfo.closed`) with each index at its centroid, coloured by role. The source SVG is never inlined:
-it is shown as `<img src="data:image/svg+xml;base64,…">`, which browsers
+it is shown as `<img src="data:image/svg+xml;base64,…">` (the source's UTF-8
+bytes from `TextEncoder`, base64-encoded with `utf8ToBase64` from `src/base64.ts`, never `btoa` on the string), which browsers
 render without scripts or external loads. Names, titles and errors are
 HTML-escaped. Failed icons show their error in the row. A header names Pen
 Icons and links the website.
@@ -46,7 +47,7 @@ one row of its own with the error (for a missing package, the install
 command); the other packs' rows stay. It returns 1 when any icon or pack
 failed, 0 otherwise, 2 on a config error.
 
-- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, a closed square's polyline ends at its first point and an open path's does not, positioned from the subpaths' centroids scaled ×4; with a hatched icon that has both `base` and `sized`, every `id="…"` in the document is unique and every `url(#…)` resolves to an id inside its own `<svg>`; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0; with a custom icon containing `<text>` beside a valid one, it writes both rows (the failed one with its error) and returns 1; with `tabler: "*"` in a project without `@tabler/icons` beside an installed `lucide`, it writes the Lucide rows and a Tabler pack row naming `npm i -D @tabler/icons`, and returns 1; with an override `lucide/calendar: { hatch: "none" }`, both the preview's drawings of `calendar` and the generated `svg/lucide/calendar.svg` have no `<clipPath`, and the preview's index roles show no `body`.
+- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, a closed square's polyline ends at its first point and an open path's does not, positioned from the subpaths' centroids scaled ×4; with a hatched icon that has both `base` and `sized`, every `id="…"` in the document is unique and every `url(#…)` resolves to an id inside its own `<svg>`; a source with `<title>星 é</title>` round-trips: the emitted image URL's base64, decoded as UTF-8, equals the source; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0; with a custom icon containing `<text>` beside a valid one, it writes both rows (the failed one with its error) and returns 1; with `tabler: "*"` in a project without `@tabler/icons` beside an installed `lucide`, it writes the Lucide rows and a Tabler pack row naming `npm i -D @tabler/icons`, and returns 1; with an override `lucide/calendar: { hatch: "none" }`, both the preview's drawings of `calendar` and the generated `svg/lucide/calendar.svg` have no `<clipPath`, and the preview's index roles show no `body`.
 - [ ] **Step 2: Run** `bun test ./tests/preview.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** `previewHtml` and the command.
 - [ ] **Step 4: Run** the file. Expected: PASS.

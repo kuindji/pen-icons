@@ -48,7 +48,7 @@ entities (`&lt; &gt; &amp; &quot; &apos;`); any other `&name;` is
 **Interfaces:**
 - Consumes: `P`, `SvgError`, `src/math.ts`.
 - Produces:
-  - `src/svg/path.ts`: `interface Subpath { pts: P[]; closed: boolean }`, `function flattenPath(d: string): Subpath[]`.
+  - `src/svg/path.ts`: `interface Subpath { pts: P[]; closed: boolean; drawn: boolean }` (`drawn` false only for a bare `M` with no drawing command after it), `function flattenPath(d: string): Subpath[]`.
   - `src/svg/transform.ts`: `type Matrix = readonly [number, number, number, number, number, number]` (SVG `a b c d e f`, column vectors: `x' = a·x + c·y + e`, `y' = b·x + d·y + f`), `IDENTITY`, `parseTransform(s: string): Matrix`, `compose(outer: Matrix, inner: Matrix): Matrix` (the matrix that applies `inner` first, then `outer`), `applyMatrix(m: Matrix, p: P): P`, `matrixScale(m: Matrix): number` (`sqrt(|det|)`, used to scale stroke widths; an approximation under non-uniform scale).
 
 A transform list `"t1 t2"` composes as `compose(t1, t2)`: `t2` applies to
@@ -93,7 +93,7 @@ the point first. Flattening rules:
 
 **Interfaces:**
 - Consumes: `parseSvg`, `SvgNode`, `flattenPath`, `Subpath`, transform functions, `SvgError`.
-- Produces: `interface Paint { stroke: boolean; fill: boolean; strokeWidth: number; fillRule: "nonzero" | "evenodd" }`, `interface SourceShape { element: string; subpaths: Subpath[]; paint: Paint; circle?: { cx: number; cy: number; r: number } }`, `function collectShapes(svgText: string): SourceShape[]`.
+- Produces: `interface Paint { stroke: boolean; fill: boolean; strokeWidth: number; fillRule: "nonzero" | "evenodd"; lineCap: "butt" | "round" | "square" }`, `interface SourceShape { element: string; subpaths: Subpath[]; paint: Paint; circle?: { cx: number; cy: number; r: number } }`, `function collectShapes(svgText: string): SourceShape[]`.
 
 Rules:
 - **Box.** `viewBox="minX minY w h"` (w, h finite and > 0, else `no-size`);
@@ -113,7 +113,7 @@ Rules:
   `unsupported-attribute`; so do `transform`, `transform-origin` and
   `transform-box` in the inline `style` (only the `transform` attribute is
   read, so CSS that would move the glyph is refused, never ignored).
-- **Paint.** `fill`, `stroke`, `stroke-width`, `fill-rule`, `visibility`,
+- **Paint.** `fill`, `stroke`, `stroke-width`, `fill-rule`, `stroke-linecap` (default `butt`), `visibility`,
   `fill-opacity`, `stroke-opacity`, `stroke-dasharray` from attributes and from the inline `style` (style wins), inherited down
   the tree. The keywords `inherit` (and `unset`, which is `inherit` for
   these properties) take the parent's resolved value; `initial` takes the
@@ -175,7 +175,7 @@ Rules:
   - `<rect width="50%" height="50%" fill="#000"/>` in a 24 box → 12 × 12; `width="2em"` → `unsupported-attribute`; `width="-2"` → `unsupported-attribute`.
   - `<svg viewBox="-12 -12 24 24"><circle cx="-4" cy="0" r="3" fill="#000"/></svg>` → centre `(8, 12)`, radius 3.
   - `<g transform="translate(2 0)" style="transform:translateX(12px)">` around a path → `unsupported-attribute` naming the `g`.
-  - `<path d="M2 2H10M20 20" stroke="#000" fill="none"/>` → two subpaths, the second a single point (kept so indices stay stable; the importer marks it `ignored`).
+  - `<path d="M2 2H10M20 20" stroke="#000" fill="none"/>` → two subpaths, the second a single point with `drawn: false` (kept so indices stay stable; the importer marks it `ignored`); `M8 8L8 8` → one subpath, a single point with `drawn: true`.
   - `stroke-width="2px"` → 2; `stroke-width="10%"` in a 24 box → 2.4; `style="stroke-width:1em"` → `unsupported-attribute`.
   - `<rect width="6" height="10" rx="8" stroke="#000"/>` → every point inside `[0,6]×[0,10]`, corner radii 3 (x) and 5 (y); `<rect … rx="2"/>` alone → `ry` 2; `<circle r="0" stroke="#000"/>` → no shape.
   - `<g transform="scale(1e155)"><path d="M0 0L1 1" stroke="#000"/></g>` → `out-of-range`; a path to `(500, 0)` in a 24 box → `out-of-range`; a path of 20 001 `L` points → `too-complex`.

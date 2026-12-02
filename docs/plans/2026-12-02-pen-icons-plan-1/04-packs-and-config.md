@@ -99,7 +99,7 @@ reading, parsing or evaluating the file becomes `ConfigError` with path
 ### Task 13: Tune URL
 
 **Files:**
-- Create: `src/config/url.ts`
+- Create: `src/config/url.ts`, `src/base64.ts` (core: `utf8ToBase64(s: string): string` and `base64ToUtf8(b: string): string`, standard alphabet with padding, through `TextEncoder`/`TextDecoder` and `btoa`/`atob` on byte strings; `url.ts` maps them to base64url)
 - Modify: `src/index.ts` (export the URL functions and `TUNE_URL`)
 - Test: `tests/url.test.ts`
 
