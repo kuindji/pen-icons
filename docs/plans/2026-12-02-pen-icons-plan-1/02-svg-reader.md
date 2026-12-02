@@ -99,7 +99,8 @@ Rules:
   element's full matrix is `compose(normalisation, compose(ancestors…, own))`.
 - **Elements.** `path`, `circle`, `ellipse`, `rect` (with `rx`/`ry`
   corners as arcs, under SVG's used-radius rules: a sole radius copies to
-  the other axis, each is clamped to half its side), `line`, `polyline`, `polygon`, and `g`; `transform` on
+  the other axis, then each is clamped to half its own side; a zero radius
+  gives square corners), `line`, `polyline`, `polygon`, and `g`; `transform` on
   any of them. `title`, `desc`, `metadata` are skipped. Every other element,
   nested `svg` included (`use`, `symbol`, `defs`, `style`, `text`, `image`,
   `foreignObject`, gradients, `pattern`, `clipPath`, `mask`, `filter`, …)
@@ -108,7 +109,9 @@ Rules:
   `unsupported-attribute`.
 - **Paint.** `fill`, `stroke`, `stroke-width`, `fill-rule`, `visibility`
   from attributes and from the inline `style` (style wins), inherited down
-  the tree. SVG defaults: fill black, stroke none, width 1, `nonzero`,
+  the tree. The keywords `inherit` (and `unset`, which is `inherit` for
+  these properties) take the parent's resolved value; `initial` takes the
+  SVG default. SVG defaults: fill black, stroke none, width 1, `nonzero`,
   `visible`. Any colour, `currentColor` included, counts as paint; `none`
   does not; a stroke width of 0 means no stroke. `display: none` on an
   element skips it and its whole subtree; `visibility: hidden` is inherited
@@ -137,10 +140,11 @@ Rules:
   - `viewBox="0 0 48 24"` with a path to `(48,24)` → `(24,18)`; `viewBox="10 10 24 24"` with a path at `(10,10)` → `(0,0)`.
   - `<g transform="translate(10 0)"><g transform="scale(2)"><path d="M1 1h1" stroke="#000"/></g></g>` in a 24 box → `[12,2]` to `[14,2]`.
   - `<g stroke="currentColor" fill="none"><path d="M0 0h1"/></g>` → stroke true, fill false; `<path style="fill:none;stroke:red;stroke-width:3" d="M0 0h1"/>` → width 3; `stroke-width="0"` with no fill → dropped.
+  - `<g fill="none" stroke="currentColor"><path d="M2 2h8v8h-8z" fill="inherit"/></g>` → fill false; the same with `style="fill:inherit"` → fill false; `fill="initial"` under that `g` → fill true.
   - `<g display="none"><path d="M0 0h1" stroke="#000" display="inline"/></g>` → no shapes; `<g visibility="hidden"><path … visibility="visible"/></g>` → one shape.
   - Tabler filled `heart` → one shape, fill true, stroke false; the invisible `M0 0h24v24H0z` path is dropped.
   - `<line x1="0" y1="0" x2="12" y2="0" stroke="#000"/>` (default fill black) → `fill: false`.
-  - `<rect width="6" height="10" rx="8" stroke="#000"/>` → every point inside `[0,6]×[0,10]` and the corner radius 3 on both axes; `<rect … rx="2"/>` alone → `ry` 2; `<circle r="0" stroke="#000"/>` → no shape.
+  - `<rect width="6" height="10" rx="8" stroke="#000"/>` → every point inside `[0,6]×[0,10]`, corner radii 3 (x) and 5 (y); `<rect … rx="2"/>` alone → `ry` 2; `<circle r="0" stroke="#000"/>` → no shape.
   - `<g transform="scale(1e155)"><path d="M0 0L1 1" stroke="#000"/></g>` → `out-of-range`; a path to `(500, 0)` in a 24 box → `out-of-range`; a path of 20 001 `L` points → `too-complex`.
   - `<text>a</text>` → `unsupported-element` with `element` `text#0`; nested `<svg>` → `unsupported-element`; `fill="url(#g)"` → `unsupported-attribute`; `style="filter:url(#f)"` → `unsupported-attribute`; no size, or `viewBox="0 0 0 24"` → `no-size`.
 - [ ] **Step 2: Run** `bun test ./tests/svg/shapes.test.ts`. Expected: FAIL.

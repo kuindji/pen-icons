@@ -8,7 +8,8 @@ exported from `src/index.ts`.
 
 **Consumes:** `bindStyle`, `BoundStyle`, `STYLE_NAMES`, `StyleName`
 (`src/styles/index.ts`, `src/styles/types.ts`); `ConfigError`
-(`src/config/errors.ts`); `HatchOverride` (`src/svg/import.ts`).
+(`src/config/errors.ts`); `HatchOverride` (`src/svg/import.ts`);
+`validateSizes` (`src/draw.ts`).
 
 **Produces for later sections:** `openPack`, `ICON_NAME`, `ResolvedConfig`,
 `defineConfig`, `resolveConfig`, `loadConfig`, `tunePayload`,
@@ -67,7 +68,7 @@ with `bad-name` before touching the file system, and an absent one with
   - `interface ResolvedConfig { schema: 1; style: BoundStyle; seed: string; sizes: number[] | undefined; icons: Partial<Record<PackId, string[] | "*">>; customDir: string | undefined; overrides: Record<string, { hatch?: HatchOverride }>; out: { dir: string; targets: Target[]; idPrefix: string } }` (`customDir` and `out.dir` exactly as written, relative or absolute).
   - `function defineConfig(c: PenIconsConfig): PenIconsConfig` (identity, for types).
   - `function resolveConfig(raw: unknown): ResolvedConfig`.
-  - The shared field checks, exported for `url.ts`, each reporting errors under its top-level key: `resolveStyle(style: unknown, settings: unknown): BoundStyle` (paths `style`, `settings.…`), `resolveSeed(raw: unknown): string` (`seed`), `resolveSizes(raw: unknown): number[] | undefined` (`sizes.…`), `resolveIcons(raw: unknown, opts: { allowCustom: boolean }): Partial<Record<PackId, string[] | "*">>` (`icons.…`).
+  - The shared field checks, exported for `url.ts`, each reporting errors under its top-level key: `resolveStyle(style: unknown, settings: unknown): BoundStyle` (paths `style`, `settings.…`), `resolveSeed(raw: unknown): string` (`seed`), `resolveSizes(raw: unknown): number[] | undefined` (`sizes.…`; it calls `validateSizes` from `src/draw.ts`, which owns the rule), `resolveIcons(raw: unknown, opts: { allowCustom: boolean }): Partial<Record<PackId, string[] | "*">>` (`icons.…`).
 - Produces, in `load.ts`: `CONFIG_FILES = ["pen-icons.config.ts", "pen-icons.config.mjs", "pen-icons.config.js", "pen-icons.config.json"]`, `function loadConfig(cwd: string, file?: string): Promise<{ config: ResolvedConfig; path: string; baseDir: string; hash: string }>`. `baseDir` is the config file's directory; `out.dir`, `custom.dir` and pack lookup are relative to it. `hash` is SHA-256 hex of the canonical JSON (sorted keys) of every field that changes output: `{ style: name, settings, seed, sizes, icons, overrides, idPrefix, targets, customDir }`.
 
 Resolution rules: defaults `schema 1`, `style "pen"`, `seed "pen-icons"`,

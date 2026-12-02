@@ -341,10 +341,10 @@ Under `out.dir`:
   size (or the only drawing). With `sizes`, each other size is written beside
   it as `<name>.<size>.svg` (builder's call, recorded here: the base path
   never changes when `sizes` is added or removed).
-- `react/<Pack><Name>.tsx`: a component taking `size`, `color`, `title`,
+- `react/<pack>/<name>.tsx`: a component taking `size`, `color`, `title`,
   `className`, `style` and other SVG props; inline SVG; no runtime
   dependency beyond React.
-- `react-native/<Pack><Name>.tsx`: the same over `react-native-svg`, `color`
+- `react-native/<pack>/<name>.tsx`: the same over `react-native-svg`, `color`
   defaulting to black (React Native has no inherited colour).
 - `index.ts` per component target, re-exporting every icon (the `svg`
   target has none; builder's call, recorded here). Generated imports are
@@ -404,7 +404,10 @@ Each is its own plan:
 
 First npm release after plans 1–5, and after the React Native output has
 been seen on a device (clip paths with holes are the risk; tests can only
-type-check that target).
+type-check that target): the generated React Native component for the
+`ring` fixture (`tests/fixtures/custom/ring.svg`, a filled circle with a
+hole) must show the hole empty and hatching only on the ring, matching its
+SVG output.
 
 ## Left to the builder
 

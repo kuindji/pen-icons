@@ -35,12 +35,16 @@ paths and `pftNonZero` or `pftEvenOdd`, and turns the `PolyTree` into
 regions (each outer contour with its direct holes; islands inside holes are
 new regions). This gives SVG's exact filled area for nested, crossing,
 opposite-wound and self-crossing rings. A source ring belongs to a
-region's `outerSources` when at least one edge of the region's outer
-contour lies on that ring (both edge endpoints within 0.01 units of the
-ring's polyline, measured to its segments, not its vertices), and to
-`holeSources` likewise for a hole; one source may belong to several
+region's `outerSources` when some edge of the region's outer contour
+overlaps some segment of that ring with positive length: the two are
+collinear (each endpoint of either within 2 scaled units of the other's
+line) and their projections onto it share more than 2 scaled units. Same
+for `holeSources` and a hole. A ring that only touches the contour at
+points does not count; one source may belong to several
 regions. More than 20 000 output vertices for one icon throws `SvgError`
-`too-complex`. `clipper-lib` is
+`too-complex`. Before returning, `importSvg` also bounds the renderer's
+work: the sum over every ring and line of `ceil(length / 0.55)` must not
+exceed 60 000, else `too-complex`. `clipper-lib` is
 CommonJS: import it as `import ClipperLib from "clipper-lib"` and cover that
 import in the packed Node and browser tests (Task 16).
 
@@ -55,12 +59,13 @@ subpath of every shape in order, from 0; `pts` and `centroid` are in the
 - **Stroked closed subpath** (fill false): a body candidate when its absolute shoelace area is ≥ `bodyArea`. Candidates are taken largest first; one whose every point lies inside an accepted body is not a body. Body → `bodies` (the ring); otherwise → `lines` `{ pts, w, closed: true }`.
 - **Overrides.** Eligible indices: stroked closed subpaths, and subpaths in some filled region's `outerSources`. `"none"`: no bodies; stroked ones become closed lines, filled regions become `fills`. `"all"`: every stroked closed subpath and every filled region is a body, area and nesting ignored. `number[]`: a stroked subpath is a body when listed; a filled region is a body when any of its `outerSources` is listed (one index may select several regions); everything else as under `"none"`. An index out of range or not eligible throws `SvgError` `bad-override` naming the index.
 
-- [ ] **Step 1: Write failing tests** for `resolveFill` (compare areas within 1e-6 and region/hole counts): `evenodd` square with a square hole → one region, one hole; same rings `nonzero` same-direction → one region, no hole; opposite direction → one hole; three concentric rings `+,+,−` under `nonzero` → one region, no holes; square, hole, island (`evenodd`) → two regions; two partly overlapping squares of opposite orientation under `nonzero` → the overlap is empty (filled area = sum of the exclusive parts) and both are in `outerSources`; two overlapping same-direction squares → one region, area = union, both sources in its `outerSources`; a ring traced twice under `evenodd` → no region; a self-crossing figure-eight `[[2,2],[22,22],[2,22],[22,2]]` under both rules → two simple regions of area 100 each (no contour visits a point twice); a horizontal and a vertical rectangle crossing through their middles with opposite winding under `nonzero` → the centre is empty, the result splits into four arms, and the horizontal ring is in the `outerSources` of all four arms (it contributes edges to the vertical arms too).
+- [ ] **Step 1: Write failing tests** for `resolveFill` (compare areas within 1e-6 and region/hole counts): `evenodd` square with a square hole → one region, one hole; same rings `nonzero` same-direction → one region, no hole; opposite direction → one hole; three concentric rings `+,+,−` under `nonzero` → one region, no holes; square, hole, island (`evenodd`) → two regions; two partly overlapping squares of opposite orientation under `nonzero` → the overlap is empty (filled area = sum of the exclusive parts) and both are in `outerSources`; two overlapping same-direction squares → one region, area = union, both sources in its `outerSources`; a ring traced twice under `evenodd` → no region; a self-crossing figure-eight `[[2,2],[22,22],[2,22],[22,2]]` under both rules → two simple regions of area 100 each (no contour visits a point twice); a horizontal and a vertical rectangle crossing through their middles with opposite winding under `nonzero` → the centre is empty, the result splits into four arms, and the horizontal ring is in the `outerSources` of all four arms (it contributes edges to the vertical arms too); a square touching another square only at a corner is not in the other's `outerSources`; two same-direction squares sharing part of one side, merged, both appear in the merged region's `outerSources` even where one contributes only the middle of a merged edge.
 - [ ] **Step 2: Write failing tests** for `importSvg`:
   - Lucide `calendar` (from `node_modules`), `lineWidth 1.75`: the `rect` is the only body; the three paths are lines with `w` 1.75; roles in document order `line, line, body, line`.
   - A stroked square of side 2 → closed line; two stroked concentric squares (16 and 8) → outer body, inner closed line.
   - Tabler filled `heart` → one body, no lines; Tabler filled `plus` (no `Z`) → treated as closed, eligible for `[0]`.
   - `<line … stroke="#000"/>` and `<path d="M0 0L12 0" stroke="#000"/>` with default fill → one line each, no fill or body.
+  - 20 000 in-range points zig-zagging across the box (under the point limit, over the length budget) → `too-complex`.
   - Lucide `ellipsis` (three `circle r=1`, stroke 2) → three `dots` of radius `1 + 1.75 / 2`.
   - Overrides on `calendar`: `"none"` → no bodies; `"all"` → `rect` body; `[2]` → `rect` body; `[0]` → `bad-override` (open); `[9]` → `bad-override`. On two overlapping filled squares merged into one region: `[0]` and `[1]` each make that region a body.
 - [ ] **Step 3: Run** both files. Expected: FAIL.
@@ -123,7 +128,7 @@ linearly, except `second`, which is the settings' value above 14 and 0 at
   - `function reprefixIds(body: string, from: string, to: string): string`: rewrites every `id="<from>-…"` and `url(#<from>-…)` to use `to`; nothing else changes.
 
 - [ ] **Step 1: Write failing tests** in `tests/draw.test.ts`: same request twice → identical; different `seed` → different bodies; `sizes: [24, 16]` → drawings ordered `16, 24`, ids prefixed `p-16-` and `p-24-`; `hatch: "none"` → no `<clipPath`; `sizes: []` → `ConfigError` path `sizes`; `reprefixIds(body, "p", "q")` leaves no `p-` id or reference and the same number of ids.
-- [ ] **Step 2: Write `tests/golden.test.ts`**: draws, at defaults with seed `"golden"` and `idPrefix` `pi-<pack>-<name>`, Lucide `calendar`, `settings`, `ellipsis`, `chevron-right`, Tabler `calendar`, Tabler filled `heart`, and two custom SVGs kept in `tests/fixtures/custom/` (`boundary`: `<path d="M0 0L0.275 0.7778174593052023" stroke="#000"/>` in a 24 box; `crossing`: two overlapping filled squares of opposite orientation), and compares each `svgDocument` to `tests/fixtures/golden/<pack>-<name>.svg`. With `UPDATE_GOLDEN=1` it writes the files instead.
+- [ ] **Step 2: Write `tests/golden.test.ts`**: draws, at defaults with seed `"golden"` and `idPrefix` `pi-<pack>-<name>`, Lucide `calendar`, `settings`, `ellipsis`, `chevron-right`, Tabler `calendar`, Tabler filled `heart`, and three custom SVGs kept in `tests/fixtures/custom/` (`boundary`: `<path d="M0 0L0.275 0.7778174593052023" stroke="#000"/>` in a 24 box; `crossing`: two overlapping filled squares of opposite orientation; `ring`: a filled `evenodd` circle with a circular hole, the React Native device-gate fixture), and compares each `svgDocument` to `tests/fixtures/golden/<pack>-<name>.svg`. With `UPDATE_GOLDEN=1` it writes the files instead.
 - [ ] **Step 3: Run** both. Expected: FAIL.
 - [ ] **Step 4: Implement** `src/draw.ts` and the exports.
 - [ ] **Step 5: Run** `UPDATE_GOLDEN=1 bun test ./tests/golden.test.ts`, open two or three of the written SVGs to check they look like pen-drawn versions of their sources, then `bun run test && bun run typecheck`. Expected: PASS.
