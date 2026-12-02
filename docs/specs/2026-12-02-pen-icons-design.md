@@ -46,7 +46,8 @@ downloads whole packs; legibility at 16 px as a stated goal.
    network, runnable in Node and in a browser.
 2. The Pen style as a port of BearingKind's renderer
    (`assets/baby-sleep-tracker/icons/source/render.ts` in the BearingKind
-   repo), producing byte-identical output for the same geometry, pen and seed.
+   repo), producing the same drawing for the same geometry, pen and seed
+   (see Determinism for why "same" is not "byte-identical").
 3. An SVG importer that turns stroked and filled SVGs into the renderer's
    geometry, with a hatching heuristic and per-icon overrides.
 4. Pack adapters for Lucide (`lucide-static`), Tabler outline and Tabler
@@ -177,21 +178,37 @@ clipped to each body and to the shaded fraction of its bounding box. Its
 Parity: the port follows `render.ts` as of BearingKind commit `471ce1ab4`
 (its last change: `second: 0` and `hatch.frac: 0` skip the second pass and
 the hatching, `lineScale` scales lines that set their own width, and an
-optional pen `name` joins the ids). With the same pen, the same `Art` and the
-same seed string, the port's output must be byte-identical to that
-`render.ts`. Golden fixtures are produced once from BearingKind's renderer on
-geometry written for this repo (not BearingKind's drawings), at the default
-pen and at one of BearingKind's light pens (`light-pens.ts`), which exercise
-`second: 0`, `frac: 0` and `lineScale`. If `render.ts` changes again before
-the port lands, the port follows the newer commit and this pin moves.
+optional pen `name` joins the ids). The port replaces `Math.hypot`,
+`Math.cos` and `Math.sin` with the portable math below, so its output can
+differ from `render.ts` in the last digit of a coordinate or, rarely, in the
+number of resampled segments. The parity test compares the two on fixture
+geometry: same markup skeleton, every number within 0.02. Fixtures are
+produced once from BearingKind's renderer under Bun on geometry written for
+this repo (not BearingKind's drawings), at the default pen and at
+BearingKind's light pens (`light-pens.ts`), which exercise `second: 0`,
+`frac: 0` and `lineScale`. If `render.ts` changes again before the port
+lands, the port follows the newer commit and this pin moves. When
+BearingKind adopts the package (plan 6) its SVGs are regenerated once and
+may change imperceptibly.
 
 The internal `Pen` keeps `render.ts`'s fields except `name`: the port takes
 the id prefix directly, and the parity test passes `bst-<id>` (or
 `bst-<id>-<name>`) as that prefix. `lineScale` and `name` are not public
-settings (builder's call, recorded here): the importer sets each
-imported line's width from its source stroke width scaled by the public
-`lineWidth` (source 2 → `lineWidth`), so `lineWidth` reaches every imported
-line; the configurable id prefix does `name`'s job.
+settings (builder's call, recorded here): the importer sets each imported
+line's width from its source stroke width scaled by the public `lineWidth`
+(source 2 → `lineWidth`), so `lineWidth` reaches every imported line; the
+configurable id prefix does `name`'s job.
+
+### Determinism
+
+JavaScript engines disagree on `Math.hypot`, `Math.sin`, `Math.cos` and
+`Math.atan2` in the last bits (verified 2026-12-02: Node 22 and Bun 1.4
+differ; only `Math.sqrt` and the basic operators agree, as IEEE 754
+requires). Since the CLI runs on Node and the configurator in any browser,
+the core never calls those functions: `src/math.ts` provides `hypot`,
+`sin`, `cos` and `atan2` built from `+ - * /` and `Math.sqrt` only (fdlibm
+algorithms). A test pins their bit patterns on fixed inputs under Bun and
+under the built package on Node.
 
 Ids of clip paths and masks are prefixed per icon (configurable prefix,
 default `pi-<pack>-<icon>`), so many icons can be inlined in one document.
@@ -207,7 +224,7 @@ their own.
 
 Optional `sizes` (for example `[16, 24]`). For each size the style receives
 the target size and may adjust: Pen scales wobble down and drops the second
-pass below a threshold (exact curve left to the builder, tuned on the
+pass at 14 px and below (the curve between is the builder's, tuned on the
 preview sheet). Components pick the drawing for the nearest size at or above
 the requested `size`, else the largest. Without `sizes`, one drawing.
 BearingKind's light pens (`light-pens.ts`, settings for icons at 12–14 px)
@@ -236,7 +253,12 @@ Classification:
 - **Stroked, closed subpath:** a body (hatched) when its area is at least a
   threshold and it is not inside another body; otherwise a closed line.
 - **Filled shape:** its rings become a body, holes resolved by the element's
-  fill rule; holes stay unhatched. Tiny filled circles become `dots`.
+  fill rule; holes stay unhatched. Tiny circles become `dots`, filled or
+  stroked (builder's call, recorded here: Lucide draws its dots as stroked
+  circles of radius 1). Filled rings that cross each other are resolved
+  with a polygon boolean library (`polygon-clipping`): even-odd as the XOR
+  of all rings, non-zero as the union of rings wound like the largest one
+  minus the union of the others.
 - **Stroke width:** the source width scales the style's line widths (Lucide
   and Tabler use 2).
 
@@ -285,12 +307,19 @@ export default defineConfig({
 version. Loading `.ts` under Node is the builder's call (a small loader
 dependency is acceptable).
 
+Icon names, from a list or from a pack's files, must match
+`^[A-Za-z0-9][A-Za-z0-9_-]*$`; a custom file that does not is a failure.
+
 ### CLI
 
 - `pen-icons generate [--check]`: draws everything, writes only changed
   files, removes files of icons no longer listed, writes the manifest and the
-  licence notice. `--check` writes nothing and exits non-zero on any
-  difference.
+  licence notice. If any icon or pack fails, it writes and removes nothing
+  and exits non-zero (all or nothing). `--check` writes nothing and exits
+  non-zero on any difference. A file is removed only when the previous
+  manifest lists it, it is a regular file inside `out.dir` reached without
+  symlinks, and it starts with the generated header; an existing file
+  without the header is never overwritten.
 - `pen-icons preview`: writes a static HTML contact sheet of the configured
   icons at 16, 20, 24 and 32 px, light and dark, with subpath indices on
   demand. Needed to tune the importer, and useful to users.
@@ -313,11 +342,19 @@ Under `out.dir`:
   dependency beyond React.
 - `react-native/<Pack><Name>.tsx`: the same over `react-native-svg`, `color`
   defaulting to black (React Native has no inherited colour).
-- `index.ts` per target, re-exporting every icon.
-- `pen-icons.manifest.json` (config hash, pack versions, package version) and
-  `NOTICE.md` (packs and licences).
+- `index.ts` per component target, re-exporting every icon (the `svg`
+  target has none; builder's call, recorded here). Generated imports are
+  extensionless: the output is for bundlers (Vite, webpack, Metro, Next),
+  not for Node's own ESM resolution.
+- Components prefix their clip and mask ids per instance (`useId`), so an
+  icon rendered twice on one page never repeats an id. Standalone SVG files
+  keep their fixed ids.
+- `pen-icons.manifest.json` (config hash, pack versions, package version,
+  the files it owns) and `NOTICE.md` (Pen Icons, then each pack used with
+  the full text of its installed `LICENSE`).
 - Each generated file starts with a header: generated by Pen Icons, do not
-  edit, the website URL.
+  edit, the website URL. The manifest carries it as its first property,
+  `generatedBy`.
 
 ### Style interface
 
@@ -325,17 +362,24 @@ Under `out.dir`:
 interface Style<S> {
     name: string;
     defaults: S;
-    validate(settings: unknown): S;
-    draw(art: Art, ctx: { seed: string; size?: number; idPrefix: string; settings: S }): string;
+    validate(raw: unknown, path: string): S;
+    lineWidth(settings: S): number; // the importer scales source strokes to it
+    draw(art: Art, settings: S, ctx: { seed: string; size: number | undefined; idPrefix: string }): string;
 }
 ```
+
+The package's main entry (`pen-icons`) exports only the browser-safe core
+and `defineConfig`; Node-only APIs (config loading, packs, generate) are at
+`pen-icons/node`.
 
 Plan 1 ships only `pen`. The config's `style` names a registered style.
 
 ### URL encoding
 
 `#v=<schema version>&c=<base64url of compact JSON>` of style, settings,
-seed, sizes and icon list. Custom SVGs never go into the URL. The format is
+seed, sizes and icon list. Custom SVGs and custom icon names never go into
+the URL. Paths in a config (`out.dir`, `custom.dir`) and pack lookup are
+relative to the config file's directory. The format is
 part of the public contract the website relies on.
 
 ## Roadmap
