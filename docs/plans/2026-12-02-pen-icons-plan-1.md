@@ -8,12 +8,13 @@ config, and writes SVG, React and React Native output through a CLI.
 
 **Architecture:** a pure core (SVG text → geometry → styled SVG markup) that
 runs in Node and in browsers, wrapped by Node-only parts: pack resolution,
-config loading, file output and the CLI. The Pen style is a byte-identical
-port of BearingKind's renderer.
+config loading, file output and the CLI. The Pen style is a port of
+BearingKind's renderer on portable math: same drawing, numbers within 0.02
+of BearingKind's, and byte-identical across Bun, Node and browsers.
 
 **Tech Stack:** TypeScript (strict), Bun for development and tests, `tsc` for
-the Node build, `fast-xml-parser` (SVG parsing), `polygon-clipping`
-(crossing filled rings), `jiti` (loading `pen-icons.config.ts` under Node).
+the Node build, `fast-xml-parser` (SVG parsing), `clipper-lib` with
+`@types/clipper-lib` (filled regions under SVG fill rules), `jiti` (loading `pen-icons.config.ts` under Node).
 Dev-only: `lucide-static@1.86.0`, `@tabler/icons@3.55.0`, React and
 react-native-svg for target tests.
 
@@ -50,7 +51,7 @@ the section's commits; fix confirmed findings before the handoff entry.
 - TypeScript `strict` plus `noUncheckedIndexedAccess`; no `any`; narrow `unknown` at boundaries.
 - Tests exercise behaviour, never source text: never read a `.ts` file and assert on its contents.
 - Core modules (`src/math.ts`, `src/geom`, `src/random.ts`, `src/styles`, `src/svg`, `src/draw.ts`, `src/packs/ids.ts`, `src/config/errors.ts`, `src/config/schema.ts`, `src/config/url.ts`, `src/generate/names.ts`, `src/generate/markup.ts`, `src/generate/targets.ts`, `src/generate/outputs.ts`, `src/preview/sheet.ts`) import nothing from `node:*` and touch no file system: they must run in a browser. `src/index.ts` exports only core; Node APIs go through `src/node.ts` (`pen-icons/node`).
-- Same config and same pack versions → byte-identical output, under Bun, Node and browsers. Core code never calls `Math.hypot`, `Math.sin`, `Math.cos`, `Math.atan2` or other transcendental `Math` functions; it uses `src/math.ts` (spec, Determinism).
+- Same config and same pack versions → byte-identical output, under Bun, Node and browsers. Core code calls only these `Math` members: `sqrt`, `abs`, `floor`, `ceil`, `round`, `min`, `max`, `imul`, `PI`; trigonometry and `hypot` come from `src/math.ts` (spec, Determinism).
 - The package makes no network calls and sends no telemetry. `tune` only opens a URL in the user's browser.
 - No BearingKind branding inside rendered icon markup. Branding goes in CLI output, generated file headers, `NOTICE.md` and the README.
 - The npm package ships no third-party icons: packs are read from the user's installed packages at generate time.

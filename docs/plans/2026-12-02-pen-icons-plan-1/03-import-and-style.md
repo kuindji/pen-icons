@@ -18,26 +18,26 @@ only through `src/math.ts`.
 ### Task 8: Classify shapes into Art
 
 **Files:**
-- Create: `src/svg/rings.ts`, `src/svg/import.ts`
-- Modify: `package.json` (dependency `polygon-clipping`, exact version)
-- Test: `tests/svg/rings.test.ts`, `tests/svg/import.test.ts`
+- Create: `src/svg/fill.ts`, `src/svg/import.ts`
+- Modify: `package.json` (dependency `clipper-lib`, dev dependency `@types/clipper-lib`, exact versions)
+- Test: `tests/svg/fill.test.ts`, `tests/svg/import.test.ts`
 
 **Interfaces:**
 - Produces:
-  - `src/svg/rings.ts`: `interface FilledRegion { outer: P[]; holes: P[][]; sources: number[] }`, `function resolveFill(rings: P[][], rule: "nonzero" | "evenodd"): { regions: FilledRegion[]; ignored: number[] }` (`sources` and `ignored` are indices into `rings`).
+  - `src/svg/fill.ts`: `interface FilledRegion { outer: P[]; holes: P[][]; outerSources: number[]; holeSources: number[] }`, `function resolveFill(rings: P[][], rule: "nonzero" | "evenodd"): FilledRegion[]` (source indices index into `rings`).
   - `src/svg/import.ts`: `type HatchOverride = "none" | "all" | readonly number[]`; `interface ImportThresholds { bodyArea: number; dotRadius: number }`, `DEFAULT_THRESHOLDS = { bodyArea: 12, dotRadius: 1.25 }` (provisional; Task 18 tunes them); `interface ImportOptions { lineWidth: number; hatch?: HatchOverride; thresholds?: ImportThresholds }`; `interface SubpathInfo { index: number; element: string; closed: boolean; role: "body" | "line" | "fill" | "dot" | "hole" | "ignored"; centroid: P; pts: P[] }`; `interface ImportResult { art: Art; subpaths: SubpathInfo[] }`; `function importSvg(svgText: string, opts: ImportOptions): ImportResult`.
 
-`resolveFill`: when no two rings cross and none crosses itself, build the
-containment tree; the region directly inside ring R (and outside R's
-children) has winding = sum of the orientations (±1) of R and its
-ancestors; it is filled when the winding is non-zero (`nonzero`) or odd
-(`evenodd`). A ring is kept only where filledness changes across it:
-filled inside and empty outside → the `outer` of a region; empty inside
-and filled outside → a hole of its parent's region; same on both sides →
-`ignored`. When rings cross, use `polygon-clipping`: `evenodd` → `xor` of
-all rings; `nonzero` → `union` of the rings wound like the largest ring,
-`difference` the union of the others; every source ring is listed in some
-region's `sources` or in `ignored`.
+`resolveFill` scales coordinates by 2^20 to integers, runs
+`ClipperLib.Clipper.Execute(ctUnion, PolyTree, fillType, fillType)` with
+all rings as subject paths and `pftNonZero` or `pftEvenOdd`, and turns the
+`PolyTree` into regions (each outer contour with its direct holes; islands
+inside holes are new regions). This gives SVG's exact filled area for
+nested, crossing, opposite-wound and self-crossing rings. A source ring
+belongs to `outerSources` of a region when at least two of its vertices lie
+within 0.01 units of that region's outer contour, to `holeSources` likewise
+for a hole; one source may belong to several regions. `clipper-lib` is
+CommonJS: import it as `import ClipperLib from "clipper-lib"` and cover that
+import in the packed Node and browser tests (Task 16).
 
 Classification, per subpath of `collectShapes` (indices count every
 subpath of every shape in order, from 0; `pts` and `centroid` are in the
@@ -45,20 +45,21 @@ subpath of every shape in order, from 0; `pts` and `centroid` are in the
 
 - **Line width.** An imported line's `w` is `paint.strokeWidth / 2 * opts.lineWidth`.
 - **Dot.** A shape with `circle` set and `r ≤ dotRadius`: filled → `dots` `[cx, cy, r]`; stroked only → `dots` `[cx, cy, r + w / 2]`. Role `dot`.
-- **Filled shape** (fill true, stroke ignored): every subpath counts as closed, whatever its `Z`. `resolveFill` on its rings; each region whose outer ring has area ≥ `bodyArea` → `bodies` (`P[][]` when it has holes), else → `fills`. Roles: `body`/`fill` for a region's outer source ring, `hole`, `ignored`.
+- **Filled shape** (fill true): every subpath counts as closed, whatever its `Z`. `resolveFill` on its rings; each region whose outer contour has area ≥ `bodyArea` → `bodies` (`P[][]` when it has holes), else → `fills`. If the regions' total area is below 1e-6 (a two-point path, a degenerate shape), the shape is treated as stroked-only when it has a stroke, and dropped otherwise. A stroke on a filled shape is otherwise ignored. Roles: a subpath in some region's `outerSources` → `body` or `fill` (body wins); only in `holeSources` → `hole`; in neither → `ignored`.
 - **Stroked open subpath** → `lines` `{ pts, w }`, role `line`.
-- **Stroked closed subpath**: a body candidate when its absolute shoelace area is ≥ `bodyArea`. Candidates are taken largest first; one whose every point lies inside an accepted body is not a body. Body → `bodies` (the ring); otherwise → `lines` `{ pts, w, closed: true }`.
-- **Overrides.** "Eligible" means a stroked closed subpath or a filled region's outer ring. `"none"`: no bodies; eligible stroked subpaths become closed lines, filled regions become `fills`. `"all"`: every eligible subpath is a body, area and nesting ignored. `number[]`: exactly those indices are bodies, the rest as under `"none"`. An index out of range, or not eligible, throws `SvgError` `bad-override` naming the index.
+- **Stroked closed subpath** (fill false): a body candidate when its absolute shoelace area is ≥ `bodyArea`. Candidates are taken largest first; one whose every point lies inside an accepted body is not a body. Body → `bodies` (the ring); otherwise → `lines` `{ pts, w, closed: true }`.
+- **Overrides.** Eligible indices: stroked closed subpaths, and subpaths in some filled region's `outerSources`. `"none"`: no bodies; stroked ones become closed lines, filled regions become `fills`. `"all"`: every stroked closed subpath and every filled region is a body, area and nesting ignored. `number[]`: a stroked subpath is a body when listed; a filled region is a body when any of its `outerSources` is listed (one index may select several regions); everything else as under `"none"`. An index out of range or not eligible throws `SvgError` `bad-override` naming the index.
 
-- [ ] **Step 1: Write failing tests** for `resolveFill`: an `evenodd` square with a square hole → one region with one hole; the same rings under `nonzero` drawn same-direction → one region, inner ring `ignored`; opposite direction → one hole; three concentric rings oriented `+,+,−` under `nonzero` → one region, no holes, rings 1 and 2 `ignored`; a square, a hole, and an island inside the hole (`evenodd`) → two regions; two overlapping squares (`nonzero`, same direction) → one region whose outer ring covers both (area = union area within 1e-6).
+- [ ] **Step 1: Write failing tests** for `resolveFill` (compare areas within 1e-6 and region/hole counts): `evenodd` square with a square hole → one region, one hole; same rings `nonzero` same-direction → one region, no hole; opposite direction → one hole; three concentric rings `+,+,−` under `nonzero` → one region, no holes; square, hole, island (`evenodd`) → two regions; two partly overlapping squares of opposite orientation under `nonzero` → the overlap is empty (filled area = sum of the exclusive parts) and both are in `outerSources`; two overlapping same-direction squares → one region, area = union, both sources in its `outerSources`; a ring traced twice under `evenodd` → no region; a self-crossing figure-eight under both rules → two lobes.
 - [ ] **Step 2: Write failing tests** for `importSvg`:
   - Lucide `calendar` (from `node_modules`), `lineWidth 1.75`: the `rect` is the only body; the three paths are lines with `w` 1.75; roles in document order `line, line, body, line`.
   - A stroked square of side 2 → closed line; two stroked concentric squares (16 and 8) → outer body, inner closed line.
-  - Tabler filled `heart` → one body, no lines; Tabler filled `plus` (no `Z`) → treated as closed, its outer ring eligible for `[0]`.
+  - Tabler filled `heart` → one body, no lines; Tabler filled `plus` (no `Z`) → treated as closed, eligible for `[0]`.
+  - `<line … stroke="#000"/>` and `<path d="M0 0L12 0" stroke="#000"/>` with default fill → one line each, no fill or body.
   - Lucide `ellipsis` (three `circle r=1`, stroke 2) → three `dots` of radius `1 + 1.75 / 2`.
-  - Overrides on `calendar`: `"none"` → no bodies; `"all"` → `rect` body; `[2]` → `rect` body; `[0]` → `bad-override` (open); `[9]` → `bad-override`.
+  - Overrides on `calendar`: `"none"` → no bodies; `"all"` → `rect` body; `[2]` → `rect` body; `[0]` → `bad-override` (open); `[9]` → `bad-override`. On two overlapping filled squares merged into one region: `[0]` and `[1]` each make that region a body.
 - [ ] **Step 3: Run** both files. Expected: FAIL.
-- [ ] **Step 4: Implement** `rings.ts` and `import.ts`. Point-in-polygon by even-odd ray casting; centroid as the mean of the ring's points.
+- [ ] **Step 4: Implement** `fill.ts` and `import.ts`. Point-in-polygon by even-odd ray casting; centroid as the mean of the ring's points.
 - [ ] **Step 5: Run** both files. Expected: PASS.
 - [ ] **Step 6: Commit** `feat: classify SVG shapes into bodies, lines, fills and dots`.
 
@@ -115,7 +116,7 @@ linearly, except `second`, which is the settings' value above 14 and 0 at
   - `function reprefixIds(body: string, from: string, to: string): string`: rewrites every `id="<from>-…"` and `url(#<from>-…)` to use `to`; nothing else changes.
 
 - [ ] **Step 1: Write failing tests** in `tests/draw.test.ts`: same request twice → identical; different `seed` → different bodies; `sizes: [24, 16]` → drawings ordered `16, 24`, ids prefixed `p-16-` and `p-24-`; `hatch: "none"` → no `<clipPath`; `reprefixIds(body, "p", "q")` leaves no `p-` id or reference and the same number of ids.
-- [ ] **Step 2: Write `tests/golden.test.ts`**: draws, at defaults with seed `"golden"` and `idPrefix` `pi-<pack>-<name>`, Lucide `calendar`, `settings`, `ellipsis`, `chevron-right`, Tabler `calendar`, Tabler filled `heart`, and compares each `svgDocument` to `tests/fixtures/golden/<pack>-<name>.svg`. With `UPDATE_GOLDEN=1` it writes the files instead.
+- [ ] **Step 2: Write `tests/golden.test.ts`**: draws, at defaults with seed `"golden"` and `idPrefix` `pi-<pack>-<name>`, Lucide `calendar`, `settings`, `ellipsis`, `chevron-right`, Tabler `calendar`, Tabler filled `heart`, and two custom SVGs kept in `tests/fixtures/custom/` (`boundary`: `<path d="M0 0L0.275 0.7778174593052023" stroke="#000"/>` in a 24 box; `crossing`: two overlapping filled squares of opposite orientation), and compares each `svgDocument` to `tests/fixtures/golden/<pack>-<name>.svg`. With `UPDATE_GOLDEN=1` it writes the files instead.
 - [ ] **Step 3: Run** both. Expected: FAIL.
 - [ ] **Step 4: Implement** `src/draw.ts` and the exports.
 - [ ] **Step 5: Run** `UPDATE_GOLDEN=1 bun test ./tests/golden.test.ts`, open two or three of the written SVGs to check they look like pen-drawn versions of their sources, then `bun run test && bun run typecheck`. Expected: PASS.

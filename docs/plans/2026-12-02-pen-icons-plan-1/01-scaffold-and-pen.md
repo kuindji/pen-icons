@@ -41,9 +41,10 @@ portable math, the seeded PRNG, `penBody`, and committed parity fixtures.
 
 `sin`, `cos` and `atan2` are ports of fdlibm (`k_sin`, `k_cos`,
 `__ieee754_rem_pio2` limited to |x| < 2^19·π/2 with Cody-Waite reduction,
-`atan`/`atan2`) using only `+ - * /`, comparisons, `Math.sqrt`,
-`Math.abs` and `Math.floor`. Arguments beyond the supported range throw.
-No other `Math` function is used by any core module from here on.
+`atan`/`atan2`) using only `+ - * /`, comparisons and the `Math` members the
+index allows. Arguments beyond the supported range throw. The file starts
+with fdlibm's copyright and permission notice, kept verbatim (tsc keeps
+comments, so it ships in `dist/`).
 
 - [ ] **Step 1: Write failing tests**: over 100 000 seeded inputs in [−50, 50], `sin`, `cos` within 2 ulp of `Math.sin`/`Math.cos` and `atan2` within 2 ulp of `Math.atan2`; exact special cases (`sin(0) === 0`, `cos(0) === 1`, `atan2(0, -1) === Math.PI`, `atan2(1, 0) === Math.PI / 2`); and `mathBits` of 64 fixed inputs (listed in the fixture file) equals `tests/fixtures/math-bits.json` (written once with `UPDATE_MATH_BITS=1`). Section 5's dist test checks the same file under Node.
 - [ ] **Step 2: Run** `bun test ./tests/math.test.ts`. Expected: FAIL.
@@ -78,6 +79,7 @@ Do not refactor them.
   - `second: 0` → no `stroke-opacity="0.45"`; default pen → contains it.
   - `hatch.frac: 0` → no `<clipPath` and no `stroke-opacity="0.7"`, still `stroke-opacity="0.45"`.
   - a line with `w: 2` under `lineScale: 0.5` draws `stroke-width="1"`; a line without `w` draws `pen.lineW`.
+  - the open line `[0, 0]` → `[0.275, 0.7778174593052023]` (a resampling boundary where `Math.hypot` differs between engines) draws exactly two `C` segments.
 - [ ] **Step 2: Run** `bun test ./tests/styles/pen/render.test.ts`. Expected: FAIL, module not found.
 - [ ] **Step 3: Port** the three files as described.
 - [ ] **Step 4: Run** the test file. Expected: PASS. `bun run typecheck` clean.

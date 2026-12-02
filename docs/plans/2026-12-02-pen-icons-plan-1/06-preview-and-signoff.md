@@ -30,7 +30,7 @@ Sheet layout, one row per icon: the source at 24 px, then the base drawing
 at each `PREVIEW_SIZES` size, then (when `sized` is set) the sized drawing
 picked with `pickDrawing` at each size, on a light and a dark band
 (`#fafaf7` ink `#1d1d1b`; `#1b1c1e` ink `#ecebe6`). Every inlined copy of a
-drawing gets its own id prefix through `reprefixIds` (`<row>-<band>-<size>`).
+drawing gets its own id prefix through `reprefixIds` (`<row>-<band>-<base|sized>-<size>`).
 With `indices`, a 96 px panel per row draws the imported subpaths
 (`SubpathInfo.pts`, already in the 24 box) as plain polylines with each
 index at its centroid, coloured by role. The source SVG is never inlined:
@@ -43,7 +43,7 @@ CLI: `pen-icons preview [--config <file>] [--out <file>] [--indices]`,
 default `--out pen-icons-preview.html` beside the config; prints the
 written path.
 
-- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, positioned from the subpaths' centroids scaled ×4; every `id="…"` in the document is unique and every `url(#…)` resolves to one of them; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0.
+- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, positioned from the subpaths' centroids scaled ×4; with a hatched icon that has both `base` and `sized`, every `id="…"` in the document is unique and every `url(#…)` resolves to an id inside its own `<svg>`; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0.
 - [ ] **Step 2: Run** `bun test ./tests/preview.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** `previewHtml` and the command.
 - [ ] **Step 4: Run** the file. Expected: PASS.
@@ -72,7 +72,7 @@ default settings, seed `samples`, `sizes: [16, 24]` for `sized`, and writes
 `sample-sheet.html` with indices on.
 
 - [ ] **Step 1: Write the three sample files.**
-- [ ] **Step 2: Write `tests/all-icons.test.ts`**: every sample name exists in its pack; then `generate` on a temp project with `"*"` for `lucide`, `tabler` and `tabler-filled` and all three targets → no failures, and for each pack the number of `svg/<pack>/*.svg` files equals `list().length` and the React and React Native index files export that many components. Runs only when `ALL_ICONS=1` is set (it draws about 8 700 icons); say so in the handoff and run it in Steps 3 and 6.
+- [ ] **Step 2: Write `tests/all-icons.test.ts`**: every sample name exists in its pack; then, after `bun run build`, `node dist/cli/bin.js generate` on a temp project with `"*"` for `lucide`, `tabler` and `tabler-filled` and all three targets → exit 0; for each pack the set of names under `svg/<pack>/` equals the set read independently with `readdir` from the pack's directory in `node_modules` (`.svg` files, extension stripped); the React and React Native index files export exactly `componentName(pack, name)` for each of them. Runs only when `ALL_ICONS=1` is set (it draws about 8 700 icons); say so in the handoff and run it in Steps 3 and 6.
 - [ ] **Step 3: Run** `ALL_ICONS=1 bun test ./tests/all-icons.test.ts`. Fix every failure it reveals in `src/` with a unit test per fix in the matching earlier test file. Expected: PASS.
 - [ ] **Step 4: Tune.** Run `bun scripts/sample-sheet.ts`, serve the sheet on a local HTTP server registered with `taskflow-cli devserver add`, open it with `taskflow-cli browser open`, and look at 16 px on both bands, base and sized. Adjust `DEFAULT_THRESHOLDS` and the `penForSize` factors until no sample icon clogs at 16 px and hatching lands on the shapes a person reads as solid. Record each change and its reason in the spec. Regenerate goldens (`UPDATE_GOLDEN=1`) only for changes the tuning intended, and name them in the commit message.
 - [ ] **Step 5: Run** `bun run test && bun run typecheck`. Expected: PASS.

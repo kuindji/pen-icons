@@ -252,13 +252,16 @@ Classification:
 - **Stroked, open subpath** → `lines`.
 - **Stroked, closed subpath:** a body (hatched) when its area is at least a
   threshold and it is not inside another body; otherwise a closed line.
-- **Filled shape:** its rings become a body, holes resolved by the element's
-  fill rule; holes stay unhatched. Tiny circles become `dots`, filled or
-  stroked (builder's call, recorded here: Lucide draws its dots as stroked
-  circles of radius 1). Filled rings that cross each other are resolved
-  with a polygon boolean library (`polygon-clipping`): even-odd as the XOR
-  of all rings, non-zero as the union of rings wound like the largest one
-  minus the union of the others.
+- **Filled shape:** its filled region, computed exactly under the element's
+  fill rule (the Clipper library's union with that fill type, which handles
+  nested, crossing and self-crossing rings), becomes bodies with holes;
+  holes stay unhatched. A region smaller than the body threshold stays a
+  solid fill (builder's call, recorded here). A `line` element, or a shape
+  whose filled region is empty, is handled by its stroke alone. Tiny
+  circles become `dots`, filled or stroked (builder's call, recorded here:
+  Lucide draws its dots as stroked circles of radius 1).
+- **Limits:** a point outside [−48, 72] after normalisation, or more than
+  20 000 flattened points in one icon, fails that icon.
 - **Stroke width:** the source width scales the style's line widths (Lucide
   and Tabler use 2).
 
@@ -317,9 +320,10 @@ Icon names, from a list or from a pack's files, must match
   licence notice. If any icon or pack fails, it writes and removes nothing
   and exits non-zero (all or nothing). `--check` writes nothing and exits
   non-zero on any difference. A file is removed only when the previous
-  manifest lists it, it is a regular file inside `out.dir` reached without
-  symlinks, and it starts with the generated header; an existing file
-  without the header is never overwritten.
+  manifest lists it in canonical form, it is a regular file inside
+  `out.dir` reached without symlinks, and its first line is exactly the
+  generated header for its format; an existing file without that header is
+  never overwritten.
 - `pen-icons preview`: writes a static HTML contact sheet of the configured
   icons at 16, 20, 24 and 32 px, light and dark, with subpath indices on
   demand. Needed to tune the importer, and useful to users.
@@ -398,7 +402,9 @@ Each is its own plan:
 6. **BearingKind adopts the package** for its own icons, in BearingKind's
    repo, verified by its existing `export.ts --check`.
 
-First npm release after plans 1–5.
+First npm release after plans 1–5, and after the React Native output has
+been seen on a device (clip paths with holes are the risk; tests can only
+type-check that target).
 
 ## Left to the builder
 

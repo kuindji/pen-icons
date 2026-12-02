@@ -21,7 +21,7 @@ supported SVG into subpaths in the 24-unit box with their paint resolved.
 
 **Interfaces:**
 - Produces:
-  - `src/svg/errors.ts`: `class SvgError extends Error { code: SvgErrorCode; element?: string }`, `type SvgErrorCode = "malformed" | "not-svg" | "no-size" | "unsupported-element" | "unsupported-attribute" | "bad-path" | "bad-transform" | "bad-override"`.
+  - `src/svg/errors.ts`: `class SvgError extends Error { code: SvgErrorCode; element?: string }`, `type SvgErrorCode = "malformed" | "not-svg" | "no-size" | "unsupported-element" | "unsupported-attribute" | "bad-path" | "bad-transform" | "bad-override" | "out-of-range" | "too-complex"`.
   - `src/svg/xml.ts`: `interface SvgNode { name: string; attrs: Readonly<Record<string, string>>; children: SvgNode[] }`, `function parseSvg(text: string): SvgNode`: the single root `svg` element, document order preserved; comments, processing instructions and text nodes dropped.
 
 Policy: `XMLValidator.validate` for well-formedness; exactly one top-level
@@ -121,6 +121,11 @@ Rules:
   `SvgError.element`.
 - **`circle`** is set for `circle` elements whose full matrix has no skew
   and equal axis scale.
+- **`line` elements** get `paint.fill = false` whatever their `fill` (SVG
+  never fills a `line`).
+- **Limits.** After the full matrix, any non-finite coordinate or one
+  outside [−48, 72] throws `out-of-range`; more than 20 000 points in the
+  whole document throws `too-complex`. Both name the element.
 
 - [ ] **Step 1: Write failing tests**:
   - Lucide `calendar` → 4 shapes, every `paint` `{ stroke: true, fill: false, strokeWidth: 2 }`; the `rect` is one closed subpath within `[3,21]` on both axes.
@@ -130,6 +135,8 @@ Rules:
   - `<g stroke="currentColor" fill="none"><path d="M0 0h1"/></g>` → stroke true, fill false; `<path style="fill:none;stroke:red;stroke-width:3" d="M0 0h1"/>` → width 3; `stroke-width="0"` with no fill → dropped.
   - `<g display="none"><path d="M0 0h1" stroke="#000" display="inline"/></g>` → no shapes; `<g visibility="hidden"><path … visibility="visible"/></g>` → one shape.
   - Tabler filled `heart` → one shape, fill true, stroke false; the invisible `M0 0h24v24H0z` path is dropped.
+  - `<line x1="0" y1="0" x2="12" y2="0" stroke="#000"/>` (default fill black) → `fill: false`.
+  - `<g transform="scale(1e155)"><path d="M0 0L1 1" stroke="#000"/></g>` → `out-of-range`; a path to `(500, 0)` in a 24 box → `out-of-range`; a path of 20 001 `L` points → `too-complex`.
   - `<text>a</text>` → `unsupported-element` with `element` `text#0`; nested `<svg>` → `unsupported-element`; `fill="url(#g)"` → `unsupported-attribute`; `style="filter:url(#f)"` → `unsupported-attribute`; no size, or `viewBox="0 0 0 24"` → `no-size`.
 - [ ] **Step 2: Run** `bun test ./tests/svg/shapes.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** `collectShapes`.
