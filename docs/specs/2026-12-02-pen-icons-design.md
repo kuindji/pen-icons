@@ -185,8 +185,10 @@ pen and at one of BearingKind's light pens (`light-pens.ts`), which exercise
 `second: 0`, `frac: 0` and `lineScale`. If `render.ts` changes again before
 the port lands, the port follows the newer commit and this pin moves.
 
-The internal `Pen` keeps `render.ts`'s fields. `lineScale` and `name` are
-not public settings (builder's call, recorded here): the importer sets each
+The internal `Pen` keeps `render.ts`'s fields except `name`: the port takes
+the id prefix directly, and the parity test passes `bst-<id>` (or
+`bst-<id>-<name>`) as that prefix. `lineScale` and `name` are not public
+settings (builder's call, recorded here): the importer sets each
 imported line's width from its source stroke width scaled by the public
 `lineWidth` (source 2 → `lineWidth`), so `lineWidth` reaches every imported
 line; the configurable id prefix does `name`'s job.
