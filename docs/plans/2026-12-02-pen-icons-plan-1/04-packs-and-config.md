@@ -79,12 +79,15 @@ Resolution rules: defaults `schema 1`, `style "pen"`, `seed "pen-icons"`,
 non-empty, each a `Target`, no duplicates. Override keys are
 `<pack>/<name>` with a known pack and a valid name. `idPrefix` matches
 `/^[a-z][a-z0-9-]*$/`. `settings` go through `bindStyle(style, settings)`.
-`.ts`/`.mjs`/`.js` load through `createJiti(import.meta.url, { fsCache: false, moduleCache: false })`
-taking the default export; `.json` through `JSON.parse`. Any error while
+`.ts`/`.mjs`/`.js` load through a fresh
+`createJiti(import.meta.url, { fsCache: false, moduleCache: false, tryNative: false })`
+per call, taking the default export (`tryNative: false` keeps jiti from
+handing ESM to Node's own `import()`, whose cache would serve an edited
+config, or its local imports, stale in a long-running process); `.json` through `JSON.parse`. Any error while
 reading, parsing or evaluating the file becomes `ConfigError` with path
 `""` and a message naming the file and the original error.
 
-- [ ] **Step 1: Write failing tests**: a minimal `{ icons: { lucide: ["calendar"] }, out: { dir: "x", targets: ["svg"] } }` resolves with the defaults above; `settings: { wobbel: 1 }` → path `settings.wobbel`; `out: { dir: "x", target: ["svg"] }` → path `out.target`; `icons: { feather: [] }` → path `icons.feather`; `icons: { lucide: ["../x"] }` → path `icons.lucide.0`; `sizes: [24, 16, 24]` → `[16, 24]`; `sizes: [4]` → path `sizes.0`; `icons: { custom: ["a"] }` without `custom.dir` → path `custom.dir`; overrides key `"lucide"` → path `overrides.lucide`; `loadConfig` on a temp dir holding `sub/pen-icons.config.ts` (importing `defineConfig` by relative path from this repo's `src/index.ts`), called with `file` pointing at it, returns `baseDir` `<tmp>/sub` and a 64-char hash; the same config with keys in another order hashes the same, and changing only `targets` changes the hash; loading leaves no new files in the temp dir or in `node_modules/.cache`; no config file → `ConfigError` path `""` naming the four file names; malformed JSON, and a `.ts` config that throws on import, → `ConfigError` whose message names the file.
+- [ ] **Step 1: Write failing tests**: a minimal `{ icons: { lucide: ["calendar"] }, out: { dir: "x", targets: ["svg"] } }` resolves with the defaults above; `settings: { wobbel: 1 }` → path `settings.wobbel`; `out: { dir: "x", target: ["svg"] }` → path `out.target`; `icons: { feather: [] }` → path `icons.feather`; `icons: { lucide: ["../x"] }` → path `icons.lucide.0`; `sizes: [24, 16, 24]` → `[16, 24]`; `sizes: [4]` → path `sizes.0`; `icons: { custom: ["a"] }` without `custom.dir` → path `custom.dir`; overrides key `"lucide"` → path `overrides.lucide`; `loadConfig` on a temp dir holding `sub/pen-icons.config.ts` (importing `defineConfig` by relative path from this repo's `src/index.ts`), called with `file` pointing at it, returns `baseDir` `<tmp>/sub` and a 64-char hash; the same config with keys in another order hashes the same, and changing only `targets` changes the hash; loading leaves no new files in the temp dir or in `node_modules/.cache`; no config file → `ConfigError` path `""` naming the four file names; malformed JSON, and a `.ts` config that throws on import, → `ConfigError` whose message names the file; in one process, loading an `.mjs` config that imports a local `./seed.mjs`, editing `seed.mjs`, and loading again returns the new seed (same for `.ts`).
 - [ ] **Step 2: Run** `bun test ./tests/config.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** `schema.ts` and `load.ts`.
 - [ ] **Step 4: Run** the file. Expected: PASS.

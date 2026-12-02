@@ -122,7 +122,10 @@ Rules:
   but a descendant with `visibility: visible` is drawn. An element with
   neither fill nor stroke is dropped (Tabler's invisible bounding path).
 - **Units.** `strokeWidth` is in 24-box units: source width × `matrixScale`
-  of the element's full matrix.
+  of the element's full matrix. The source width is a number, optionally
+  with `px`, or a percentage of the source viewport's normalised diagonal
+  `sqrt((w² + h²) / 2)`; any other unit, or a negative value, throws
+  `unsupported-attribute` naming the element.
 - **Naming.** `element` is `<tag>#<n>`, `n` the element's index among all
   elements below the root in depth-first document order (skipped ones
   counted), e.g. `path#3`; errors carry the same string in
@@ -148,6 +151,7 @@ Rules:
   - `<g display="none"><path d="M0 0h1" stroke="#000" display="inline"/></g>` → no shapes; `<g visibility="hidden"><path … visibility="visible"/></g>` → one shape.
   - Tabler filled `heart` → one shape, fill true, stroke false; the invisible `M0 0h24v24H0z` path is dropped.
   - `<line x1="0" y1="0" x2="12" y2="0" stroke="#000"/>` (default fill black) → `fill: false`.
+  - `stroke-width="2px"` → 2; `stroke-width="10%"` in a 24 box → 2.4; `style="stroke-width:1em"` → `unsupported-attribute`.
   - `<rect width="6" height="10" rx="8" stroke="#000"/>` → every point inside `[0,6]×[0,10]`, corner radii 3 (x) and 5 (y); `<rect … rx="2"/>` alone → `ry` 2; `<circle r="0" stroke="#000"/>` → no shape.
   - `<g transform="scale(1e155)"><path d="M0 0L1 1" stroke="#000"/></g>` → `out-of-range`; a path to `(500, 0)` in a 24 box → `out-of-range`; a path of 20 001 `L` points → `too-complex`.
   - `<text>a</text>` → `unsupported-element` with `element` `text#0`; nested `<svg>` → `unsupported-element`; `fill="url(#g)"` → `unsupported-attribute`; `style="filter:url(#f)"` → `unsupported-attribute`; no size, or `viewBox="0 0 0 24"` → `no-size`.
