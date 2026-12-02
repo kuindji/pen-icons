@@ -27,15 +27,20 @@ only through `src/math.ts`.
   - `src/svg/fill.ts`: `interface FilledRegion { outer: P[]; holes: P[][]; outerSources: number[]; holeSources: number[] }`, `function resolveFill(rings: P[][], rule: "nonzero" | "evenodd"): FilledRegion[]` (source indices index into `rings`).
   - `src/svg/import.ts`: `type HatchOverride = "none" | "all" | readonly number[]`; `interface ImportThresholds { bodyArea: number; dotRadius: number }`, `DEFAULT_THRESHOLDS = { bodyArea: 12, dotRadius: 1.25 }` (provisional; Task 18 tunes them); `interface ImportOptions { lineWidth: number; hatch?: HatchOverride; thresholds?: ImportThresholds }`; `interface SubpathInfo { index: number; element: string; closed: boolean; role: "body" | "line" | "fill" | "dot" | "hole" | "ignored"; centroid: P; pts: P[] }`; `interface ImportResult { art: Art; subpaths: SubpathInfo[] }`; `function importSvg(svgText: string, opts: ImportOptions): ImportResult`.
 
-`resolveFill` scales coordinates by 2^20 to integers, runs
-`ClipperLib.Clipper.Execute(ctUnion, PolyTree, fillType, fillType)` with
-all rings as subject paths and `pftNonZero` or `pftEvenOdd`, and turns the
-`PolyTree` into regions (each outer contour with its direct holes; islands
-inside holes are new regions). This gives SVG's exact filled area for
-nested, crossing, opposite-wound and self-crossing rings. A source ring
-belongs to `outerSources` of a region when at least two of its vertices lie
-within 0.01 units of that region's outer contour, to `holeSources` likewise
-for a hole; one source may belong to several regions. `clipper-lib` is
+`resolveFill` scales coordinates by 2^20 to integers, sets
+`StrictlySimple = true` on the `Clipper` instance (so a figure-eight comes
+back as two simple contours, never one self-touching one), runs
+`Execute(ctUnion, PolyTree, fillType, fillType)` with all rings as subject
+paths and `pftNonZero` or `pftEvenOdd`, and turns the `PolyTree` into
+regions (each outer contour with its direct holes; islands inside holes are
+new regions). This gives SVG's exact filled area for nested, crossing,
+opposite-wound and self-crossing rings. A source ring belongs to a
+region's `outerSources` when at least one edge of the region's outer
+contour lies on that ring (both edge endpoints within 0.01 units of the
+ring's polyline, measured to its segments, not its vertices), and to
+`holeSources` likewise for a hole; one source may belong to several
+regions. More than 20 000 output vertices for one icon throws `SvgError`
+`too-complex`. `clipper-lib` is
 CommonJS: import it as `import ClipperLib from "clipper-lib"` and cover that
 import in the packed Node and browser tests (Task 16).
 
@@ -50,7 +55,7 @@ subpath of every shape in order, from 0; `pts` and `centroid` are in the
 - **Stroked closed subpath** (fill false): a body candidate when its absolute shoelace area is ≥ `bodyArea`. Candidates are taken largest first; one whose every point lies inside an accepted body is not a body. Body → `bodies` (the ring); otherwise → `lines` `{ pts, w, closed: true }`.
 - **Overrides.** Eligible indices: stroked closed subpaths, and subpaths in some filled region's `outerSources`. `"none"`: no bodies; stroked ones become closed lines, filled regions become `fills`. `"all"`: every stroked closed subpath and every filled region is a body, area and nesting ignored. `number[]`: a stroked subpath is a body when listed; a filled region is a body when any of its `outerSources` is listed (one index may select several regions); everything else as under `"none"`. An index out of range or not eligible throws `SvgError` `bad-override` naming the index.
 
-- [ ] **Step 1: Write failing tests** for `resolveFill` (compare areas within 1e-6 and region/hole counts): `evenodd` square with a square hole → one region, one hole; same rings `nonzero` same-direction → one region, no hole; opposite direction → one hole; three concentric rings `+,+,−` under `nonzero` → one region, no holes; square, hole, island (`evenodd`) → two regions; two partly overlapping squares of opposite orientation under `nonzero` → the overlap is empty (filled area = sum of the exclusive parts) and both are in `outerSources`; two overlapping same-direction squares → one region, area = union, both sources in its `outerSources`; a ring traced twice under `evenodd` → no region; a self-crossing figure-eight under both rules → two lobes.
+- [ ] **Step 1: Write failing tests** for `resolveFill` (compare areas within 1e-6 and region/hole counts): `evenodd` square with a square hole → one region, one hole; same rings `nonzero` same-direction → one region, no hole; opposite direction → one hole; three concentric rings `+,+,−` under `nonzero` → one region, no holes; square, hole, island (`evenodd`) → two regions; two partly overlapping squares of opposite orientation under `nonzero` → the overlap is empty (filled area = sum of the exclusive parts) and both are in `outerSources`; two overlapping same-direction squares → one region, area = union, both sources in its `outerSources`; a ring traced twice under `evenodd` → no region; a self-crossing figure-eight `[[2,2],[22,22],[2,22],[22,2]]` under both rules → two simple regions of area 100 each (no contour visits a point twice); a horizontal and a vertical rectangle crossing through their middles with opposite winding under `nonzero` → the centre is empty, the result splits into four arms, and the horizontal ring is in the `outerSources` of all four arms (it contributes edges to the vertical arms too).
 - [ ] **Step 2: Write failing tests** for `importSvg`:
   - Lucide `calendar` (from `node_modules`), `lineWidth 1.75`: the `rect` is the only body; the three paths are lines with `w` 1.75; roles in document order `line, line, body, line`.
   - A stroked square of side 2 → closed line; two stroked concentric squares (16 and 8) → outer body, inner closed line.
@@ -103,7 +108,8 @@ linearly, except `second`, which is the settings' value above 14 and 0 at
 
 **Files:**
 - Create: `src/draw.ts`, `tests/fixtures/golden/` (generated)
-- Modify: `src/index.ts` (export the core API: `drawIcon`, `svgDocument`, `reprefixIds`, `pickDrawing` later, `importSvg`, `bindStyle`, `PEN_DEFAULTS`, `PEN_RANGES`, `STYLE_NAMES`, `SvgError`, `ConfigError`, and the types)
+- Create: `tests/fixtures/golden/NOTICE.md` (the full `LICENSE` texts of `lucide-static@1.86.0`, Feather notice included, and `@tabler/icons@3.55.0`, for the committed pack-derived goldens)
+- Modify: `src/index.ts` (export the core API: `drawIcon`, `svgDocument`, `reprefixIds`, `validateSizes`, `importSvg`, `bindStyle`, `PEN_DEFAULTS`, `PEN_RANGES`, `STYLE_NAMES`, `SvgError`, `ConfigError`, and the types)
 - Test: `tests/draw.test.ts`, `tests/golden.test.ts`
 
 **Interfaces:**
@@ -111,11 +117,12 @@ linearly, except `second`, which is the settings' value above 14 and 0 at
 - Produces:
   - `interface DrawRequest { svg: string; pack: string; name: string; style: BoundStyle; seed: string; sizes?: readonly number[]; idPrefix: string; hatch?: HatchOverride; thresholds?: ImportThresholds }` (`pack` is a plain string in the core; the CLI passes a `PackId`).
   - `interface Drawing { size: number | undefined; idPrefix: string; body: string }`, `interface DrawnIcon { pack: string; name: string; drawings: Drawing[] }`.
-  - `function drawIcon(req: DrawRequest): DrawnIcon`: imports once with `lineWidth: style.lineWidth`, then draws once per size (ascending) with seed `` `${seed}/${pack}/${name}` `` and id prefix `idPrefix` (no sizes) or `` `${idPrefix}-${size}` ``. Without sizes, one drawing with `size: undefined`.
+  - `function validateSizes(raw: unknown): number[] | undefined`: `undefined` stays `undefined`; otherwise a non-empty array of integers in [8, 256], de-duplicated and sorted; anything else throws `ConfigError` with path `sizes` or `sizes.<i>`. Task 12's `resolveSizes` delegates to it.
+  - `function drawIcon(req: DrawRequest): DrawnIcon`: validates `sizes` with `validateSizes`, imports once with `lineWidth: style.lineWidth`, then draws once per size (ascending) with seed `` `${seed}/${pack}/${name}` `` and id prefix `idPrefix` (no sizes) or `` `${idPrefix}-${size}` ``. Without sizes, one drawing with `size: undefined`.
   - `function svgDocument(body: string): string` → `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${body}</svg>`.
   - `function reprefixIds(body: string, from: string, to: string): string`: rewrites every `id="<from>-…"` and `url(#<from>-…)` to use `to`; nothing else changes.
 
-- [ ] **Step 1: Write failing tests** in `tests/draw.test.ts`: same request twice → identical; different `seed` → different bodies; `sizes: [24, 16]` → drawings ordered `16, 24`, ids prefixed `p-16-` and `p-24-`; `hatch: "none"` → no `<clipPath`; `reprefixIds(body, "p", "q")` leaves no `p-` id or reference and the same number of ids.
+- [ ] **Step 1: Write failing tests** in `tests/draw.test.ts`: same request twice → identical; different `seed` → different bodies; `sizes: [24, 16]` → drawings ordered `16, 24`, ids prefixed `p-16-` and `p-24-`; `hatch: "none"` → no `<clipPath`; `sizes: []` → `ConfigError` path `sizes`; `reprefixIds(body, "p", "q")` leaves no `p-` id or reference and the same number of ids.
 - [ ] **Step 2: Write `tests/golden.test.ts`**: draws, at defaults with seed `"golden"` and `idPrefix` `pi-<pack>-<name>`, Lucide `calendar`, `settings`, `ellipsis`, `chevron-right`, Tabler `calendar`, Tabler filled `heart`, and two custom SVGs kept in `tests/fixtures/custom/` (`boundary`: `<path d="M0 0L0.275 0.7778174593052023" stroke="#000"/>` in a 24 box; `crossing`: two overlapping filled squares of opposite orientation), and compares each `svgDocument` to `tests/fixtures/golden/<pack>-<name>.svg`. With `UPDATE_GOLDEN=1` it writes the files instead.
 - [ ] **Step 3: Run** both. Expected: FAIL.
 - [ ] **Step 4: Implement** `src/draw.ts` and the exports.

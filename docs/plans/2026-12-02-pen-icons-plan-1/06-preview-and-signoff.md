@@ -9,7 +9,7 @@ one to build and tune, one to apply the owner's feedback.
 `DrawnIcon` (`src/draw.ts`); `importSvg`, `SubpathInfo`,
 `DEFAULT_THRESHOLDS` (`src/svg/import.ts`); `penForSize`
 (`src/styles/pen/style.ts`); `openPack`, `PackId`; `loadConfig`;
-`generate`; `main` (`src/cli/main.ts`).
+`generate`, `drawRequestFor` (`src/generate/request.ts`); `main` (`src/cli/main.ts`).
 
 **Produces:** `previewHtml`, the `preview` command, the sample lists, an
 all-icons check, tuned thresholds and size factors, and the owner's sign-off.
@@ -24,7 +24,7 @@ all-icons check, tuned thresholds and size factors, and the owner's sign-off.
 - Test: `tests/preview.test.ts`
 
 **Interfaces:**
-- Produces: `interface PreviewItem { pack: string; name: string; source: string | null; base: DrawnIcon | null; sized: DrawnIcon | null; subpaths: SubpathInfo[]; error: string | null }` (`base` drawn without `sizes`, `sized` with the config's `sizes` when it has them), `PREVIEW_SIZES = [16, 20, 24, 32]`, `function previewHtml(items: PreviewItem[], opts: { title: string; indices: boolean }): string` (pure, one self-contained HTML document).
+- Produces: `interface PreviewItem { pack: string; name: string; source: string | null; base: DrawnIcon | null; sized: DrawnIcon | null; subpaths: SubpathInfo[]; error: string | null }` (both from `drawRequestFor`; `base` with `sizes` removed, `sized` unchanged when the config has `sizes`; `subpaths` from `importSvg` with the same override), `PREVIEW_SIZES = [16, 20, 24, 32]`, `function previewHtml(items: PreviewItem[], opts: { title: string; indices: boolean }): string` (pure, one self-contained HTML document).
 
 Sheet layout, one row per icon: the source at 24 px, then the base drawing
 at each `PREVIEW_SIZES` size, then (when `sized` is set) the sized drawing
@@ -43,7 +43,7 @@ CLI: `pen-icons preview [--config <file>] [--out <file>] [--indices]`,
 default `--out pen-icons-preview.html` beside the config; prints the
 written path.
 
-- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, positioned from the subpaths' centroids scaled ×4; with a hatched icon that has both `base` and `sized`, every `id="…"` in the document is unique and every `url(#…)` resolves to an id inside its own `<svg>`; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0.
+- [ ] **Step 1: Write failing tests**: two items → two rows, each with 4 base drawings per band (8 more when `sized` is set); with `indices` a row contains the labels `0`…`n-1`, positioned from the subpaths' centroids scaled ×4; with a hatched icon that has both `base` and `sized`, every `id="…"` in the document is unique and every `url(#…)` resolves to an id inside its own `<svg>`; a source containing `<script>alert(1)</script>` and `onload="x()"` does not appear as markup (no `<script`, no `onload=` in the document; the source is only in the base64 `img`); an item named `<b>` and an error `a & b` appear escaped; the document has no `src=` or `href=` to anything but `data:` URLs and the website link, and no `url(` outside `#` references; `main(["preview", …])` on Task 16's temp project writes the file and returns 0; with an override `lucide/calendar: { hatch: "none" }`, both the preview's drawings of `calendar` and the generated `svg/lucide/calendar.svg` have no `<clipPath`, and the preview's index roles show no `body`.
 - [ ] **Step 2: Run** `bun test ./tests/preview.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** `previewHtml` and the command.
 - [ ] **Step 4: Run** the file. Expected: PASS.

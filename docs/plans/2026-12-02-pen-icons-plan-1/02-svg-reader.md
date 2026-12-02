@@ -97,8 +97,9 @@ Rules:
   0,0; neither → `no-size`. Normalisation: translate by `(−minX, −minY)`,
   scale by `s = 24 / max(w, h)`, then centre the shorter side. Each
   element's full matrix is `compose(normalisation, compose(ancestors…, own))`.
-- **Elements.** `path`, `circle`, `ellipse`, `rect` (with `rx`/`ry`,
-  corners as arcs), `line`, `polyline`, `polygon`, and `g`; `transform` on
+- **Elements.** `path`, `circle`, `ellipse`, `rect` (with `rx`/`ry`
+  corners as arcs, under SVG's used-radius rules: a sole radius copies to
+  the other axis, each is clamped to half its side), `line`, `polyline`, `polygon`, and `g`; `transform` on
   any of them. `title`, `desc`, `metadata` are skipped. Every other element,
   nested `svg` included (`use`, `symbol`, `defs`, `style`, `text`, `image`,
   `foreignObject`, gradients, `pattern`, `clipPath`, `mask`, `filter`, …)
@@ -121,11 +122,14 @@ Rules:
   `SvgError.element`.
 - **`circle`** is set for `circle` elements whose full matrix has no skew
   and equal axis scale.
+- **Zero size.** A `rect`, `circle` or `ellipse` with a zero (or negative)
+  width, height or radius is skipped, as SVG does not render it.
 - **`line` elements** get `paint.fill = false` whatever their `fill` (SVG
   never fills a `line`).
 - **Limits.** After the full matrix, any non-finite coordinate or one
-  outside [−48, 72] throws `out-of-range`; more than 20 000 points in the
-  whole document throws `too-complex`. Both name the element.
+  outside [−48, 72] throws `out-of-range`. The point budget is counted while
+  paths are expanded, not after: passing 20 000 points in the whole
+  document throws `too-complex` at once. Both name the element.
 
 - [ ] **Step 1: Write failing tests**:
   - Lucide `calendar` → 4 shapes, every `paint` `{ stroke: true, fill: false, strokeWidth: 2 }`; the `rect` is one closed subpath within `[3,21]` on both axes.
@@ -136,6 +140,7 @@ Rules:
   - `<g display="none"><path d="M0 0h1" stroke="#000" display="inline"/></g>` → no shapes; `<g visibility="hidden"><path … visibility="visible"/></g>` → one shape.
   - Tabler filled `heart` → one shape, fill true, stroke false; the invisible `M0 0h24v24H0z` path is dropped.
   - `<line x1="0" y1="0" x2="12" y2="0" stroke="#000"/>` (default fill black) → `fill: false`.
+  - `<rect width="6" height="10" rx="8" stroke="#000"/>` → every point inside `[0,6]×[0,10]` and the corner radius 3 on both axes; `<rect … rx="2"/>` alone → `ry` 2; `<circle r="0" stroke="#000"/>` → no shape.
   - `<g transform="scale(1e155)"><path d="M0 0L1 1" stroke="#000"/></g>` → `out-of-range`; a path to `(500, 0)` in a 24 box → `out-of-range`; a path of 20 001 `L` points → `too-complex`.
   - `<text>a</text>` → `unsupported-element` with `element` `text#0`; nested `<svg>` → `unsupported-element`; `fill="url(#g)"` → `unsupported-attribute`; `style="filter:url(#f)"` → `unsupported-attribute`; no size, or `viewBox="0 0 0 24"` → `no-size`.
 - [ ] **Step 2: Run** `bun test ./tests/svg/shapes.test.ts`. Expected: FAIL.
