@@ -1,0 +1,237 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import type { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import {
+    existsSync,
+    lstatSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { BRAND_LINE, main } from "../src/cli/main.js";
+import { openerCommand, openUrl } from "../src/cli/open-url.js";
+import { decodeTuneFragment } from "../src/config/url.js";
+
+const repo = resolve(import.meta.dir, "..");
+const temps: string[] = [];
+afterAll(() => {
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+function project(files: Record<string, string>): string {
+    const dir = mkdtempSync(join(tmpdir(), "pen-icons-cli-"));
+    temps.push(dir);
+    writeFileSync(join(dir, "package.json"), '{ "name": "app", "private": true }\n');
+    symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+    return dir;
+}
+
+async function run(
+    argv: string[],
+    cwd: string,
+): Promise<{ code: number; out: string[]; err: string[]; first: string }> {
+    const out: string[] = [];
+    const err: string[] = [];
+    const lines: string[] = [];
+    const code = await main(
+        argv,
+        {
+            out: (l) => {
+                out.push(l);
+                lines.push(l);
+            },
+            err: (l) => {
+                err.push(l);
+                lines.push(l);
+            },
+        },
+        cwd,
+    );
+    return { code, out, err, first: lines[0] ?? "" };
+}
+
+function snapshot(dir: string): Map<string, { data: string; mtimeMs: number }> {
+    const out = new Map<string, { data: string; mtimeMs: number }>();
+    const walk = (rel: string): void => {
+        for (const name of readdirSync(join(dir, rel)).sort()) {
+            const r = rel === "" ? name : `${rel}/${name}`;
+            const s = lstatSync(join(dir, r));
+            if (s.isDirectory()) walk(r);
+            else out.set(r, { data: readFileSync(join(dir, r), "utf8"), mtimeMs: s.mtimeMs });
+        }
+    };
+    walk("");
+    return out;
+}
+
+const URL_WITH_QUERY = "https://x/?a=1&b=2#v=1&c=abc";
+
+describe("openerCommand", () => {
+    test("each platform's opener gets the URL as one untouched last argument", () => {
+        expect(openerCommand("darwin", URL_WITH_QUERY)).toEqual({
+            command: "open",
+            args: [URL_WITH_QUERY],
+        });
+        expect(openerCommand("linux", URL_WITH_QUERY)).toEqual({
+            command: "xdg-open",
+            args: [URL_WITH_QUERY],
+        });
+        expect(openerCommand("win32", URL_WITH_QUERY)).toEqual({
+            command: "rundll32",
+            args: ["url.dll,FileProtocolHandler", URL_WITH_QUERY],
+        });
+    });
+});
+
+describe("openUrl", () => {
+    const fake = () => {
+        const calls: unknown[][] = [];
+        let unrefs = 0;
+        const child = Object.assign(new EventEmitter(), { unref: () => void unrefs++ });
+        const impl = ((...args: unknown[]) => {
+            calls.push(args);
+            return child;
+        }) as unknown as typeof spawn;
+        return { impl, child, calls, unrefs: () => unrefs };
+    };
+
+    test("resolves true on spawn, after unref, with no shell", async () => {
+        const f = fake();
+        const p = openUrl(URL_WITH_QUERY, f.impl);
+        f.child.emit("spawn");
+        expect(await p).toBe(true);
+        expect(f.unrefs()).toBe(1);
+        const expected = openerCommand(process.platform, URL_WITH_QUERY);
+        expect(f.calls).toEqual([
+            [expected.command, expected.args, { shell: false, detached: true, stdio: "ignore" }],
+        ]);
+    });
+
+    test("resolves false on error", async () => {
+        const f = fake();
+        const p = openUrl(URL_WITH_QUERY, f.impl);
+        f.child.emit("error", new Error("ENOENT"));
+        expect(await p).toBe(false);
+    });
+});
+
+const GOOD = JSON.stringify({
+    icons: { lucide: ["calendar"] },
+    out: { dir: "icons", targets: ["svg"] },
+});
+
+describe("main", () => {
+    test("generate --check on an out-of-date directory exits 1 and writes nothing", async () => {
+        const dir = project({ "pen-icons.config.json": GOOD });
+        expect((await run(["generate"], dir)).code).toBe(0);
+        writeFileSync(
+            join(dir, "pen-icons.config.json"),
+            JSON.stringify({
+                icons: { lucide: ["calendar", "settings"] },
+                out: { dir: "icons", targets: ["svg"] },
+            }),
+        );
+        const before = snapshot(join(dir, "icons"));
+        const r = await run(["generate", "--check"], dir);
+        expect(r.code).toBe(1);
+        expect(r.first).toBe(BRAND_LINE);
+        expect(snapshot(join(dir, "icons"))).toEqual(before);
+        expect(existsSync(join(dir, "icons/svg/lucide/settings.svg"))).toBe(false);
+        // up to date after a real run
+        expect((await run(["generate"], dir)).code).toBe(0);
+        expect((await run(["generate", "--check"], dir)).code).toBe(0);
+    });
+
+    test("generate prints each failure and exits 1", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({
+                icons: { lucide: ["calender"] },
+                out: { dir: "icons", targets: ["svg"] },
+            }),
+        });
+        const r = await run(["generate"], dir);
+        expect(r.code).toBe(1);
+        expect(r.err.some((l) => l.startsWith("lucide/calender: "))).toBe(true);
+    });
+
+    test("tune --no-open --url prints a URL the configurator can read back", async () => {
+        const dir = project({ "pen-icons.config.json": GOOD });
+        const r = await run(["tune", "--no-open", "--url", "http://x/"], dir);
+        expect(r.code).toBe(0);
+        expect(r.first).toBe(BRAND_LINE);
+        const url = r.out.find((l) => l.startsWith("http://x/#v=1&c="));
+        expect(url).toBeDefined();
+        const payload = decodeTuneFragment(new URL(url!).hash);
+        expect(payload.icons).toEqual({ lucide: ["calendar"] });
+        expect(payload.seed).toBe("pen-icons");
+    });
+
+    test("tune with a javascript: URL is a usage error", async () => {
+        const dir = project({ "pen-icons.config.json": GOOD });
+        const r = await run(["tune", "--no-open", "--url", "javascript:x"], dir);
+        expect(r.code).toBe(2);
+        expect(r.first).toBe(BRAND_LINE);
+    });
+
+    test("an invalid config exits 2 and prints the key path", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({
+                settings: { wobbel: 1 },
+                icons: { lucide: ["calendar"] },
+                out: { dir: "icons", targets: ["svg"] },
+            }),
+        });
+        const r = await run(["generate"], dir);
+        expect(r.code).toBe(2);
+        expect(r.err.join("\n")).toContain("settings.wobbel");
+        expect(r.first).toBe(BRAND_LINE);
+    });
+
+    test("a malformed JSON config exits 2 and names the file", async () => {
+        const dir = project({ "pen-icons.config.json": "{ icons: " });
+        const r = await run(["generate"], dir);
+        expect(r.code).toBe(2);
+        expect(r.err.join("\n")).toContain("pen-icons.config.json");
+    });
+
+    test("a .ts config that throws exits 2 and names the file", async () => {
+        const dir = project({
+            "pen-icons.config.ts": 'throw new Error("boom");\nexport default {};\n',
+        });
+        const r = await run(["tune", "--no-open"], dir);
+        expect(r.code).toBe(2);
+        expect(r.err.join("\n")).toContain("pen-icons.config.ts");
+    }, 30_000);
+
+    test("usage: no command, an unknown command or option, an option of another command", async () => {
+        const dir = project({ "pen-icons.config.json": GOOD });
+        for (const argv of [
+            [],
+            ["draw"],
+            ["generate", "--wat"],
+            ["generate", "--url", "http://x/"],
+            ["tune", "--check"],
+        ]) {
+            const r = await run(argv, dir);
+            expect(r.code).toBe(2);
+            expect(r.first).toBe(BRAND_LINE);
+        }
+    });
+
+    test("--help and --version", async () => {
+        const dir = project({});
+        const help = await run(["--help"], dir);
+        expect(help.code).toBe(0);
+        expect(help.first).toBe(BRAND_LINE);
+        expect(help.out.join("\n")).toContain("pen-icons generate");
+        const version = await run(["--version"], dir);
+        expect(version.code).toBe(0);
+        expect(version.out).toEqual([BRAND_LINE, "0.0.0"]);
+    });
+});

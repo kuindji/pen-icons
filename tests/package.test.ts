@@ -1,0 +1,284 @@
+// The built, packed package under Node: golden output, math bits, config reloading, and the core in a
+// browser-like sandbox (plan Review Focus 5).
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+    cpSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const repo = resolve(import.meta.dir, "..");
+const tmp = mkdtempSync(join(tmpdir(), "pen-icons-package-"));
+const projectDir = join(tmp, "project");
+const nodeModules = join(projectDir, "node_modules");
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** Node's absolute path, from the PATH this test runs with. */
+function nodePath(): string {
+    const r = spawnSync(process.platform === "win32" ? "where" : "which", ["node"], {
+        encoding: "utf8",
+    });
+    const path = r.stdout.split("\n")[0]?.trim() ?? "";
+    if (r.status !== 0 || path === "") throw new Error("node is not on PATH");
+    return path;
+}
+const node = nodePath();
+
+const runNode = (args: string[], cwd = projectDir) =>
+    spawnSync(node, args, { cwd, encoding: "utf8", timeout: 120_000 });
+
+function must(r: ReturnType<typeof spawnSync>, what: string): void {
+    if (r.status !== 0)
+        throw new Error(`${what} failed (${r.status}):\n${String(r.stdout)}\n${String(r.stderr)}`);
+}
+
+const GOLDEN = [
+    ...["calendar", "settings", "ellipsis", "chevron-right"].map((n) => ({
+        pack: "lucide",
+        name: n,
+    })),
+    { pack: "tabler", name: "calendar" },
+    { pack: "tabler-filled", name: "heart" },
+    ...["boundary", "crossing", "ring"].map((n) => ({ pack: "custom", name: n })),
+];
+
+beforeAll(() => {
+    rmSync(join(repo, "dist"), { recursive: true, force: true });
+    must(spawnSync("bun", ["run", "build"], { cwd: repo, encoding: "utf8" }), "bun run build");
+    const packDir = join(tmp, "pack");
+    mkdirSync(packDir);
+    const packed = spawnSync("npm", ["pack", "--json", "--pack-destination", packDir], {
+        cwd: repo,
+        encoding: "utf8",
+    });
+    must(packed, "npm pack");
+    const [info] = JSON.parse(packed.stdout) as { filename: string }[];
+    must(
+        spawnSync("tar", ["-xzf", join(packDir, info!.filename), "-C", packDir]),
+        "unpacking the tarball",
+    );
+    mkdirSync(join(nodeModules, ".bin"), { recursive: true });
+    renameSync(join(packDir, "package"), join(nodeModules, "pen-icons"));
+    for (const dep of ["clipper-lib", "fast-xml-parser", "jiti", "lucide-static", "@tabler"])
+        symlinkSync(join(repo, "node_modules", dep), join(nodeModules, dep));
+    symlinkSync("../pen-icons/dist/cli/bin.js", join(nodeModules, ".bin/pen-icons"));
+    writeFileSync(join(projectDir, "package.json"), '{ "name": "app", "private": true }\n');
+    cpSync(join(repo, "tests/fixtures/custom"), join(projectDir, "custom-src"), {
+        recursive: true,
+    });
+    // a compiled CommonJS module with a default export, default-imported by the .ts config
+    writeFileSync(
+        join(projectDir, "shared.cjs"),
+        'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = { seed: "golden" };\n',
+    );
+    const lists: Record<string, string[]> = {};
+    for (const g of GOLDEN) (lists[g.pack] ??= []).push(g.name);
+    writeFileSync(
+        join(projectDir, "pen-icons.config.ts"),
+        `import { defineConfig } from "pen-icons";
+import shared from "./shared.cjs";
+
+export default defineConfig({
+    seed: shared.seed,
+    icons: ${JSON.stringify(lists)},
+    custom: { dir: "./custom-src" },
+    out: { dir: "./icons", targets: ["svg"], idPrefix: "pi" },
+});
+`,
+    );
+}, 180_000);
+
+function snapshot(dir: string): Map<string, { data: string; mtimeMs: number }> {
+    const out = new Map<string, { data: string; mtimeMs: number }>();
+    const walk = (rel: string): void => {
+        for (const name of readdirSync(join(dir, rel)).sort()) {
+            const r = rel === "" ? name : `${rel}/${name}`;
+            const s = lstatSync(join(dir, r));
+            if (s.isDirectory()) walk(r);
+            else out.set(r, { data: readFileSync(join(dir, r), "utf8"), mtimeMs: s.mtimeMs });
+        }
+    };
+    walk("");
+    return out;
+}
+
+describe("the packed package under Node", () => {
+    test("node is at least 20", () => {
+        const r = runNode(["--version"]);
+        const major = Number(/^v(\d+)\./.exec(r.stdout.trim())?.[1]);
+        expect(major).toBeGreaterThanOrEqual(20);
+    });
+
+    test("pen-icons generate with a .ts config reproduces the goldens", () => {
+        const r = runNode([join(nodeModules, ".bin/pen-icons"), "generate"]);
+        expect(r.stderr).toBe("");
+        expect(r.status).toBe(0);
+        expect(r.stdout.split("\n")[0]).toBe("Pen Icons · https://pen-icons.bearingkind.com");
+        for (const g of GOLDEN) {
+            const file = readFileSync(
+                join(projectDir, `icons/svg/${g.pack}/${g.name}.svg`),
+                "utf8",
+            );
+            const golden = readFileSync(
+                join(repo, `tests/fixtures/golden/${g.pack}-${g.name}.svg`),
+                "utf8",
+            );
+            expect(file.slice(file.indexOf("\n") + 1)).toBe(golden);
+        }
+    }, 120_000);
+
+    test("a user NOTICE.md in out.dir: exit 1, named, nothing changed", () => {
+        const dir = join(projectDir, "icons");
+        rmSync(dir, { recursive: true, force: true });
+        mkdirSync(dir);
+        writeFileSync(join(dir, "NOTICE.md"), "# Our notices\n");
+        const before = snapshot(dir);
+        const r = runNode([join(nodeModules, ".bin/pen-icons"), "generate"]);
+        expect(r.status).toBe(1);
+        expect(r.stdout + r.stderr).toContain("NOTICE.md");
+        expect(snapshot(dir)).toEqual(before);
+        rmSync(dir, { recursive: true, force: true });
+    }, 120_000);
+
+    test("mathBits reproduces the fixture's bit patterns", () => {
+        const fixture = JSON.parse(
+            readFileSync(join(repo, "tests/fixtures/math-bits.json"), "utf8"),
+        ) as { inputs: number[]; bits: string[] };
+        writeFileSync(
+            join(projectDir, "bits.mjs"),
+            `import { mathBits } from "pen-icons";
+process.stdout.write(JSON.stringify(mathBits(${JSON.stringify(fixture.inputs)})));
+`,
+        );
+        const r = runNode(["bits.mjs"]);
+        expect(r.stderr).toBe("");
+        expect(JSON.parse(r.stdout)).toEqual(fixture.bits);
+    });
+
+    test("loadConfig sees an imported module change between loads", () => {
+        const dir = join(projectDir, "reload");
+        mkdirSync(dir);
+        writeFileSync(join(dir, "seed.mjs"), 'export const seed = "one";\n');
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            `import { seed } from "./seed.mjs";
+export default { seed, icons: { lucide: ["calendar"] }, out: { dir: "x", targets: ["svg"] } };
+`,
+        );
+        writeFileSync(
+            join(projectDir, "reload.mjs"),
+            `import { writeFileSync } from "node:fs";
+import { loadConfig } from "pen-icons/node";
+const a = await loadConfig(${JSON.stringify(dir)});
+writeFileSync(${JSON.stringify(join(dir, "seed.mjs"))}, 'export const seed = "two";\\n');
+const b = await loadConfig(${JSON.stringify(dir)});
+process.stdout.write(JSON.stringify([a.config.seed, b.config.seed]));
+`,
+        );
+        const r = runNode(["reload.mjs"]);
+        expect(r.stderr).toBe("");
+        expect(JSON.parse(r.stdout)).toEqual(["one", "two"]);
+    }, 60_000);
+
+    test("the core bundles for the browser and runs in a bare sandbox", () => {
+        const read = (path: string): string => readFileSync(join(repo, path), "utf8");
+        const inputs = {
+            calendar: read("node_modules/lucide-static/icons/calendar.svg"),
+            calendarGolden: read("tests/fixtures/golden/lucide-calendar.svg"),
+            crossing: read("tests/fixtures/custom/crossing.svg"),
+            crossingGolden: read("tests/fixtures/golden/custom-crossing.svg"),
+        };
+        writeFileSync(join(projectDir, "inputs.json"), JSON.stringify(inputs));
+        writeFileSync(
+            join(projectDir, "entry.js"),
+            `import {
+    bindStyle,
+    canonicalJson,
+    decodeTuneFragment,
+    drawIcon,
+    encodeTuneUrl,
+    pickDrawing,
+    resolveConfig,
+    svgDocument,
+    tunePayload,
+} from "pen-icons";
+
+const inputs = globalThis.inputs;
+const draw = (pack, name, svg, sizes) =>
+    drawIcon({ svg, pack, name, style: bindStyle("pen", {}), seed: "golden", idPrefix: "pi-" + pack + "-" + name, sizes });
+const doc = (icon) => svgDocument(icon.drawings[0].body) + "\\n";
+const payload = tunePayload(
+    resolveConfig({ seed: "s", sizes: [16, 24], icons: { lucide: ["calendar"] }, out: { dir: "x", targets: ["svg"] } }),
+);
+const url = encodeTuneUrl(payload, "https://pen-icons.bearingkind.com/");
+globalThis.result = {
+    calendar: doc(draw("lucide", "calendar", inputs.calendar)) === inputs.calendarGolden,
+    crossing: doc(draw("custom", "crossing", inputs.crossing)) === inputs.crossingGolden,
+    picked: pickDrawing(draw("lucide", "calendar", inputs.calendar, [16, 24]), 20).size,
+    roundTrip: canonicalJson(decodeTuneFragment(new URL(url).hash)) === canonicalJson(payload),
+};
+`,
+        );
+        const built = spawnSync(
+            "bun",
+            [
+                "build",
+                "entry.js",
+                "--target",
+                "browser",
+                "--format",
+                "iife",
+                "--outfile=core.js",
+                "--metafile=meta.json",
+            ],
+            { cwd: projectDir, encoding: "utf8" },
+        );
+        must(built, "bun build");
+        const meta = JSON.parse(readFileSync(join(projectDir, "meta.json"), "utf8")) as {
+            inputs: Record<string, { imports?: { path: string }[] }>;
+        };
+        const inputPaths = Object.keys(meta.inputs);
+        expect(inputPaths).toContain("node_modules/pen-icons/dist/index.js");
+        expect(inputPaths.filter((p) => p.startsWith("node:"))).toEqual([]);
+        const nodeImports = Object.values(meta.inputs)
+            .flatMap((i) => i.imports ?? [])
+            .filter((i) => i.path.startsWith("node:"));
+        expect(nodeImports).toEqual([]);
+        writeFileSync(
+            join(projectDir, "sandbox.mjs"),
+            `import { readFileSync } from "node:fs";
+import vm from "node:vm";
+const context = vm.createContext({
+    inputs: JSON.parse(readFileSync("inputs.json", "utf8")),
+    TextEncoder,
+    TextDecoder,
+    btoa,
+    atob,
+    URL,
+    URLSearchParams,
+});
+vm.runInContext(readFileSync("core.js", "utf8"), context);
+process.stdout.write(JSON.stringify(context.result));
+`,
+        );
+        const r = runNode(["sandbox.mjs"]);
+        expect(r.stderr).toBe("");
+        expect(JSON.parse(r.stdout)).toEqual({
+            calendar: true,
+            crossing: true,
+            picked: 24,
+            roundTrip: true,
+        });
+    }, 120_000);
+});

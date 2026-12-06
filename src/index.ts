@@ -40,7 +40,23 @@ export {
     validateSizes,
     WORK_BUDGET,
 } from "./draw.js";
+export { drawRequestFor } from "./generate/request.js";
+export { componentName, findCollisions } from "./generate/names.js";
+export {
+    buildOutputs,
+    MANIFEST_FILE,
+    NOTICE_FILE,
+    type OutputContext,
+} from "./generate/outputs.js";
+export {
+    HEADER_TEXT,
+    reactFile,
+    reactNativeFile,
+    supportFiles,
+    svgFiles,
+} from "./generate/targets.js";
 export type { Art, Dot, Line, P, Shape } from "./geom/types.js";
+export { mathBits } from "./math.js";
 export { ICON_NAME, PACK_IDS, type PackId } from "./packs/ids.js";
 export { SvgError, type SvgErrorCode } from "./svg/errors.js";
 export {

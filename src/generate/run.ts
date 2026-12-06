@@ -1,0 +1,151 @@
+// `pen-icons generate`: load the config, draw every listed icon, write the outputs all or nothing (Node).
+
+import { resolve } from "node:path";
+import { loadConfig } from "../config/load.js";
+import { type DrawnIcon, drawIcon } from "../draw.js";
+import { openPack, type Pack } from "../packs/index.js";
+import { PACK_IDS, type PackId } from "../packs/ids.js";
+import { PACKAGE_VERSION } from "../version.js";
+import { buildOutputs, type OutputContext } from "./outputs.js";
+import { findCollisions } from "./names.js";
+import { drawRequestFor } from "./request.js";
+import { applyOutputs, OutputError } from "./write.js";
+
+export type Failure =
+    | { kind: "icon"; pack: PackId; name: string; message: string }
+    | { kind: "pack"; pack: PackId; message: string }
+    | { kind: "output"; path: string; reason: OutputError["reason"]; message: string };
+
+export interface GenerateReport {
+    /** Paths written (with `check`, that differ), relative to `out.dir`. */
+    changed: string[];
+    removed: string[];
+    /** Stale paths left in place because they are not provably generated. */
+    skipped: string[];
+    failures: Failure[];
+    /** The config file used. */
+    configPath: string;
+}
+
+export interface GenerateOptions {
+    cwd: string;
+    /** A config file, relative to `cwd`; default: the first of CONFIG_FILES in `cwd`. */
+    configPath?: string;
+    /** Write nothing; report what differs. */
+    check: boolean;
+}
+
+const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Draws every configured icon and writes the outputs. Any failure means nothing is written or removed; the
+ * report lists every failure. A config that cannot be loaded throws its ConfigError.
+ */
+export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
+    const loaded = await loadConfig(opts.cwd, opts.configPath);
+    const { config } = loaded;
+    const failures: Failure[] = [];
+    const packs = new Map<PackId, Pack>();
+    const wanted: { pack: PackId; name: string }[] = [];
+    for (const id of PACK_IDS) {
+        const list = config.icons[id];
+        if (list === undefined) continue;
+        let pack: Pack;
+        try {
+            const packOpts =
+                config.customDir === undefined
+                    ? { baseDir: loaded.baseDir }
+                    : { baseDir: loaded.baseDir, customDir: config.customDir };
+            pack = await openPack(id, packOpts);
+            const names = list === "*" ? await pack.list() : list;
+            for (const name of names) wanted.push({ pack: id, name });
+        } catch (e) {
+            failures.push({ kind: "pack", pack: id, message: describe(e) });
+            continue;
+        }
+        packs.set(id, pack);
+    }
+    const generated = new Set(wanted.map((w) => `${w.pack}/${w.name}`));
+    for (const key of Object.keys(config.overrides)) {
+        if (generated.has(key)) continue;
+        const slash = key.indexOf("/");
+        const pack = PACK_IDS.find((p) => p === key.slice(0, slash));
+        // a pack that failed to open already has its failure
+        if (pack === undefined || (config.icons[pack] !== undefined && !packs.has(pack))) continue;
+        failures.push({
+            kind: "icon",
+            pack,
+            name: key.slice(slash + 1),
+            message: "has an override but is not among the generated icons",
+        });
+    }
+    // names whose outputs would share a path on a case-insensitive volume, or share a component name
+    const clashing = new Map<string, string[]>();
+    const clash = (group: string[], why: string): void => {
+        for (const member of group)
+            clashing.set(member, [
+                ...(clashing.get(member) ?? []),
+                `${why} ${group.filter((g) => g !== member).join(", ")}`,
+            ]);
+    };
+    const byFolded = new Map<string, string[]>();
+    for (const w of wanted) {
+        const key = `${w.pack}/${w.name}`;
+        const folded = key.toLowerCase();
+        byFolded.set(folded, [...(byFolded.get(folded) ?? []), key]);
+    }
+    for (const group of byFolded.values())
+        if (group.length > 1) clash(group, "its file names collide (differing only in case) with");
+    if (config.out.targets.some((t) => t !== "svg"))
+        for (const group of findCollisions(wanted))
+            clash(group, "its component name collides with");
+    const icons: DrawnIcon[] = [];
+    for (const w of wanted) {
+        const key = `${w.pack}/${w.name}`;
+        const clashes = clashing.get(key);
+        if (clashes !== undefined) {
+            failures.push({
+                kind: "icon",
+                pack: w.pack,
+                name: w.name,
+                message: clashes.join("; "),
+            });
+            continue;
+        }
+        const pack = packs.get(w.pack);
+        if (pack === undefined) continue;
+        try {
+            const svg = await pack.read(w.name);
+            icons.push(drawIcon(drawRequestFor(config, w.pack, w.name, svg)));
+        } catch (e) {
+            failures.push({ kind: "icon", pack: w.pack, name: w.name, message: describe(e) });
+        }
+    }
+    const ctx: OutputContext = {
+        targets: config.out.targets,
+        packs: Object.fromEntries(
+            [...packs].map(([id, p]) => [id, { version: p.version, license: p.license }]),
+        ),
+        configHash: loaded.hash,
+        generator: `pen-icons@${PACKAGE_VERSION}`,
+    };
+    const outDir = resolve(loaded.baseDir, config.out.dir);
+    const report: GenerateReport = {
+        changed: [],
+        removed: [],
+        skipped: [],
+        failures,
+        configPath: loaded.path,
+    };
+    try {
+        // with failures, only the preflight runs, so output problems are reported alongside
+        const result = await applyOutputs(outDir, buildOutputs(icons, ctx), {
+            check: opts.check || failures.length > 0,
+        });
+        if (failures.length === 0) Object.assign(report, result);
+    } catch (e) {
+        if (!(e instanceof OutputError)) throw e;
+        failures.push({ kind: "output", path: e.path, reason: e.reason, message: e.message });
+    }
+    return report;
+}

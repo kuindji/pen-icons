@@ -15,7 +15,8 @@ export function mergeNumbers<T extends object>(
     ranges: RangeTree<T>,
     path: string,
 ): T {
-    if (raw === undefined) return structuredClone(defaults);
+    // a fresh copy of the defaults, built in this realm (no structuredClone: core runs in any JS sandbox)
+    if (raw === undefined) return mergeNumbers({}, defaults, ranges, path);
     if (!isPlainRecord(raw)) throw new ConfigError(path, "must be an object");
     const defs = defaults as Record<string, unknown>;
     const out: Record<string, unknown> = {};
