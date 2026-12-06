@@ -42,10 +42,9 @@ own file does not say.
 - `load-worker.ts`: jiti's transform rebinds `jitiImport` (virtual module `pen-icons:cjs-interop`) so a `.ts` config default-importing CommonJS marked `__esModule` gets `exports.default` under Node as under Bun. Known limits: native `.mjs`/ESM `.js` configs keep Node semantics; Bun's own special cases (some bundled `node_modules` CJS) are not mirrored; changes to `out.dir` during a run are out of scope; opener success means spawned.
 - Task 17: build requests with `drawRequestFor`. The case-sensitive write tests mount an `hdiutil` APFS image on macOS (skipped where unavailable).
 
-## Section 6 (built and reviewed; awaiting the owner's sign-off, Task 19)
+## Section 6 (done)
 
-- Landed: `src/preview/{sheet,run}.ts`, `pen-icons preview`, `samples/*.json` (48/45/48), `scripts/sample-sheet.ts`, `tests/{preview,all-icons}.test.ts` (`ALL_ICONS=1` for the whole-pack runs), tuned `bodyArea` 30 and light pen at ≤16 px (spec records why); 370 tests. Last code commit `044fb60` (five Sol rounds fixed).
-- Builder's calls: preview streams rows (`previewHead`/`previewRow`/`PREVIEW_TAIL`; a whole pack exceeds a string) and writes in place; `PreviewItem.baseError?` (unsized drawing failed, sized drew: a note, not a failure); preview reports generate's pre-draw failures via shared `checkConfiguredIcons`.
-- Sheets served by `python3 -m http.server 8765` from the repo root (devserver registered): `http://127.0.0.1:8765/sample-sheet.html`, spot-check `…/pen-icons-preview.html` (100 seeded-random non-sample icons per pack; config in the session scratchpad, regenerate with `preview --config` on any `"*"`-subset config).
-- Open with the owner: whole-pack sheets are huge (Lucide `"*"` 290 MB without sizes) because each drawing is inlined 8–16× per row as Task 17 prescribes; deduplicating with `<symbol>`/`<use href="#…">` would cut it ~8× but changes the plan's no-`href` rule.
-- Next session: apply the owner's feedback (Task 19 Step 2), record the sign-off in the spec, stop the server (`taskflow-cli devserver remove --pid <pid>`), mark this entry done.
+- Landed: `src/preview/{sheet,run}.ts`, `pen-icons preview`, `samples/*.json` (48/45/48), `scripts/sample-sheet.ts`, `tests/{preview,all-icons}.test.ts` (`ALL_ICONS=1` runs every icon and a whole-pack preview under Node); tuned `bodyArea` 30 and the full light pen at ≤16 px (spec records why); 371 tests. Last code commit `3885cb0` (six Sol rounds fixed).
+- Owner signed off the sample on 2026-12-06 (spec, "Decided by the owner"; covers drawings as of `044fb60`, unchanged since). Owner also decided the sheet defines each drawing once per row (`<g id>` + `<use href="#…">`): Lucide `"*"` with sizes is 73 MB.
+- Builder's calls: preview streams rows (`previewHead`/`previewRow`/`PREVIEW_TAIL`) and writes in place; `PreviewItem.baseError?` (unsized drawing failed, sized drew: a note, not a failure); preview reports generate's pre-draw failures via shared `checkConfiguredIcons`.
+- For the README (Task 20): no per-icon overrides were needed for the sample; `<use>` rendering was checked in Chrome and by the owner on iOS, not by an automated browser test.
