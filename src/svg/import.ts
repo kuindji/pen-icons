@@ -1,6 +1,6 @@
 // SVG text to the renderer's geometry: each subpath becomes a hatched body, a solid fill, a line, a dot or nothing.
 
-import { centroid, insideRing, ringsCross, signedArea } from "../geom/polygon.js";
+import { centroid, ringInsideRegion, signedArea } from "../geom/polygon.js";
 import type { Art, Dot, Line, P, Shape } from "../geom/types.js";
 import { SvgError } from "./errors.js";
 import { type FilledRegion, MAX_FILL_VERTICES, resolveFill } from "./fill.js";
@@ -74,13 +74,13 @@ interface Candidate {
 const near = (a: P, b: P, eps: number): boolean =>
     Math.abs(a[0] - b[0]) <= eps && Math.abs(a[1] - b[1]) <= eps;
 
-/** The subpath's points as a closed ring: without a final point repeating the first. */
-function ringOf(pts: readonly P[]): P[] {
+/** The points as a closed ring: without a final point within `eps` of the first. */
+function ringOf(pts: readonly P[], eps: number): P[] {
     const first = pts[0],
         last = pts[pts.length - 1];
-    return pts.length > 1 && first && last && near(first, last, RETURNS)
+    return pts.length > 1 && first && last && near(first, last, eps)
         ? pts.slice(0, -1)
-        : [...pts];
+        : pts.map((p): P => [p[0], p[1]]);
 }
 
 /** True when an open subpath ends where it starts: drawn, it is a closed loop. */
@@ -95,13 +95,11 @@ function returnsToStart(sp: Subpath): boolean {
 const regionArea = (g: FilledRegion): number =>
     Math.abs(signedArea(g.outer)) - g.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0);
 
-/** True when `ring` lies wholly inside the ink of the body with contour `outer` and `holes`. */
-function insideInk(ring: readonly P[], outer: readonly P[], holes: readonly P[][]): boolean {
-    for (const v of ring) {
-        if (!insideRing(v, outer)) return false;
-        if (holes.some((h) => insideRing(v, h))) return false;
-    }
-    return !ringsCross(ring, outer) && !holes.some((h) => ringsCross(ring, h));
+/** A stroked subpath as drawn: closed when it has `Z` or ends where it starts, and its points (a ring if closed). */
+function strokeOutline(sp: Subpath): { closed: boolean; pts: P[] } {
+    if (sp.closed) return { closed: true, pts: ringOf(sp.pts, SAME_POINT) };
+    if (returnsToStart(sp)) return { closed: true, pts: ringOf(sp.pts, RETURNS) };
+    return { closed: false, pts: sp.pts.map((p): P => [p[0], p[1]]) };
 }
 
 export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
@@ -116,9 +114,24 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
 
     const info = (i: number): SubpathInfo => infos[i]!;
 
-    /** One stroked subpath: a line, a dot, a body candidate or nothing. */
-    const stroke = (i: number, sp: Subpath, shape: SourceShape, w: number): void => {
+    /**
+     * One stroked subpath: a line, a dot, a body candidate or nothing. `asLine`: a closed subpath is a closed line,
+     * never a candidate, and only `Z` closes it.
+     */
+    const stroke = (
+        i: number,
+        sp: Subpath,
+        shape: SourceShape,
+        w: number,
+        asLine = false,
+    ): void => {
         const si = info(i);
+        const outline = asLine
+            ? { closed: sp.closed, pts: sp.closed ? ringOf(sp.pts, SAME_POINT) : sp.pts }
+            : strokeOutline(sp);
+        si.closed = outline.closed;
+        si.pts = outline.pts;
+        si.centroid = centroid(si.pts);
         if (!sp.drawn) return;
         const first = sp.pts[0];
         if (first === undefined) return;
@@ -129,10 +142,10 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
             }
             return;
         }
-        const closed = sp.closed || returnsToStart(sp);
-        si.closed = closed;
-        if (!closed) {
-            lines.push({ key: i, line: { pts: sp.pts.map((p): P => [p[0], p[1]]), w } });
+        if (!outline.closed || asLine) {
+            const line: Line = { pts: si.pts, w };
+            if (outline.closed) line.closed = true;
+            lines.push({ key: i, line });
             si.role = "line";
             return;
         }
@@ -144,12 +157,11 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
         const { paint } = shape;
         const w = (paint.strokeWidth / 2) * opts.lineWidth;
         shape.subpaths.forEach((sp, k) => {
-            const closed = sp.closed || returnsToStart(sp);
-            const pts = closed ? ringOf(sp.pts) : sp.pts.map((p): P => [p[0], p[1]]);
+            const { closed, pts } = strokeOutline(sp);
             infos.push({
                 index: base + k,
                 element: shape.element,
-                closed: sp.closed,
+                closed,
                 role: "ignored",
                 centroid: centroid(pts),
                 pts,
@@ -171,7 +183,7 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
             continue;
         }
 
-        const rings = shape.subpaths.map((sp) => ringOf(sp.pts));
+        const rings = shape.subpaths.map((sp) => ringOf(sp.pts, SAME_POINT));
         const filled = resolveFill(rings, paint.fillRule, MAX_FILL_VERTICES - fillVertices);
         for (const g of filled)
             fillVertices += g.outer.length + g.holes.reduce((s, h) => s + h.length, 0);
@@ -200,22 +212,19 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
             if (filled.some((g) => g.outerSources.includes(k))) si.role = "fill";
             else if (filled.some((g) => g.holeSources.includes(k))) si.role = "hole";
         }
-        // a stroked subpath that adds no filled area of its own is drawn by its stroke
-        if (paint.stroke)
+        // a stroked subpath that adds no filled area of its own is drawn by its stroke, as a line (the probe has
+        // its own vertex budget: its output is not drawn)
+        if (paint.stroke) {
+            const strokeOnly = new Set<number>();
             shape.subpaths.forEach((sp, k) => {
-                const alone = resolveFill(
-                    [rings[k]!],
-                    paint.fillRule,
-                    MAX_FILL_VERTICES - fillVertices,
-                );
+                const alone = resolveFill([rings[k]!], paint.fillRule);
                 if (alone.some((g) => regionArea(g) >= NO_AREA)) return;
-                const si = info(base + k);
-                si.role = "ignored";
-                si.closed = sp.closed;
-                si.pts = sp.closed || returnsToStart(sp) ? ringOf(sp.pts) : sp.pts;
-                si.centroid = centroid(si.pts);
-                stroke(base + k, sp, shape, w);
+                info(base + k).role = "ignored";
+                stroke(base + k, sp, shape, w, true);
+                strokeOnly.add(base + k);
             });
+            for (const g of regions) g.sources = g.sources.filter((i) => !strokeOnly.has(i));
+        }
     }
 
     // which regions and candidates are bodies
@@ -259,7 +268,7 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
         for (const n of order) {
             const c = candidates[n]!;
             if (c.area < thresholds.bodyArea) continue;
-            if (accepted.some((b) => insideInk(c.ring, b.outer, b.holes))) continue;
+            if (accepted.some((b) => ringInsideRegion(c.ring, b.outer, b.holes))) continue;
             candidateBody[n] = true;
             accepted.push({ outer: c.ring, holes: [] });
         }

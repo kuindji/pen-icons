@@ -14,7 +14,7 @@ export interface DrawContext {
 }
 
 export interface Style<S> {
-    name: StyleName;
+    name: string;
     defaults: S;
     /** `raw` merged over the defaults; a `ConfigError` naming the key path (under `path`) when it is wrong. */
     validate(raw: unknown, path: string): S;

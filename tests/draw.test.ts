@@ -121,6 +121,12 @@ describe("penWork", () => {
     });
 });
 
+test("penWork of a hatched body with no spacing is unbounded, without looping", () => {
+    const pen = penForSize(PEN_DEFAULTS, undefined);
+    const { art } = importSvg(lucide("calendar"), { lineWidth: 1.75 });
+    expect(penWork(art, { ...pen, hatch: { ...pen.hatch, sp: 0 } })).toBe(Infinity);
+});
+
 describe("validateSizes", () => {
     test("normalises and checks", () => {
         expect(validateSizes(undefined)).toBeUndefined();
@@ -133,6 +139,8 @@ describe("validateSizes", () => {
         expect(path([16.5])).toBe("sizes.0");
         expect(path([300])).toBe("sizes.0");
         expect(path(["16"])).toBe("sizes.0");
+        // eslint-disable-next-line no-sparse-arrays
+        expect(path([, 16])).toBe("sizes.0");
     });
 });
 
@@ -153,5 +161,8 @@ describe("markup helpers", () => {
         expect(ids(moved).length).toBe(before.length);
         for (const id of ids(moved)) expect(id.startsWith("q-")).toBe(true);
         expect(reprefixIds(moved, "q", "p")).toBe(body);
+        expect(reprefixIds('<clipPath id="p-h0"/><g clip-path="url(#p-h0)"/>', "p", "q$1")).toBe(
+            '<clipPath id="q$1-h0"/><g clip-path="url(#q$1-h0)"/>',
+        );
     });
 });

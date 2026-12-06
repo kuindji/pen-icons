@@ -25,27 +25,62 @@ export function insideRing(pt: P, ring: readonly P[]): boolean {
     return inside;
 }
 
-const orient = (a: P, b: P, c: P): number =>
-    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const cross = (ax: number, ay: number, bx: number, by: number): number => ax * by - ay * bx;
 
-/** True when segments ab and cd cross at a single point interior to both (touching does not count). */
-export function segmentsCross(a: P, b: P, c: P, d: P): boolean {
-    const d1 = orient(c, d, a),
-        d2 = orient(c, d, b),
-        d3 = orient(a, b, c),
-        d4 = orient(a, b, d);
-    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+/** Parameters along p→q (in [0, 1]) where it meets segment a→b: one for a crossing or touch, two ends for an overlap. */
+function meetings(p: P, q: P, a: P, b: P, out: number[]): void {
+    const rx = q[0] - p[0],
+        ry = q[1] - p[1],
+        sx = b[0] - a[0],
+        sy = b[1] - a[1];
+    const apx = a[0] - p[0],
+        apy = a[1] - p[1];
+    const denom = cross(rx, ry, sx, sy);
+    if (denom !== 0) {
+        const t = cross(apx, apy, sx, sy) / denom,
+            u = cross(apx, apy, rx, ry) / denom;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) out.push(t);
+        return;
+    }
+    if (cross(apx, apy, rx, ry) !== 0) return; // parallel, apart
+    const rr = rx * rx + ry * ry;
+    if (rr === 0) return;
+    for (const e of [a, b]) {
+        const t = ((e[0] - p[0]) * rx + (e[1] - p[1]) * ry) / rr;
+        if (t >= 0 && t <= 1) out.push(t);
+    }
 }
 
-/** True when some edge of ring `a` crosses some edge of ring `b`. */
-export function ringsCross(a: readonly P[], b: readonly P[]): boolean {
-    for (let i = 0; i < a.length; i++) {
-        const p = a[i]!,
-            q = a[(i + 1) % a.length]!;
-        for (let j = 0; j < b.length; j++)
-            if (segmentsCross(p, q, b[j]!, b[(j + 1) % b.length]!)) return true;
+/**
+ * True when `ring` lies wholly inside the region `outer` minus `holes`: its vertices are, and so is every stretch
+ * of its edges between the points where they meet the region's contours (an edge passing through a hole's
+ * corners leaves the region; one touching its boundary does not).
+ */
+export function ringInsideRegion(
+    ring: readonly P[],
+    outer: readonly P[],
+    holes: readonly P[][],
+): boolean {
+    const inside = (pt: P): boolean =>
+        insideRing(pt, outer) && !holes.some((h) => insideRing(pt, h));
+    if (!ring.every(inside)) return false;
+    const contours = [outer, ...holes];
+    for (let i = 0; i < ring.length; i++) {
+        const p = ring[i]!,
+            q = ring[(i + 1) % ring.length]!;
+        const ts = [0, 1];
+        for (const c of contours)
+            for (let j = 0; j < c.length; j++) meetings(p, q, c[j]!, c[(j + 1) % c.length]!, ts);
+        ts.sort((x, y) => x - y);
+        for (let k = 1; k < ts.length; k++) {
+            const t0 = ts[k - 1]!,
+                t1 = ts[k]!;
+            if (t1 - t0 <= 1e-9) continue;
+            const m = (t0 + t1) / 2;
+            if (!inside([p[0] + (q[0] - p[0]) * m, p[1] + (q[1] - p[1]) * m])) return false;
+        }
     }
-    return false;
+    return true;
 }
 
 /** The mean of the ring's points. */

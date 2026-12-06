@@ -9,13 +9,13 @@ export type { BoundStyle, DrawContext, Style, StyleName } from "./types.js";
 export const STYLE_NAMES: readonly StyleName[] = ["pen"];
 
 const STYLES: { readonly [K in StyleName]: (raw: unknown, path: string) => BoundStyle } = {
-    pen: (raw, path) => bind(penStyle, raw, path),
+    pen: (raw, path) => bind("pen", penStyle, raw, path),
 };
 
-function bind<S>(style: Style<S>, rawSettings: unknown, path: string): BoundStyle {
+function bind<S>(name: StyleName, style: Style<S>, rawSettings: unknown, path: string): BoundStyle {
     const settings = style.validate(rawSettings, path);
     return {
-        name: style.name,
+        name,
         settings,
         lineWidth: style.lineWidth(settings),
         draw: (art, ctx) => style.draw(art, settings, ctx),

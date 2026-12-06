@@ -114,6 +114,24 @@ describe("resolveFill", () => {
             }
         });
 
+    test("a vertex on its own contour's edge: split into simple regions", () => {
+        for (const rule of ["nonzero", "evenodd"] as const) {
+            const gs = resolveFill(
+                [
+                    [
+                        [2, 4],
+                        [10, 16],
+                        [6, 4],
+                        [8, 8],
+                        [16, 4],
+                    ],
+                ],
+                rule,
+            );
+            expect(gs.map(filledArea).sort((a, b) => a - b)).toEqual([20, 24]);
+        }
+    });
+
     test("a cross of opposite winding under nonzero: four arms, the horizontal ring in all", () => {
         const gs = resolveFill([rect(2, 9, 22, 15), reversed(rect(9, 2, 15, 22))], "nonzero");
         expect(gs.length).toBe(4);

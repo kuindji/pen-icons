@@ -227,10 +227,10 @@ function hatchWork(s: Shape, pen: Pen): number {
     const lo = Math.min(...proj),
         hi = Math.max(...proj),
         len = Math.max(...along) + 1 - (Math.min(...along) - 1);
-    const perLine = Math.round(len / 1.4) + 1;
-    let n = 0;
-    for (let t = lo + h.sp * 0.5; t < hi; t += h.sp) n += perLine;
-    return n;
+    const perLine = Math.max(1, Math.round(len / 1.4)) + 1;
+    // the count of t = lo + sp/2 + i·sp below hi, without looping (a pen with no spacing never ends)
+    if (!(h.sp > 0)) return Infinity;
+    return Math.max(0, Math.ceil((hi - lo - h.sp * 0.5) / h.sp)) * perLine;
 }
 
 /**

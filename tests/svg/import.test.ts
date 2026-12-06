@@ -228,4 +228,58 @@ describe("importSvg", () => {
         expect(Array.isArray(b?.[0]?.[0])).toBe(true);
         expect((b as unknown[]).length).toBe(2);
     });
+
+    // review findings, section 3
+
+    test("a vertex touching the interior of its own contour's edge splits the region", () => {
+        const r = importSvg(svg(`<path d="M2 4L10 16L6 4L8 8L16 4Z" fill="#000"/>`), {
+            lineWidth: 1.75,
+            thresholds: { bodyArea: 30, dotRadius: 1.25 },
+        });
+        expect(count(r.art)).toEqual({ bodies: 0, fills: 2, lines: 0, dots: 0 });
+    });
+
+    test("a filled vertex near the start is kept", () => {
+        for (const d of ["M2 2L22 22L2.04 2Z", "M2 2L22 22L2.04 2"])
+            expect(count(run(svg(`<path d="${d}" fill="#000"/>`)).art)).toEqual({
+                bodies: 0,
+                fills: 1,
+                lines: 0,
+                dots: 0,
+            });
+    });
+
+    test("the area probe of a stroked filled subpath does not spend the icon's vertex budget", () => {
+        const d = [
+            ...Array.from({ length: 51 }, (_, i) => `M2 ${2 + (20 * i) / 51}h22v.1h-22Z`),
+            ...Array.from({ length: 98 }, (_, i) => `M${2 + (20 * i) / 98} 2h.1v22h-.1Z`),
+        ].join(" ");
+        const r = run(
+            svg(`<path d="${d}"/><rect x="1" y="1" width="10" height="10" stroke="#000"/>`),
+        );
+        expect(r.subpaths.length).toBe(150);
+    });
+
+    test("a ring crossing a hole through its corners is not inside the ink", () => {
+        const r = run(
+            svg(
+                `<path fill-rule="evenodd" d="M1 1H23V23H1Z M8 8H16V16H8Z" fill="#000"/><path d="M4 4L20 20H4Z" fill="none" stroke="#000"/>`,
+            ),
+        );
+        expect(roles(r)).toEqual(["body", "hole", "body"]);
+    });
+
+    test("a subpath adding no area keeps its own closure and is never a body", () => {
+        const closed = svg(`<path d="M4 4H14V14H4Z M16 20H22Z" fill="#000" stroke="#000"/>`);
+        expect(failure(() => run(closed, [1])).code).toBe("bad-override");
+        expect(run(closed).art.lines?.[0]?.closed).toBe(true);
+        const open = run(svg(`<path d="M4 4H14V14H4Z M16 20H22H16" fill="#000" stroke="#000"/>`));
+        expect(open.art.lines?.[0]?.closed).toBeUndefined();
+        expect(open.subpaths[1]!.closed).toBe(false);
+    });
+
+    test("an override index selects every region it is a source of, apart", () => {
+        const r = run(svg(`<path d="M2 2L22 22L2 22L22 2Z M0 23H1V24H0Z" fill="#000"/>`), [0]);
+        expect(count(r.art)).toEqual({ bodies: 2, fills: 1, lines: 0, dots: 0 });
+    });
 });

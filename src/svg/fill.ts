@@ -38,6 +38,8 @@ interface Seg {
     bx: number;
     by: number;
     ring: number;
+    /** Index of the edge in its ring: from point `edge` to the next. */
+    edge: number;
 }
 
 const toInt = (r: readonly P[]): IntPath =>
@@ -82,7 +84,7 @@ class SegmentIndex {
                 const p = r[i]!,
                     q = r[(i + 1) % r.length]!;
                 if (p.X === q.X && p.Y === q.Y) continue;
-                const s: Seg = { ax: p.X, ay: p.Y, bx: q.X, by: q.Y, ring };
+                const s: Seg = { ax: p.X, ay: p.Y, bx: q.X, by: q.Y, ring, edge: i };
                 const [cx0, cy0, cx1, cy1] = cellBox(p.X, p.Y, q.X, q.Y);
                 if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > MAX_CELLS) {
                     this.wide.push(s);
@@ -166,7 +168,21 @@ function checkVertices(tree: ClipperLib.PolyTree, maxVertices: number): void {
         );
 }
 
-/** Vertices repeated within one contour. */
+/** True when integer point v lies strictly inside segment s (on it, between its ends). */
+function onSegmentInterior(vx: number, vy: number, s: Seg): boolean {
+    if (s.ax !== s.bx) {
+        if (!(Math.min(s.ax, s.bx) < vx && vx < Math.max(s.ax, s.bx))) return false;
+    } else if (!(Math.min(s.ay, s.by) < vy && vy < Math.max(s.ay, s.by))) return false;
+    // the cross product, exact: products of scaled coordinates can pass 2^53
+    const cross = (s.bx - s.ax) * (vy - s.ay) - (s.by - s.ay) * (vx - s.ax);
+    if (Math.abs(cross) >= 1024) return false;
+    return BigInt(s.bx - s.ax) * BigInt(vy - s.ay) - BigInt(s.by - s.ay) * BigInt(vx - s.ax) === 0n;
+}
+
+/**
+ * Points where a contour touches itself: a vertex repeated, or a vertex on the interior of another of its edges
+ * (Clipper's plain union leaves both; StrictlySimple splits them).
+ */
 function selfTouches(tree: ClipperLib.PolyTree): number {
     let n = 0;
     for (const c of contours(tree)) {
@@ -176,6 +192,15 @@ function selfTouches(tree: ClipperLib.PolyTree): number {
             if (seen.has(key)) n++;
             else seen.add(key);
         }
+        const index = new SegmentIndex([c]);
+        c.forEach((p, i) => {
+            const before = (i + c.length - 1) % c.length;
+            for (const s of index.near(p.X, p.Y, p.X, p.Y))
+                if (s.edge !== i && s.edge !== before && onSegmentInterior(p.X, p.Y, s)) {
+                    n++;
+                    break;
+                }
+        });
     }
     return n;
 }

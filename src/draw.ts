@@ -47,14 +47,18 @@ export function validateSizes(raw: unknown): number[] | undefined {
     if (raw === undefined) return undefined;
     if (!Array.isArray(raw) || raw.length === 0)
         throw new ConfigError("sizes", "must be a non-empty list of pixel sizes");
-    raw.forEach((v: unknown, i) => {
+    const sizes: number[] = [];
+    // by index, so a hole in a sparse array is caught
+    for (let i = 0; i < raw.length; i++) {
+        const v: unknown = raw[i];
         if (typeof v !== "number" || !Number.isInteger(v) || v < MIN_SIZE || v > MAX_SIZE)
             throw new ConfigError(
                 `sizes.${i}`,
                 `must be an integer from ${MIN_SIZE} to ${MAX_SIZE}`,
             );
-    });
-    return [...new Set(raw as number[])].sort((a, b) => a - b);
+        sizes.push(v);
+    }
+    return [...new Set(sizes)].sort((a, b) => a - b);
 }
 
 export function drawIcon(req: DrawRequest): DrawnIcon {
@@ -93,7 +97,8 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
 /** Every `id="<from>-…"` and `url(#<from>-…)` in `body` moved to prefix `to`; nothing else changes. */
 export function reprefixIds(body: string, from: string, to: string): string {
     const f = escapeRegExp(from);
+    // replacement callbacks, so `$` in `to` is inserted literally
     return body
-        .replace(new RegExp(`(\\sid=")${f}-`, "g"), `$1${to}-`)
-        .replace(new RegExp(`url\\(#${f}-`, "g"), `url(#${to}-`);
+        .replace(new RegExp(`(\\sid=")${f}-`, "g"), (_m, lead: string) => `${lead}${to}-`)
+        .replace(new RegExp(`url\\(#${f}-`, "g"), () => `url(#${to}-`);
 }

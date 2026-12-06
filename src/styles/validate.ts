@@ -27,17 +27,26 @@ export function mergeNumbers<T extends object>(
     for (const key of Object.keys(defs)) {
         const def = defs[key];
         const range = (ranges as Record<string, unknown>)[key];
-        const value = raw[key];
         const at = `${path}.${key}`;
+        // own keys only: an inherited value is not a setting; a key given as undefined is a mistake
+        const given = Object.hasOwn(raw, key);
+        const value = raw[key];
+        if (given && value === undefined) throw new ConfigError(at, "is undefined");
         if (typeof def === "number") {
             const [min, max] = range as readonly [number, number];
-            if (value === undefined) out[key] = def;
+            if (!given) out[key] = def;
             else if (typeof value !== "number" || !Number.isFinite(value))
                 throw new ConfigError(at, "must be a number");
             else if (value < min || value > max)
                 throw new ConfigError(at, `must be between ${min} and ${max}`);
             else out[key] = value;
-        } else out[key] = mergeNumbers(value, def as object, range as RangeTree<object>, at);
+        } else
+            out[key] = mergeNumbers(
+                given ? value : undefined,
+                def as object,
+                range as RangeTree<object>,
+                at,
+            );
     }
     return out as T;
 }

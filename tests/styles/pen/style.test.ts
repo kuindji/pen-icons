@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ConfigError } from "../../../src/config/errors.js";
 import type { Art } from "../../../src/geom/types.js";
+import type { Style } from "../../../src/styles/types.js";
 import { bindStyle, STYLE_NAMES } from "../../../src/styles/index.js";
 import { ICON_PEN, penBody } from "../../../src/styles/pen/render.js";
 import { PEN_DEFAULTS, penForSize, penStyle } from "../../../src/styles/pen/style.js";
@@ -68,7 +69,23 @@ describe("penStyle.validate", () => {
             "s.hatch.sp",
         );
         expect(configError(() => penStyle.validate([], "settings")).path).toBe("settings");
+        expect(configError(() => penStyle.validate({ wobble: undefined }, "settings")).path).toBe(
+            "settings.wobble",
+        );
+        expect(configError(() => penStyle.validate({ hatch: undefined }, "settings")).path).toBe(
+            "settings.hatch",
+        );
     });
+
+    test("inherited values are not settings", () => {
+        const raw: unknown = Object.create({ wobble: 0.9 });
+        expect(penStyle.validate(raw, "settings")).toEqual(PEN_DEFAULTS);
+    });
+});
+
+test("a style's own name is any string", () => {
+    const ink: Style<typeof PEN_DEFAULTS> = { ...penStyle, name: "ink" };
+    expect(ink.name).toBe("ink");
 });
 
 describe("penForSize", () => {
