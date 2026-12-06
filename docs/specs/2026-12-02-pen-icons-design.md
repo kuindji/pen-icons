@@ -267,9 +267,12 @@ Classification:
   Lucide draws its dots as stroked circles of radius 1).
 - **Limits:** a point outside [−48, 72] after normalisation, or more than
   20 000 flattened points in one icon, fails that icon. So do more than
-  20 000 vertices of filled regions, or a filled region whose contours touch
-  themselves at more than 1 000 points (splitting them costs about the cube
-  of that count; builder's call, recorded here).
+  20 000 vertices of filled regions. A filled contour that touches itself
+  (a figure-eight) is split into simple regions only when that is cheap (at
+  most 5 000 points and 1 000 contacts) and the split checks out (same area,
+  holes inside their outers); otherwise it stays one region of the same
+  area (builder's call, recorded here: Clipper's StrictlySimple grows much
+  faster than linearly and misses some contacts).
 - **Stroke width:** the source width scales the style's line widths (Lucide
   and Tabler use 2).
 

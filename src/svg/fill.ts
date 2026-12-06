@@ -2,6 +2,7 @@
 // source rings that draw its contours.
 
 import ClipperLib from "clipper-lib";
+import { pointInOrOnRing } from "../geom/polygon.js";
 import type { P } from "../geom/types.js";
 import { SvgError } from "./errors.js";
 
@@ -17,10 +18,12 @@ export interface FilledRegion {
 /** Output vertices one icon may produce. */
 export const MAX_FILL_VERTICES = 20_000;
 /**
- * Points where a contour of the plain union touches itself, beyond which the icon is refused: a bound on the
- * StrictlySimple pass that splits them (on raw rings its cost grew with about the cube of their number).
+ * Contours touching themselves are split only within these bounds (points in and out, and contacts): Clipper's
+ * StrictlySimple pass that splits them grows much faster than linearly (a 20 400-point star took 27 s, 3000
+ * contacts several seconds). Past them the plain union stands: the same filled area, a contour may touch itself.
  */
-export const MAX_SELF_TOUCHES = 1000;
+export const SPLIT_MAX_POINTS = 5000;
+export const SPLIT_MAX_TOUCHES = 1000;
 
 const SCALE = 2 ** 20;
 /** In scaled units: how far apart two segments may be, and how long their shared stretch must be. */
@@ -163,14 +166,24 @@ function* contours(node: ClipperLib.PolyNode): Generator<IntPath> {
     }
 }
 
+function vertexCount(tree: ClipperLib.PolyTree): number {
+    let n = 0;
+    for (const c of contours(tree)) n += c.length;
+    return n;
+}
+
 function checkVertices(tree: ClipperLib.PolyTree, maxVertices: number): void {
-    let vertices = 0;
-    for (const c of contours(tree)) vertices += c.length;
-    if (vertices > maxVertices)
+    if (vertexCount(tree) > maxVertices)
         throw new SvgError(
             "too-complex",
             `the filled region has more than ${maxVertices} vertices`,
         );
+}
+
+/** a × b, exactly zero or not: products of scaled coordinates can pass 2^53. */
+function crossIsZero(ax: number, ay: number, bx: number, by: number): boolean {
+    if (Math.abs(ax * by - ay * bx) >= 1024) return false;
+    return BigInt(ax) * BigInt(by) - BigInt(ay) * BigInt(bx) === 0n;
 }
 
 /** True when integer point v lies strictly inside segment s (on it, between its ends). */
@@ -178,10 +191,7 @@ function onSegmentInterior(vx: number, vy: number, s: Seg): boolean {
     if (s.ax !== s.bx) {
         if (!(Math.min(s.ax, s.bx) < vx && vx < Math.max(s.ax, s.bx))) return false;
     } else if (!(Math.min(s.ay, s.by) < vy && vy < Math.max(s.ay, s.by))) return false;
-    // the cross product, exact: products of scaled coordinates can pass 2^53
-    const cross = (s.bx - s.ax) * (vy - s.ay) - (s.by - s.ay) * (vx - s.ax);
-    if (Math.abs(cross) >= 1024) return false;
-    return BigInt(s.bx - s.ax) * BigInt(vy - s.ay) - BigInt(s.by - s.ay) * BigInt(vx - s.ax) === 0n;
+    return crossIsZero(s.bx - s.ax, s.by - s.ay, vx - s.ax, vy - s.ay);
 }
 
 /**
@@ -239,22 +249,78 @@ function withContacts(c: IntPath): { path: IntPath; touches: number } {
     return { path, touches };
 }
 
-/** Rounds of splitting contacts; one suffices in every case seen, more are a safety margin. */
-const SPLIT_ROUNDS = 3;
+const touchCount = (tree: ClipperLib.PolyTree): number =>
+    [...contours(tree)].reduce((n, c) => n + withContacts(c).touches, 0);
+
+/** A region's area, its outer less its holes (scaled units²). */
+const regionArea = (r: { outer: IntPath; holes: IntPath[] }): number =>
+    Math.abs(ClipperLib.Clipper.Area(r.outer)) -
+    r.holes.reduce((s, h) => s + Math.abs(ClipperLib.Clipper.Area(h)), 0);
+
+/** The filled area as the regions read it (scaled units²). */
+const treeArea = (tree: ClipperLib.PolyTree): number =>
+    regionsOf(tree).reduce((a, r) => a + regionArea(r), 0);
+
+/** A vertex where the contour turns back along itself, or a contour of no area. */
+function degenerate(c: IntPath): boolean {
+    if (c.length < 3 || ClipperLib.Clipper.Area(c) === 0) return true;
+    for (let i = 0; i < c.length; i++) {
+        const a = c[(i + c.length - 1) % c.length]!,
+            b = c[i]!,
+            d = c[(i + 1) % c.length]!;
+        const ux = b.X - a.X,
+            uy = b.Y - a.Y,
+            vx = d.X - b.X,
+            vy = d.Y - b.Y;
+        if (ux * vx + uy * vy < 0 && crossIsZero(ux, uy, vx, vy)) return true;
+    }
+    return false;
+}
+
+/** Each outer contour with its direct holes; an island inside a hole is an outer of its own. */
+function regionsOf(tree: ClipperLib.PolyTree): { outer: IntPath; holes: IntPath[] }[] {
+    const out: { outer: IntPath; holes: IntPath[] }[] = [];
+    const visitOuter = (node: ClipperLib.PolyNode): void => {
+        const entry = { outer: node.Contour(), holes: [] as IntPath[] };
+        out.push(entry);
+        for (const hole of node.Childs()) {
+            entry.holes.push(hole.Contour());
+            for (const island of hole.Childs()) visitOuter(island);
+        }
+    };
+    for (const node of tree.Childs()) visitOuter(node);
+    return out;
+}
 
 /**
- * The area `rings` fill under `rule` (box units²), from the plain union alone: no vertex limit and no splitting,
- * for a quick test of whether rings fill anything.
+ * True when a split result can replace the plain union: the same filled area, no contour touching itself or
+ * degenerate, every hole within its outer, and within the vertex budget.
  */
-export function filledArea(rings: readonly P[][], rule: "nonzero" | "evenodd"): number {
-    const tree = union(rings.map(toInt), fillType(rule), false);
-    let area = 0;
-    for (const c of contours(tree)) area += ClipperLib.Clipper.Area(c);
-    return Math.abs(area) / (SCALE * SCALE);
+function soundSplit(tree: ClipperLib.PolyTree, area: number, maxVertices: number): boolean {
+    if (vertexCount(tree) > maxVertices) return false;
+    if (Math.abs(treeArea(tree) - area) > 1e-9 * area + 4) return false;
+    for (const c of contours(tree)) if (degenerate(c) || withContacts(c).touches > 0) return false;
+    for (const { outer, holes } of regionsOf(tree)) {
+        const ring = fromInt(outer);
+        for (const h of holes)
+            for (const v of fromInt(h)) if (!pointInOrOnRing(v, ring)) return false;
+    }
+    return true;
 }
 
 const fillType = (rule: "nonzero" | "evenodd"): ClipperLib.PolyFillType =>
     rule === "nonzero" ? ClipperLib.PolyFillType.pftNonZero : ClipperLib.PolyFillType.pftEvenOdd;
+
+/**
+ * The largest area (box units²) of one region `rings` fill under `rule`, from the plain union alone: no vertex
+ * limit and no splitting, for a quick test of whether rings fill anything.
+ */
+export function largestFilledArea(rings: readonly P[][], rule: "nonzero" | "evenodd"): number {
+    const tree = union(rings.map(toInt), fillType(rule), false);
+    let largest = 0;
+    for (const r of regionsOf(tree)) largest = Math.max(largest, regionArea(r));
+    return largest / (SCALE * SCALE);
+}
 
 /**
  * The region `rings` fill under `rule`, exactly as SVG fills it: each outer contour with its direct holes; an
@@ -266,44 +332,14 @@ export function resolveFill(
     maxVertices = MAX_FILL_VERTICES,
 ): FilledRegion[] {
     const paths = rings.map(toInt);
-    // The plain union is fast and exact but may return a contour that touches itself (a figure-eight as one
-    // contour, or a vertex on its own edge). Only then are its contours, with the contact points inserted,
-    // united again in StrictlySimple mode, which splits them at those points but is slow.
-    let tree = union(paths, fillType(rule), false);
-    checkVertices(tree, maxVertices);
-    for (let round = 0; round < SPLIT_ROUNDS; round++) {
-        const found = [...contours(tree)].map(withContacts);
-        const touches = found.reduce((n, f) => n + f.touches, 0);
-        if (touches === 0) break;
-        if (touches > MAX_SELF_TOUCHES)
-            throw new SvgError(
-                "too-complex",
-                `the filled region touches itself at more than ${MAX_SELF_TOUCHES} points`,
-            );
-        // the contours carry the region in their orientation: outers one way, holes the other
-        tree = union(
-            found.map((f) => f.path),
-            ClipperLib.PolyFillType.pftNonZero,
-            true,
-        );
-        checkVertices(tree, maxVertices);
-    }
-
-    const outers: { outer: IntPath; holes: IntPath[] }[] = [];
-    const visitOuter = (node: ClipperLib.PolyNode): void => {
-        const outer = node.Contour();
-        const entry = { outer, holes: [] as IntPath[] };
-        outers.push(entry);
-        for (const hole of node.Childs()) {
-            entry.holes.push(hole.Contour());
-            for (const island of hole.Childs()) visitOuter(island);
-        }
-    };
-    for (const node of tree.Childs()) visitOuter(node);
-    if (outers.length === 0) return [];
+    const plain = union(paths, fillType(rule), false);
+    checkVertices(plain, maxVertices);
+    const tree = split(paths, rule, plain, maxVertices);
+    const regions = regionsOf(tree);
+    if (regions.length === 0) return [];
 
     const index = new SegmentIndex(paths);
-    return outers.map(({ outer, holes }) => {
+    return regions.map(({ outer, holes }) => {
         const holeSources = new Set<number>();
         for (const h of holes) for (const s of sourcesOf(h, index)) holeSources.add(s);
         return {
@@ -313,4 +349,35 @@ export function resolveFill(
             holeSources: [...holeSources].sort((x, y) => x - y),
         };
     });
+}
+
+/**
+ * The plain union with its self-touching contours split into simple ones (a figure-eight into two loops), when
+ * that is cheap and checks out; else the plain union, which fills the same area.
+ */
+function split(
+    paths: IntPath[],
+    rule: "nonzero" | "evenodd",
+    plain: ClipperLib.PolyTree,
+    maxVertices: number,
+): ClipperLib.PolyTree {
+    const points = paths.reduce((n, p) => n + p.length, 0);
+    if (points > SPLIT_MAX_POINTS || vertexCount(plain) > SPLIT_MAX_POINTS) return plain;
+    const touches = touchCount(plain);
+    if (touches === 0 || touches > SPLIT_MAX_TOUCHES) return plain;
+    const area = treeArea(plain);
+    // Clipper's own StrictlySimple on the rings as given
+    const strict = union(paths, fillType(rule), true);
+    if (soundSplit(strict, area, maxVertices)) return strict;
+    // it leaves a vertex lying on its own contour's edge: insert such points and unite the contours again (they
+    // carry the region in their orientation, outers one way and holes the other, so under nonzero)
+    for (const base of [strict, plain]) {
+        const again = union(
+            [...contours(base)].map((c) => withContacts(c).path),
+            ClipperLib.PolyFillType.pftNonZero,
+            true,
+        );
+        if (soundSplit(again, area, maxVertices)) return again;
+    }
+    return plain;
 }

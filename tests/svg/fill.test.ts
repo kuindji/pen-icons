@@ -237,6 +237,59 @@ describe("resolveFill", () => {
                 const keys = c.map((p) => `${p[0]},${p[1]}`);
                 expect(new Set(keys).size).toBe(keys.length);
             }
-        tooComplex(() => resolveFill(lattice(24), "evenodd"));
+        // past the contact limit the plain union stands: the same area, unsplit
+        const big = resolveFill(lattice(24), "evenodd");
+        // 48 strips of area 2, less each of the 576 crossings (0.01) twice; 0.1 rounds on the 2^-20 grid
+        expect(totalArea(big)).toBeCloseTo(48 * 2 - 2 * 24 * 24 * 0.01, 3);
+        expect(big.length).toBeLessThan(24 * 24);
+    });
+
+    // review findings, section 3, round 3
+
+    const turnsBack = (c: P[]): boolean =>
+        c.some((b, i) => {
+            const a = c[(i + c.length - 1) % c.length]!,
+                d = c[(i + 1) % c.length]!;
+            const ux = b[0] - a[0],
+                uy = b[1] - a[1],
+                vx = d[0] - b[0],
+                vy = d[1] - b[1];
+            return ux * vx + uy * vy < 0 && ux * vy - uy * vx === 0;
+        });
+
+    test("splitting keeps the filled area and each hole inside its outer", () => {
+        const ring: P[] = [
+            [16, 8],
+            [2, 8],
+            [0, 6],
+            [14, 10],
+            [6, 8],
+            [16, 10],
+            [0, 12],
+        ];
+        const gs = resolveFill([ring], "evenodd");
+        near(totalArea(gs), 22.144444444444);
+        for (const g of gs)
+            for (const h of g.holes)
+                for (const v of h) {
+                    expect(v[1]).toBeGreaterThanOrEqual(Math.min(...g.outer.map((p) => p[1])));
+                    expect(v[1]).toBeLessThanOrEqual(Math.max(...g.outer.map((p) => p[1])));
+                }
+    });
+
+    test("no returned contour is degenerate or turns back on itself", () => {
+        const ring: P[] = [
+            [16, 14],
+            [20, 5],
+            [18, 12],
+            [6, 21],
+            [21, 10],
+            [22, 3],
+        ].map(([x, y]): P => [x!, y! / 2 ** 20]);
+        for (const g of resolveFill([ring], "evenodd"))
+            for (const c of [g.outer, ...g.holes]) {
+                expect(Math.abs(shoelace(c))).toBeGreaterThan(0);
+                expect(turnsBack(c)).toBe(false);
+            }
     });
 });

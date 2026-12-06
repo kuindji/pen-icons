@@ -320,4 +320,29 @@ describe("importSvg", () => {
         );
         expect(count(r.art).fills).toBe(1);
     });
+
+    // review findings, section 3, round 3
+
+    test("a split region keeps its body", () => {
+        const r = run(svg(`<path fill-rule="evenodd" d="M16 8H2L0 6L14 10L6 8L16 10L0 12Z"/>`));
+        expect(count(r.art)).toEqual({ bodies: 1, fills: 1, lines: 0, dots: 0 });
+    });
+
+    test("a retraced spur encloses no ink", () => {
+        const r = run(
+            svg(
+                `<path d="M2 2H7V5H17H7V17H17V2H22V22H2Z" fill="none" stroke="#000"/><path d="M4 5H20V20H4Z" fill="none" stroke="#000"/>`,
+            ),
+        );
+        expect(roles(r)).toEqual(["body", "body"]);
+    });
+
+    test("the no-area cutoff applies to each region, not their sum", () => {
+        const r = run(
+            svg(
+                `<path stroke="#000" d="M1 1H23V23H1Z M4 4h.0009765625v.0009765625h-.0009765625V4H8h.0009765625v.0009765625h-.0009765625V4H4Z"/>`,
+            ),
+        );
+        expect(roles(r)).toEqual(["body", "line"]);
+    });
 });

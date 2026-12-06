@@ -3,7 +3,7 @@
 import { centroid, ringInsideRegion, signedArea } from "../geom/polygon.js";
 import type { Art, Dot, Line, P, Shape } from "../geom/types.js";
 import { SvgError } from "./errors.js";
-import { type FilledRegion, filledArea, MAX_FILL_VERTICES, resolveFill } from "./fill.js";
+import { type FilledRegion, largestFilledArea, MAX_FILL_VERTICES, resolveFill } from "./fill.js";
 import type { Subpath } from "./path.js";
 import { collectShapes, type SourceShape } from "./shapes.js";
 
@@ -218,7 +218,7 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
         if (paint.stroke) {
             const strokeOnly = new Set<number>();
             shape.subpaths.forEach((sp, k) => {
-                if (filledArea([rings[k]!], paint.fillRule) >= NO_AREA) return;
+                if (largestFilledArea([rings[k]!], paint.fillRule) >= NO_AREA) return;
                 info(base + k).role = "ignored";
                 stroke(base + k, sp, shape, w, true);
                 strokeOnly.add(base + k);
