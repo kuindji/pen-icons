@@ -107,21 +107,27 @@ describe("penForSize", () => {
         expect(penForSize(PEN_DEFAULTS, 24)).toEqual({ ...ICON_PEN, lineScale: 1 });
     });
 
-    test("at 14 and below, the light pen", () => {
-        for (const size of [14, 12]) {
+    test("at 16 and below, the light pen with sparser, fainter hatching; at 14 and below, no second pass", () => {
+        for (const size of [16, 14, 12]) {
             const pen = penForSize(PEN_DEFAULTS, size);
             expect(Math.abs(pen.outline - 1.15)).toBeLessThan(1e-9);
+            expect(pen.lineW).toBeCloseTo(1.3, 12);
             expect(pen.lineScale).toBeCloseTo(1.3 / 1.75, 12);
-            expect(pen.second).toBe(0);
+            expect(pen.second).toBe(size > 14 ? 0.7 : 0);
             expect(pen.amp).toBeCloseTo(0.16, 12);
-            expect(pen.hatch.sp).toBeCloseTo(2.4, 12);
+            expect(pen.hatch.sp).toBeCloseTo(2.8, 12);
+            expect(pen.hatch.o).toBeCloseTo(0.5, 12);
+            expect(pen.hatch.w).toBeCloseTo(0.42, 12);
+            expect(pen.hatch.frac).toBeCloseTo(0.5, 12);
         }
     });
 
     test("between, interpolated, with the second pass kept", () => {
-        const pen = penForSize(PEN_DEFAULTS, 17);
+        const pen = penForSize(PEN_DEFAULTS, 18);
         expect(pen.outline).toBeGreaterThan(1.15);
         expect(pen.outline).toBeLessThan(1.6);
+        expect(pen.hatch.sp).toBeGreaterThan(1.5);
+        expect(pen.hatch.sp).toBeLessThan(2.8);
         expect(pen.second).toBe(0.7);
     });
 });

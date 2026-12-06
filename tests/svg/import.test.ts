@@ -324,7 +324,11 @@ describe("importSvg", () => {
     // review findings, section 3, round 3
 
     test("a split region keeps its body", () => {
-        const r = run(svg(`<path fill-rule="evenodd" d="M16 8H2L0 6L14 10L6 8L16 10L0 12Z"/>`));
+        // the threshold it was found at: one piece is above it, one below
+        const r = importSvg(
+            svg(`<path fill-rule="evenodd" d="M16 8H2L0 6L14 10L6 8L16 10L0 12Z"/>`),
+            { lineWidth: 1.75, thresholds: { bodyArea: 12, dotRadius: 1.25 } },
+        );
         expect(count(r.art)).toEqual({ bodies: 1, fills: 1, lines: 0, dots: 0 });
     });
 

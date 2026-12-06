@@ -38,22 +38,28 @@ export const PEN_RANGES: RangeTree<PenSettings> = {
 };
 
 /** Sizes at or below this get the light pen in full; at or above FULL_SIZE, the settings as given. */
-const LIGHT_SIZE = 14;
+const LIGHT_SIZE = 16;
+/** Sizes at or below this drop the second outline pass. */
+const SECOND_PASS_SIZE = 14;
 const FULL_SIZE = 20;
 
-/** BearingKind's light-b pen relative to its icon pen: the factors applied at LIGHT_SIZE and below. */
+/**
+ * The light pen relative to the icon pen, applied at LIGHT_SIZE and below: BearingKind's light-b pen, with its
+ * hatching sparser (2.8, not 2.4) and fainter (0.5, not 0.6) so detail inside a body survives at 16 px (tuned on the
+ * sample sheet, 2026-12-06).
+ */
 const LIGHT = {
     amp: 0.8,
     outline: 1.15 / 1.6,
     lineW: 1.3 / 1.75,
     lineScale: 1.3 / 1.75,
-    sp: 2.4 / 1.5,
+    sp: 2.8 / 1.5,
     w: 0.42 / 0.5,
-    o: 0.6 / 0.7,
+    o: 0.5 / 0.7,
     frac: 0.5 / 0.55,
 };
 
-/** The renderer's pen for a drawing at `size` pixels (provisional curve, tuned on the preview sheet). */
+/** The renderer's pen for a drawing at `size` pixels. */
 export function penForSize(s: PenSettings, size: number | undefined): Pen {
     const h = s.hatch;
     if (size === undefined || size >= FULL_SIZE)
@@ -73,7 +79,7 @@ export function penForSize(s: PenSettings, size: number | undefined): Pen {
         outline: s.outlineWidth * k(LIGHT.outline),
         lineW: s.lineWidth * k(LIGHT.lineW),
         lineScale: k(LIGHT.lineScale),
-        second: size > LIGHT_SIZE ? s.secondPass : 0,
+        second: size > SECOND_PASS_SIZE ? s.secondPass : 0,
         hatch: {
             angle: h.angle,
             sp: h.spacing * k(LIGHT.sp),

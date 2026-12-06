@@ -17,8 +17,11 @@ export interface ImportThresholds {
     dotRadius: number;
 }
 
-/** Provisional: tuned on the preview sheet. */
-export const DEFAULT_THRESHOLDS: ImportThresholds = { bodyArea: 12, dotRadius: 1.25 };
+/**
+ * Tuned on the sample sheet (2026-12-06): below 30 units² (a circle of radius 3) hatching a body reads as a grey
+ * blob at 16 px, so smaller filled regions stay solid ink and smaller stroked rings stay outlines.
+ */
+export const DEFAULT_THRESHOLDS: ImportThresholds = { bodyArea: 30, dotRadius: 1.25 };
 
 export interface ImportOptions {
     /** The style's width for a source stroke of 2. */

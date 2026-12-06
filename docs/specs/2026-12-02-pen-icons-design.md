@@ -232,6 +232,16 @@ the requested `size`, else the largest. Without `sizes`, one drawing.
 BearingKind's light pens (`light-pens.ts`, settings for icons at 12–14 px)
 are the starting point for the small-size settings.
 
+Tuned on the sample sheet (builder, 2026-12-06): at 16 px and below the pen
+is BearingKind's light-b pen in full (outline 1.15, line 1.3, line scale
+1.3/1.75, wobble ×0.8, hatch width 0.42, coverage 0.5, each as a factor of
+the user's setting), with hatching sparser (spacing 2.8, light-b has 2.4)
+and fainter (opacity 0.5, light-b has 0.6): with light-b's hatching, the
+detail inside a body (Tabler filled `keyboard`'s keys, `circle-x`'s cross,
+Lucide `bot`'s eyes) merged with the hatch at 16 px. From 16 to 20 px the
+factors move linearly to 1; the second pass is still dropped only at 14 px
+and below. Drawings without `sizes` are unchanged.
+
 ### Importer
 
 Input: an SVG string. Output: `Art`, or an error naming the element.
@@ -279,7 +289,11 @@ Classification:
 - **Stroke width:** the source width scales the style's line widths (Lucide
   and Tabler use 2).
 
-The thresholds are the builder's to tune on the preview sheet. Per-icon
+The thresholds are the builder's to tune on the preview sheet. Tuned
+(2026-12-06): the body threshold is 30 units² (was 12; a circle of radius
+3), because hatching a smaller shape reads as a grey blob at 16 px: Tabler
+`share`'s circles stay outlines and the toes of Tabler filled `paw` stay
+solid ink. Dots stay at radius 1.25 and below. Per-icon
 overrides in the config: `hatch: "none" | "all" | number[]` (subpath
 indices, as `preview --indices` shows them).
 
