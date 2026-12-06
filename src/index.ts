@@ -2,6 +2,25 @@
 
 export { ConfigError } from "./config/errors.js";
 export {
+    canonicalJson,
+    DEFAULT_ID_PREFIX,
+    DEFAULT_SEED,
+    DEFAULT_STYLE,
+    type DeepPartial,
+    defineConfig,
+    type IconLists,
+    type IconOverride,
+    type PenIconsConfig,
+    type ResolvedConfig,
+    resolveConfig,
+    resolveIcons,
+    resolveSeed,
+    resolveSizes,
+    resolveStyle,
+    TARGETS,
+    type Target,
+} from "./config/schema.js";
+export {
     type DrawnIcon,
     type Drawing,
     type DrawRequest,

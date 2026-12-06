@@ -47,6 +47,7 @@
     },
     "dependencies": {
         "clipper-lib": "6.4.2",
-        "fast-xml-parser": "5.12.1"
+        "fast-xml-parser": "5.12.1",
+        "jiti": "2.7.0"
     }
 }
