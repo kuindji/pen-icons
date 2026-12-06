@@ -136,12 +136,31 @@ describe("tune URL", () => {
     });
 
     test("validateTunePayload returns the canonical shape", () => {
-        const p = validateTunePayload({ icons: { lucide: ["b", "a", "a"] } });
+        const p = validateTunePayload({
+            style: "pen",
+            settings: {},
+            seed: "pen-icons",
+            icons: { lucide: ["b", "a", "a"] },
+        });
         expect(p).toEqual({
             style: "pen",
             settings: PEN_DEFAULTS,
             seed: "pen-icons",
             icons: { lucide: ["a", "b"] },
         });
+    });
+});
+
+describe("review repros", () => {
+    test("a payload must carry style, settings, seed and icons", () => {
+        expect(configError(() => decodeTuneFragment("#v=1&c=e30")).path).toBe("style");
+        for (const key of ["style", "settings", "seed", "icons"]) {
+            const { [key as keyof TunePayload]: _, ...rest } = payload;
+            expect(configError(() => validateTunePayload(rest)).path).toBe(key);
+        }
+    });
+
+    test("a leading BOM survives base64", () => {
+        expect(base64ToUtf8(utf8ToBase64("﻿hi"))).toBe("﻿hi");
     });
 });

@@ -8,4 +8,11 @@ export {
     type PackErrorCode,
     type PackLicense,
 } from "./packs/index.js";
-export { CONFIG_FILES, configHash, type LoadedConfig, loadConfig } from "./config/load.js";
+export {
+    CONFIG_FILES,
+    CONFIG_TIMEOUT_MS,
+    configHash,
+    type LoadedConfig,
+    type LoadOptions,
+    loadConfig,
+} from "./config/load.js";

@@ -155,14 +155,24 @@ function folderPack(
             .map((e) => e.name.slice(0, -".svg".length));
     };
     const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-    // `read` checks names against one listing per pack object: a whole pack is thousands of reads
-    let known: Promise<Set<string>> | undefined;
+    // `read` checks names against the last listing (a whole pack is thousands of reads); `list()`
+    // takes a new one, so after it the two agree on every name and its spelling
+    let snapshot: Promise<Set<string>> | undefined;
+    const refresh = (): Promise<Set<string>> => {
+        const next = files().then((names) => new Set(names));
+        snapshot = next;
+        // a failed listing is not kept: the next call lists again
+        next.catch(() => {
+            if (snapshot === next) snapshot = undefined;
+        });
+        return next;
+    };
     return {
         id,
         version,
         license,
         async list() {
-            const names = (await files()).sort(byCodeUnit);
+            const names = [...(await refresh())].sort(byCodeUnit);
             if (strict) {
                 const bad = names.find((n) => !ICON_NAME.test(n));
                 if (bad !== undefined)
@@ -185,8 +195,7 @@ function folderPack(
                 );
             const absent = (): PackError =>
                 new PackError("missing-icon", id, `the ${id} pack has no icon "${name}"`, name);
-            known ??= files().then((names) => new Set(names));
-            if (!(await known).has(name)) throw absent();
+            if (!(await (snapshot ?? refresh())).has(name)) throw absent();
             try {
                 return await readFile(join(dir, `${name}.svg`), "utf8");
             } catch (e) {

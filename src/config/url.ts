@@ -4,6 +4,7 @@ import { base64ToUtf8, utf8ToBase64 } from "../base64.js";
 import type { PackId } from "../packs/ids.js";
 import type { StyleName } from "../styles/index.js";
 import { ConfigError } from "./errors.js";
+import { isPlainRecord } from "./plain.js";
 import {
     canonicalJson,
     type ResolvedConfig,
@@ -28,6 +29,8 @@ export interface TunePayload {
 }
 
 const PAYLOAD_KEYS = ["style", "settings", "seed", "sizes", "icons"];
+/** Everything but `sizes` is on the wire; `settings` may still be partial (merged over the defaults). */
+const REQUIRED_KEYS = ["style", "settings", "seed", "icons"];
 
 /** What `tune` sends for a config: no custom icons, `sizes` only when set. */
 export function tunePayload(c: ResolvedConfig): TunePayload {
@@ -37,20 +40,22 @@ export function tunePayload(c: ResolvedConfig): TunePayload {
     return p;
 }
 
-/** `raw` checked by the config's own rules, in canonical shape (settings complete, names sorted). */
+/** `raw` checked by the config's own rules, in canonical shape (settings complete, names sorted); only `sizes` may be absent. */
 export function validateTunePayload(raw: unknown): TunePayload {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-        throw new ConfigError("", "must be an object");
-    const obj = raw as Record<string, unknown>;
+    if (!isPlainRecord(raw)) throw new ConfigError("", "must be an object");
+    const obj = raw;
     for (const key of Object.keys(obj))
         if (!PAYLOAD_KEYS.includes(key)) throw new ConfigError(key, "is not a known key");
+    for (const key of REQUIRED_KEYS)
+        if (!Object.hasOwn(obj, key) || obj[key] === undefined)
+            throw new ConfigError(key, "is required");
     const get = (key: string): unknown => (Object.hasOwn(obj, key) ? obj[key] : undefined);
     const style = resolveStyle(get("style"), get("settings"));
     const p: TunePayload = {
         style: style.name,
         settings: style.settings,
         seed: resolveSeed(get("seed")),
-        icons: get("icons") === undefined ? {} : resolveIcons(get("icons"), { allowCustom: false }),
+        icons: resolveIcons(get("icons"), { allowCustom: false }),
     };
     const sizes = resolveSizes(get("sizes"));
     if (sizes !== undefined) p.sizes = sizes;

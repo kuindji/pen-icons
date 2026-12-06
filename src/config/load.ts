@@ -44,19 +44,37 @@ const WORKER = fileURLToPath(
     ),
 );
 
-/** The default export of a config module, evaluated in a new worker (so its own module cache is new). */
-function evaluate(file: string): Promise<unknown> {
+/** How long a config module may take to evaluate before the load fails. */
+export const CONFIG_TIMEOUT_MS = 30_000;
+
+/**
+ * The default export of a config module, evaluated in a new worker (so its own module cache is new).
+ * Rejects with a ConfigError at the key path when the export is not plain data there.
+ */
+function evaluate(file: string, timeoutMs: number): Promise<unknown> {
     return new Promise((done, fail) => {
         const worker = new Worker(WORKER, { workerData: file });
         let settled = false;
         const finish = (f: () => void): void => {
             if (settled) return;
             settled = true;
+            clearTimeout(timer);
             void worker.terminate();
             f();
         };
+        const timer = setTimeout(
+            () =>
+                finish(() =>
+                    fail(new Error(`it did not finish evaluating within ${timeoutMs / 1000} s`)),
+                ),
+            timeoutMs,
+        );
         worker.once("message", (reply: WorkerReply) =>
-            finish(() => (reply.ok ? done(reply.value) : fail(new Error(reply.error)))),
+            finish(() => {
+                if (reply.ok) done(reply.value);
+                else if (reply.path !== undefined) fail(new ConfigError(reply.path, reply.error));
+                else fail(new Error(reply.error));
+            }),
         );
         worker.once("error", (e) => finish(() => fail(e)));
         worker.once("exit", (code) =>
@@ -67,13 +85,22 @@ function evaluate(file: string): Promise<unknown> {
     });
 }
 
-async function read(file: string): Promise<unknown> {
+async function read(file: string, timeoutMs: number): Promise<unknown> {
     if (extname(file) === ".json") return JSON.parse(await readFile(file, "utf8"));
-    return evaluate(file);
+    return evaluate(file, timeoutMs);
+}
+
+export interface LoadOptions {
+    /** How long a `.ts`/`.mjs`/`.js` config may take to evaluate; default CONFIG_TIMEOUT_MS. */
+    timeoutMs?: number;
 }
 
 /** The config at `file` (relative to `cwd`), or the first of CONFIG_FILES in `cwd`. */
-export async function loadConfig(cwd: string, file?: string): Promise<LoadedConfig> {
+export async function loadConfig(
+    cwd: string,
+    file?: string,
+    opts: LoadOptions = {},
+): Promise<LoadedConfig> {
     let path: string | undefined;
     if (file !== undefined) {
         path = resolve(cwd, file);
@@ -92,23 +119,25 @@ export async function loadConfig(cwd: string, file?: string): Promise<LoadedConf
                 `no config file in ${resolve(cwd)} (looked for ${CONFIG_FILES.join(", ")})`,
             );
     }
-    let raw: unknown;
-    try {
-        raw = await read(path);
-    } catch (e) {
-        throw new ConfigError("", `cannot load ${path}: ${describe(e)}`);
-    }
     let config: ResolvedConfig;
     try {
+        let raw: unknown;
+        try {
+            raw = await read(path, opts.timeoutMs ?? CONFIG_TIMEOUT_MS);
+        } catch (e) {
+            if (e instanceof ConfigError) throw e;
+            throw new ConfigError("", `cannot load ${path}: ${describe(e)}`);
+        }
         config = resolveConfig(raw);
     } catch (e) {
-        if (e instanceof ConfigError) throw new ConfigError(e.path, `${e.reason} (in ${path})`);
+        if (e instanceof ConfigError && e.path !== "")
+            throw new ConfigError(e.path, `${e.reason} (in ${path})`);
         throw e;
     }
     return { config, path, baseDir: dirname(path), hash: configHash(config) };
 }
 
-/** SHA-256 hex of the canonical JSON of every field that changes output. */
+/** SHA-256 hex of the canonical JSON of every field that changes output; unset `sizes` and `customDir` are null. */
 export function configHash(c: ResolvedConfig): string {
     const fields = {
         style: c.style.name,

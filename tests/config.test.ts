@@ -19,6 +19,8 @@ afterAll(() => {
 });
 
 const minimal = { icons: { lucide: ["calendar"] }, out: { dir: "x", targets: ["svg"] } };
+// SHA-256 of {"customDir":null,"icons":{"lucide":["calendar"]},"idPrefix":"pi",…} (computed outside this package)
+const PINNED_HASH = "de775426f539c627657f26b9f2294af4cea830dad31d469e883a367832ff0e24";
 
 function configError(f: () => unknown): ConfigError {
     try {
@@ -67,7 +69,7 @@ describe("resolveConfig", () => {
             style: "pen",
             settings: { wobble: 0.25, hatch: { angle: 45 } },
             seed: "my-app",
-            sizes: [24, 16],
+            sizes: [24, 16, 24],
             icons: {
                 lucide: ["settings", "calendar", "calendar"],
                 "tabler-filled": "*",
@@ -112,8 +114,8 @@ describe("resolveConfig", () => {
         expect(pathOf({ ...minimal, sizes: [] })).toBe("sizes");
         expect(pathOf({ ...minimal, icons: { custom: ["a"] } })).toBe("custom.dir");
         expect(pathOf({ ...minimal, overrides: { lucide: {} } })).toBe("overrides.lucide");
-        expect(pathOf({ ...minimal, overrides: { "lucide/clock": {} } })).toBe(
-            "overrides.lucide/clock",
+        expect(pathOf({ ...minimal, overrides: { "feather/clock": {} } })).toBe(
+            "overrides.feather/clock",
         );
         expect(pathOf({ ...minimal, overrides: { "lucide/calendar": { hatc: "none" } } })).toBe(
             "overrides.lucide/calendar.hatc",
@@ -201,7 +203,14 @@ describe("loadConfig", () => {
     test("no config file names the four file names", async () => {
         const e = await configErrorAsync(loadConfig(temp()));
         expect(e.path).toBe("");
-        for (const name of CONFIG_FILES) expect(e.message).toContain(name);
+        for (const name of [
+            "pen-icons.config.ts",
+            "pen-icons.config.mjs",
+            "pen-icons.config.js",
+            "pen-icons.config.json",
+        ])
+            expect(e.message).toContain(name);
+        expect(CONFIG_FILES).toHaveLength(4);
     });
 
     test("malformed JSON names the file", async () => {
@@ -230,7 +239,9 @@ describe("loadConfig", () => {
             join(fn, "pen-icons.config.mjs"),
             "export default { icons: {}, out: () => 1 };",
         );
-        expect((await configErrorAsync(loadConfig(fn))).path).toBe("");
+        const notPlain = await configErrorAsync(loadConfig(fn));
+        expect(notPlain.path).toBe("out");
+        expect(notPlain.message).toContain(join(fn, "pen-icons.config.mjs"));
         const none = temp();
         writeFileSync(join(none, "pen-icons.config.mjs"), "export const x = 1;");
         expect((await configErrorAsync(loadConfig(none))).message).toContain("default export");
@@ -274,4 +285,64 @@ describe("loadConfig", () => {
             expect((await loadConfig(dir)).config.seed).toBe("two");
         });
     }
+});
+
+describe("review repros", () => {
+    test("a config that never settles fails after the deadline", async () => {
+        const dir = temp();
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            "setInterval(() => {}, 1000);\nawait new Promise(() => {});\nexport default {};",
+        );
+        const e = await configErrorAsync(loadConfig(dir, undefined, { timeoutMs: 500 }));
+        expect(e.path).toBe("");
+        expect(e.message).toContain("pen-icons.config.mjs");
+    });
+
+    test("a Map in a config file is not plain data", async () => {
+        const dir = temp();
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            `export default { ...${JSON.stringify(minimal)}, settings: new Map([["wobbel", 1]]) };`,
+        );
+        const e = await configErrorAsync(loadConfig(dir));
+        expect(e.path).toBe("settings");
+    });
+
+    test("a class instance or a list with stray keys in a config file is not plain data", async () => {
+        const cls = temp();
+        writeFileSync(
+            join(cls, "pen-icons.config.mjs"),
+            `class S { get wobble() { return 0.5; } }\nexport default { ...${JSON.stringify(minimal)}, settings: new S() };`,
+        );
+        expect((await configErrorAsync(loadConfig(cls))).path).toBe("settings");
+        const stray = temp();
+        writeFileSync(
+            join(stray, "pen-icons.config.mjs"),
+            `export default { ...${JSON.stringify(minimal)}, sizes: Object.assign([24], { smal: 16 }) };`,
+        );
+        expect((await configErrorAsync(loadConfig(stray))).path).toBe("sizes.smal");
+    });
+
+    test("an override for an icon not listed resolves (generate reports it)", () => {
+        const c = resolveConfig({
+            ...minimal,
+            overrides: { "lucide/settings": { hatch: "none" } },
+        });
+        expect(c.overrides).toEqual({ "lucide/settings": { hatch: "none" } });
+    });
+
+    test("an empty seed is a seed", () => {
+        expect(resolveConfig({ ...minimal, seed: "" }).seed).toBe("");
+    });
+
+    test("the hash of the minimal config is pinned", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), JSON.stringify(minimal));
+        expect((await loadConfig(dir)).hash).toBe(PINNED_HASH);
+    });
+
+    test("a Map passed to resolveConfig is not an object", () => {
+        expect(pathOf({ ...minimal, icons: new Map([["lucide", ["calendar"]]]) })).toBe("icons");
+    });
 });

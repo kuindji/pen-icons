@@ -6,6 +6,7 @@ import { type BoundStyle, bindStyle, type StyleName } from "../styles/index.js";
 import type { PenSettings } from "../styles/pen/style.js";
 import type { HatchOverride } from "../svg/import.js";
 import { ConfigError } from "./errors.js";
+import { isPlainRecord } from "./plain.js";
 
 export type Target = "svg" | "react" | "react-native";
 
@@ -55,15 +56,12 @@ export function defineConfig(c: PenIconsConfig): PenIconsConfig {
     return c;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-    typeof v === "object" && v !== null && !Array.isArray(v);
-
 const join = (path: string, key: string | number): string =>
     path === "" ? String(key) : `${path}.${key}`;
 
 /** `raw` as an object with only `allowed` own keys; a ConfigError naming the first other key. */
 function record(raw: unknown, path: string, allowed?: readonly string[]): Record<string, unknown> {
-    if (!isRecord(raw)) throw new ConfigError(path, "must be an object");
+    if (!isPlainRecord(raw)) throw new ConfigError(path, "must be an object");
     if (allowed !== undefined)
         for (const key of Object.keys(raw))
             if (!allowed.includes(key))
@@ -108,7 +106,8 @@ export function resolveStyle(style: unknown, settings: unknown): BoundStyle {
 /** The config seed (errors at `seed`). */
 export function resolveSeed(raw: unknown): string {
     if (raw === undefined) return DEFAULT_SEED;
-    return nonEmptyString(raw, "seed");
+    if (typeof raw !== "string") throw new ConfigError("seed", "must be a string");
+    return raw;
 }
 
 /** Pixel sizes, de-duplicated and sorted (errors at `sizes.…`). */
@@ -163,7 +162,8 @@ function resolveHatch(raw: unknown, path: string): HatchOverride {
     return [...new Set(indices)].sort((a, b) => a - b);
 }
 
-function resolveOverrides(raw: unknown, icons: IconLists): Record<string, IconOverride> {
+/** Overrides by `<pack>/<name>`; whether that icon is generated is checked by `generate`. */
+function resolveOverrides(raw: unknown): Record<string, IconOverride> {
     const out: Record<string, IconOverride> = {};
     if (raw === undefined) return out;
     const obj = record(raw, "overrides");
@@ -174,9 +174,6 @@ function resolveOverrides(raw: unknown, icons: IconLists): Record<string, IconOv
         const name = key.slice(slash + 1);
         if (slash < 0 || pack === undefined || !ICON_NAME.test(name))
             throw new ConfigError(at, "must be keyed <pack>/<icon name>, e.g. lucide/calendar");
-        const listed = icons[pack];
-        if (listed === undefined || (listed !== "*" && !listed.includes(name)))
-            throw new ConfigError(at, `names an icon that icons.${pack} does not list`);
         const value = record(field(obj, key, "overrides"), at, ["hatch"]);
         const override: IconOverride = {};
         const hatch = field(value, "hatch", at);
@@ -246,7 +243,7 @@ export function resolveConfig(raw: unknown): ResolvedConfig {
     }
     if (icons.custom !== undefined && customDir === undefined)
         throw new ConfigError("custom.dir", "is required when icons lists custom icons");
-    const overrides = resolveOverrides(get("overrides"), icons);
+    const overrides = resolveOverrides(get("overrides"));
     const outRaw = get("out");
     if (outRaw === undefined) throw new ConfigError("out", "is required");
     const out = resolveOut(outRaw);
@@ -256,7 +253,7 @@ export function resolveConfig(raw: unknown): ResolvedConfig {
 /** JSON with every object's keys sorted (by code unit), so equal values print equally. */
 export function canonicalJson(value: unknown): string {
     return JSON.stringify(value, (_key, v: unknown) => {
-        if (!isRecord(v)) return v;
+        if (!isPlainRecord(v)) return v;
         // fromEntries defines own properties, so even a `__proto__` key survives
         return Object.fromEntries(
             Object.keys(v)

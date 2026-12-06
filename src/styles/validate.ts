@@ -1,14 +1,12 @@
 // Settings validation shared by styles: a nested object of numbers merged over defaults, each within a range.
 
 import { ConfigError } from "../config/errors.js";
+import { isPlainRecord } from "../config/plain.js";
 
 /** A settings shape (numbers, or nested groups of them) with `[min, max]` (inclusive) in place of each number. */
 export type RangeTree<T> = {
     readonly [K in keyof T]: T[K] extends number ? readonly [number, number] : RangeTree<T[K]>;
 };
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-    typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** `raw` (an object, or undefined for none) merged over `defaults`. Unknown keys, non-numbers and numbers out of range throw. */
 export function mergeNumbers<T extends object>(
@@ -18,7 +16,7 @@ export function mergeNumbers<T extends object>(
     path: string,
 ): T {
     if (raw === undefined) return structuredClone(defaults);
-    if (!isRecord(raw)) throw new ConfigError(path, "must be an object");
+    if (!isPlainRecord(raw)) throw new ConfigError(path, "must be an object");
     const defs = defaults as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(raw))

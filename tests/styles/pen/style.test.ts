@@ -77,15 +77,22 @@ describe("penStyle.validate", () => {
         );
     });
 
-    test("inherited values are not settings", () => {
+    test("an object with its own prototype is not settings, and its inherited values are never read", () => {
         const raw: unknown = Object.create({ wobble: 0.9 });
-        expect(penStyle.validate(raw, "settings")).toEqual(PEN_DEFAULTS);
+        expect(() => penStyle.validate(raw, "settings")).toThrow("settings: must be an object");
         const getter: unknown = Object.create({
             get wobble(): number {
                 throw new Error("getter ran");
             },
         });
-        expect(penStyle.validate(getter, "settings")).toEqual(PEN_DEFAULTS);
+        expect(() => penStyle.validate(getter, "settings")).toThrow("settings: must be an object");
+        expect(() => penStyle.validate(new Map([["wobble", 0.9]]), "settings")).toThrow(
+            "settings: must be an object",
+        );
+        expect(
+            penStyle.validate(Object.assign(Object.create(null), { wobble: 0.5 }), "settings")
+                .wobble,
+        ).toBe(0.5);
     });
 });
 

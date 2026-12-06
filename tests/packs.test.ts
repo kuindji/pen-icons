@@ -127,3 +127,17 @@ describe("custom", () => {
         expect(await pack.list()).toEqual(["logo"]);
     });
 });
+
+describe("review repros", () => {
+    test("list and read agree after a case-only rename", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "logo.svg"), "<svg/>");
+        const pack = await openPack("custom", { baseDir: repo, customDir: dir });
+        expect(await pack.read("logo")).toBe("<svg/>");
+        rmSync(join(dir, "logo.svg"));
+        writeFileSync(join(dir, "Logo.svg"), "<svg id='L'/>");
+        expect(await pack.list()).toEqual(["Logo"]);
+        expect(await pack.read("Logo")).toBe("<svg id='L'/>");
+        expect((await packError(pack.read("logo"))).code).toBe("missing-icon");
+    });
+});
