@@ -1,0 +1,99 @@
+// One icon from SVG text to styled markup: import once, check the work, draw once per size.
+
+import { ConfigError } from "./config/errors.js";
+import { SvgError } from "./svg/errors.js";
+import {
+    type HatchOverride,
+    type ImportOptions,
+    type ImportThresholds,
+    importSvg,
+} from "./svg/import.js";
+import type { BoundStyle } from "./styles/types.js";
+
+export interface DrawRequest {
+    svg: string;
+    /** The pack id (a plain string in the core). */
+    pack: string;
+    name: string;
+    style: BoundStyle;
+    /** The config's seed; each icon draws with `<seed>/<pack>/<name>`. */
+    seed: string;
+    sizes?: readonly number[];
+    idPrefix: string;
+    hatch?: HatchOverride;
+    thresholds?: ImportThresholds;
+}
+
+export interface Drawing {
+    size: number | undefined;
+    idPrefix: string;
+    body: string;
+}
+
+export interface DrawnIcon {
+    pack: string;
+    name: string;
+    drawings: Drawing[];
+}
+
+/** Points one drawing may take, as the style estimates them. */
+export const WORK_BUDGET = 200_000;
+
+const MIN_SIZE = 8;
+const MAX_SIZE = 256;
+
+/** Sizes as configured: undefined for none, else integers in [8, 256], de-duplicated and ascending. */
+export function validateSizes(raw: unknown): number[] | undefined {
+    if (raw === undefined) return undefined;
+    if (!Array.isArray(raw) || raw.length === 0)
+        throw new ConfigError("sizes", "must be a non-empty list of pixel sizes");
+    raw.forEach((v: unknown, i) => {
+        if (typeof v !== "number" || !Number.isInteger(v) || v < MIN_SIZE || v > MAX_SIZE)
+            throw new ConfigError(
+                `sizes.${i}`,
+                `must be an integer from ${MIN_SIZE} to ${MAX_SIZE}`,
+            );
+    });
+    return [...new Set(raw as number[])].sort((a, b) => a - b);
+}
+
+export function drawIcon(req: DrawRequest): DrawnIcon {
+    const sizes = validateSizes(req.sizes);
+    const opts: ImportOptions = { lineWidth: req.style.lineWidth };
+    if (req.hatch !== undefined) opts.hatch = req.hatch;
+    if (req.thresholds !== undefined) opts.thresholds = req.thresholds;
+    const { art } = importSvg(req.svg, opts);
+    const list: (number | undefined)[] = sizes ?? [undefined];
+    for (const size of list) {
+        const work = req.style.work(art, size);
+        if (work > WORK_BUDGET)
+            throw new SvgError(
+                "too-complex",
+                `drawing it takes about ${work} points${size === undefined ? "" : ` at ${size} px`}, over the budget of ${WORK_BUDGET}`,
+            );
+    }
+    const seed = `${req.seed}/${req.pack}/${req.name}`;
+    return {
+        pack: req.pack,
+        name: req.name,
+        drawings: list.map((size) => {
+            const idPrefix = size === undefined ? req.idPrefix : `${req.idPrefix}-${size}`;
+            return { size, idPrefix, body: req.style.draw(art, { seed, size, idPrefix }) };
+        }),
+    };
+}
+
+/** A standalone 24 × 24 SVG document around a drawing's body. */
+export function svgDocument(body: string): string {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${body}</svg>`;
+}
+
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Every `id="<from>-…"` and `url(#<from>-…)` in `body` moved to prefix `to`; nothing else changes. */
+export function reprefixIds(body: string, from: string, to: string): string {
+    const f = escapeRegExp(from);
+    return body
+        .replace(new RegExp(`(\\sid=")${f}-`, "g"), `$1${to}-`)
+        .replace(new RegExp(`url\\(#${f}-`, "g"), `url(#${to}-`);
+}

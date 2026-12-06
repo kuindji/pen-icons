@@ -253,7 +253,10 @@ Classification:
 
 - **Stroked, open subpath** → `lines`.
 - **Stroked, closed subpath:** a body (hatched) when its area is at least a
-  threshold and it is not inside another body; otherwise a closed line.
+  threshold and it is not inside another body; otherwise a closed line. A
+  subpath without `Z` that ends within 0.05 of its start counts as closed
+  (builder's call, recorded here: Tabler draws its loops without `Z`, and
+  Lucide's `settings` ends a few thousandths short of its start).
 - **Filled shape:** its filled region, computed exactly under the element's
   fill rule (the Clipper library's union with that fill type, which handles
   nested, crossing and self-crossing rings), becomes bodies with holes;
@@ -263,7 +266,10 @@ Classification:
   circles become `dots`, filled or stroked (builder's call, recorded here:
   Lucide draws its dots as stroked circles of radius 1).
 - **Limits:** a point outside [−48, 72] after normalisation, or more than
-  20 000 flattened points in one icon, fails that icon.
+  20 000 flattened points in one icon, fails that icon. So do more than
+  20 000 vertices of filled regions, or a filled region whose contours touch
+  themselves at more than 1 000 points (splitting them costs about the cube
+  of that count; builder's call, recorded here).
 - **Stroke width:** the source width scales the style's line widths (Lucide
   and Tabler use 2).
 

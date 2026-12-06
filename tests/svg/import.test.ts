@@ -50,6 +50,10 @@ describe("importSvg", () => {
         expect(r.subpaths[0]!.closed).toBe(true);
     });
 
+    test("Lucide settings: a loop ending a hair short of its start is a body", () => {
+        expect(roles(run(lucide("settings")))).toEqual(["body", "line"]);
+    });
+
     test("a small stroked square is a closed line", () => {
         const r = run(svg(`<path d="${square(11, 11, 2)}" stroke="#000" fill="none"/>`));
         expect(count(r.art)).toEqual({ bodies: 0, fills: 0, lines: 1, dots: 0 });

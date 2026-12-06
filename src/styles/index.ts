@@ -19,6 +19,7 @@ function bind<S>(style: Style<S>, rawSettings: unknown, path: string): BoundStyl
         settings,
         lineWidth: style.lineWidth(settings),
         draw: (art, ctx) => style.draw(art, settings, ctx),
+        work: (art, size) => style.work(art, settings, size),
     };
 }
 

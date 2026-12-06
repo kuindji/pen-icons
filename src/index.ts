@@ -1,0 +1,33 @@
+// pen-icons: the browser-safe core. Node-only APIs are in `pen-icons/node`.
+
+export { ConfigError } from "./config/errors.js";
+export {
+    type DrawnIcon,
+    type Drawing,
+    type DrawRequest,
+    drawIcon,
+    reprefixIds,
+    svgDocument,
+    validateSizes,
+    WORK_BUDGET,
+} from "./draw.js";
+export type { Art, Dot, Line, P, Shape } from "./geom/types.js";
+export { SvgError, type SvgErrorCode } from "./svg/errors.js";
+export {
+    DEFAULT_THRESHOLDS,
+    type HatchOverride,
+    type ImportOptions,
+    type ImportResult,
+    type ImportThresholds,
+    importSvg,
+    type SubpathInfo,
+} from "./svg/import.js";
+export {
+    type BoundStyle,
+    bindStyle,
+    type DrawContext,
+    STYLE_NAMES,
+    type Style,
+    type StyleName,
+} from "./styles/index.js";
+export { PEN_DEFAULTS, PEN_RANGES, type PenSettings } from "./styles/pen/style.js";

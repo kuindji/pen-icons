@@ -45,8 +45,11 @@ export interface ImportResult {
 
 /** Points closer than this are the same point. */
 const SAME_POINT = 1e-9;
-/** An open subpath whose end is this close to its start is closed. */
-const RETURNS = 1e-6;
+/**
+ * An open subpath whose end is this close to its start (box units) is closed: pack sources end loops a few
+ * thousandths short (Lucide `settings`, Tabler `heart`), a gap no round-capped stroke shows.
+ */
+const RETURNS = 0.05;
 /** Filled area below this is none. */
 const NO_AREA = 1e-6;
 

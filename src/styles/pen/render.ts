@@ -186,3 +186,66 @@ export function penBody(art: Art, opts: { seed: string; idPrefix: string; pen: P
     const g = inkArt(c, art);
     return `${c.defs.length ? `<defs>${c.defs.join("")}</defs>` : ""}<g fill="none" stroke-linecap="round" stroke-linejoin="round">${g}</g>`;
 }
+
+// ---- Work estimate (not part of the port; kept apart from the parity-tested code above) ----
+
+/** Resampled points of one contour or line, plus its `M`: what `curve(wander(resample(…)))` draws. */
+function contourWork(pts: readonly P[], closed: boolean, step = STEP): number {
+    const n = pts.length;
+    if (n <= 1) return n;
+    let k = 0;
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+        const [ax, ay] = pts[i]!,
+            [bx, by] = pts[(i + 1) % n]!;
+        k += Math.max(1, Math.round(hypot(bx - ax, by - ay) / step));
+    }
+    return k + 1;
+}
+
+/** Points of the hatching `hatchFor` draws for one body, over the same loop bounds. */
+function hatchWork(s: Shape, pen: Pen): number {
+    const h = pen.hatch;
+    const all = rings(s).flat();
+    if (all.length === 0) return 0;
+    const xs = all.map((p) => p[0]),
+        ys = all.map((p) => p[1]);
+    const x0 = Math.min(...xs),
+        x1 = Math.max(...xs),
+        y0 = Math.min(...ys),
+        y1 = Math.max(...ys);
+    const a = (h.angle * PI) / 180,
+        d: P = [cos(a), sin(a)],
+        nrm: P = [-d[1], d[0]];
+    const corners: P[] = [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+    ];
+    const proj = corners.map(([x, y]) => x * nrm[0] + y * nrm[1]),
+        along = corners.map(([x, y]) => x * d[0] + y * d[1]);
+    const lo = Math.min(...proj),
+        hi = Math.max(...proj),
+        len = Math.max(...along) + 1 - (Math.min(...along) - 1);
+    const perLine = Math.round(len / 1.4) + 1;
+    let n = 0;
+    for (let t = lo + h.sp * 0.5; t < hi; t += h.sp) n += perLine;
+    return n;
+}
+
+/**
+ * An estimate of the points `penBody` draws for `art`: every contour and line resampled, body rings twice when
+ * the pen makes a second pass, and the hatching. A budget, not an exact count.
+ */
+export function penWork(art: Art, pen: Pen): number {
+    let n = 0;
+    const hatched = pen.hatch.frac > 0 && (art.hatch ?? pen.hatch.frac) > 0;
+    for (const b of art.bodies ?? []) {
+        for (const r of rings(b)) n += contourWork(r, true) * (pen.second > 0 ? 2 : 1);
+        if (hatched) n += hatchWork(b, pen);
+    }
+    for (const fl of art.fills ?? []) for (const r of rings(fl)) n += contourWork(r, true);
+    for (const l of art.lines ?? []) n += contourWork(l.pts, l.closed === true);
+    for (const c of art.clear ?? []) n += c.length + 1;
+    return n + (art.over ? penWork(art.over, pen) : 0);
+}

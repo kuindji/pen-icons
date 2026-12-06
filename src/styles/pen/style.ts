@@ -3,7 +3,7 @@
 import type { Art } from "../../geom/types.js";
 import type { Style } from "../types.js";
 import { mergeNumbers, type RangeTree } from "../validate.js";
-import { type Pen, penBody } from "./render.js";
+import { type Pen, penBody, penWork } from "./render.js";
 
 export interface PenSettings {
     wobble: number;
@@ -91,4 +91,5 @@ export const penStyle: Style<PenSettings> = {
     lineWidth: (s) => s.lineWidth,
     draw: (art: Art, s, ctx) =>
         penBody(art, { seed: ctx.seed, idPrefix: ctx.idPrefix, pen: penForSize(s, ctx.size) }),
+    work: (art, s, size) => penWork(art, penForSize(s, size)),
 };

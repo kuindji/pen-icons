@@ -22,6 +22,8 @@ export interface Style<S> {
     lineWidth(settings: S): number;
     /** The icon's inner SVG markup. */
     draw(art: Art, settings: S, ctx: DrawContext): string;
+    /** Estimated points `draw` produces at `size`, checked against a budget before drawing. */
+    work(art: Art, settings: S, size: number | undefined): number;
 }
 
 /** A style with its settings validated and applied. */
@@ -30,4 +32,5 @@ export interface BoundStyle {
     settings: unknown;
     lineWidth: number;
     draw(art: Art, ctx: DrawContext): string;
+    work(art: Art, size: number | undefined): number;
 }
