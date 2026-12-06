@@ -46,6 +46,7 @@ const WORKER = fileURLToPath(
 
 /** How long a config module may take to evaluate before the load fails. */
 export const CONFIG_TIMEOUT_MS = 30_000;
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
  * The default export of a config module, evaluated in a new worker (so its own module cache is new).
@@ -91,7 +92,7 @@ async function read(file: string, timeoutMs: number): Promise<unknown> {
 }
 
 export interface LoadOptions {
-    /** How long a `.ts`/`.mjs`/`.js` config may take to evaluate; default CONFIG_TIMEOUT_MS. */
+    /** How long a `.ts`/`.mjs`/`.js` config may take to evaluate, in ms (1 to 2^31-1); default CONFIG_TIMEOUT_MS. */
     timeoutMs?: number;
 }
 
@@ -101,6 +102,10 @@ export async function loadConfig(
     file?: string,
     opts: LoadOptions = {},
 ): Promise<LoadedConfig> {
+    const timeoutMs = opts.timeoutMs ?? CONFIG_TIMEOUT_MS;
+    // setTimeout runs anything outside 1..2^31-1 ms after 1 ms
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS)
+        throw new RangeError(`timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
     let path: string | undefined;
     if (file !== undefined) {
         path = resolve(cwd, file);
@@ -123,15 +128,19 @@ export async function loadConfig(
     try {
         let raw: unknown;
         try {
-            raw = await read(path, opts.timeoutMs ?? CONFIG_TIMEOUT_MS);
+            raw = await read(path, timeoutMs);
         } catch (e) {
             if (e instanceof ConfigError) throw e;
             throw new ConfigError("", `cannot load ${path}: ${describe(e)}`);
         }
         config = resolveConfig(raw);
     } catch (e) {
-        if (e instanceof ConfigError && e.path !== "")
-            throw new ConfigError(e.path, `${e.reason} (in ${path})`);
+        // every config error names the file, keeping its key path ("" for the whole config)
+        if (e instanceof ConfigError && !e.reason.startsWith(`cannot load ${path}:`))
+            throw new ConfigError(
+                e.path,
+                e.path === "" ? `${path}: ${e.reason}` : `${e.reason} (in ${path})`,
+            );
         throw e;
     }
     return { config, path, baseDir: dirname(path), hash: configHash(config) };

@@ -4,7 +4,7 @@ import { base64ToUtf8, utf8ToBase64 } from "../base64.js";
 import type { PackId } from "../packs/ids.js";
 import type { StyleName } from "../styles/index.js";
 import { ConfigError } from "./errors.js";
-import { isPlainRecord } from "./plain.js";
+import { isPlainRecord, toPlainData } from "./plain.js";
 import {
     canonicalJson,
     type ResolvedConfig,
@@ -42,8 +42,8 @@ export function tunePayload(c: ResolvedConfig): TunePayload {
 
 /** `raw` checked by the config's own rules, in canonical shape (settings complete, names sorted); only `sizes` may be absent. */
 export function validateTunePayload(raw: unknown): TunePayload {
-    if (!isPlainRecord(raw)) throw new ConfigError("", "must be an object");
-    const obj = raw;
+    const obj = toPlainData(raw);
+    if (!isPlainRecord(obj)) throw new ConfigError("", "must be an object");
     for (const key of Object.keys(obj))
         if (!PAYLOAD_KEYS.includes(key)) throw new ConfigError(key, "is not a known key");
     for (const key of REQUIRED_KEYS)

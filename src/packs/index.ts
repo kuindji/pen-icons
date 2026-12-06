@@ -195,7 +195,10 @@ function folderPack(
                 );
             const absent = (): PackError =>
                 new PackError("missing-icon", id, `the ${id} pack has no icon "${name}"`, name);
-            if (!(await (snapshot ?? refresh())).has(name)) throw absent();
+            // a custom folder is the user's and small: always its current names; an installed
+            // package does not change under a run, so its last listing serves
+            const names = strict ? await refresh() : await (snapshot ?? refresh());
+            if (!names.has(name)) throw absent();
             try {
                 return await readFile(join(dir, `${name}.svg`), "utf8");
             } catch (e) {

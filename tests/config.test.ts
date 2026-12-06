@@ -297,6 +297,7 @@ describe("review repros", () => {
         const e = await configErrorAsync(loadConfig(dir, undefined, { timeoutMs: 500 }));
         expect(e.path).toBe("");
         expect(e.message).toContain("pen-icons.config.mjs");
+        expect(e.message).toContain("did not finish evaluating within 0.5 s");
     });
 
     test("a Map in a config file is not plain data", async () => {
@@ -344,5 +345,64 @@ describe("review repros", () => {
 
     test("a Map passed to resolveConfig is not an object", () => {
         expect(pathOf({ ...minimal, icons: new Map([["lucide", ["calendar"]]]) })).toBe("icons");
+    });
+});
+
+describe("review repros, round 2", () => {
+    const mjs = (body: string): string => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.mjs"), body);
+        return dir;
+    };
+    const base = JSON.stringify(minimal);
+
+    test("a getter is refused at its path, never read twice", async () => {
+        const dir = mjs(
+            `let n = 0;\nexport default { ...${base}, get settings() { return n++ === 0 ? {} : { wobble: 0.5 }; } };`,
+        );
+        expect((await configErrorAsync(loadConfig(dir))).path).toBe("settings");
+    });
+
+    test("symbol and non-enumerable keys are refused", async () => {
+        const sym = mjs(
+            `export default { ...${base}, sizes: Object.assign([24], { [Symbol("smal")]: 16 }) };`,
+        );
+        expect((await configErrorAsync(loadConfig(sym))).path).toBe("sizes");
+        const hidden = mjs(
+            `const settings = {};\nObject.defineProperty(settings, "wobbel", { value: 1, enumerable: false });\nexport default { ...${base}, settings };`,
+        );
+        expect((await configErrorAsync(loadConfig(hidden))).path).toBe("settings.wobbel");
+    });
+
+    test("holes and deep nesting are refused quickly with a path", async () => {
+        const holes = mjs(`export default { ...${base}, sizes: new Array(1_000_000_000) };`);
+        expect((await configErrorAsync(loadConfig(holes))).path).toBe("sizes.0");
+        const deep = mjs(
+            `let d = {};\nfor (let i = 0; i < 20000; i++) d = { d };\nexport default { ...${base}, settings: d };`,
+        );
+        expect((await configErrorAsync(loadConfig(deep))).path).toStartWith("settings.d.d");
+    });
+
+    test("direct resolution refuses stray list keys", () => {
+        expect(pathOf({ ...minimal, sizes: Object.assign([24], { smal: 16 }) })).toBe("sizes.smal");
+    });
+
+    test("root-level errors name the file", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), "[]");
+        const e = await configErrorAsync(loadConfig(dir));
+        expect(e.path).toBe("");
+        expect(e.message).toContain(join(dir, "pen-icons.config.json"));
+        const map = mjs("export default new Map();");
+        const m = await configErrorAsync(loadConfig(map));
+        expect(m.path).toBe("");
+        expect(m.message).toContain("pen-icons.config.mjs");
+    });
+
+    test("an unsupported deadline is refused", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), base);
+        for (const timeoutMs of [0, -1, 3_000_000_000, Number.NaN])
+            await expect(loadConfig(dir, undefined, { timeoutMs })).rejects.toThrow(RangeError);
     });
 });

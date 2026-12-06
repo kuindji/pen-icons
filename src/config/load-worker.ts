@@ -2,7 +2,8 @@
 
 import { parentPort, workerData } from "node:worker_threads";
 import { createJiti } from "jiti";
-import { plainDataProblem } from "./plain.js";
+import { ConfigError } from "./errors.js";
+import { toPlainData } from "./plain.js";
 
 export type WorkerReply =
     | { ok: true; value: unknown }
@@ -21,15 +22,14 @@ async function run(file: string): Promise<WorkerReply> {
     }
     if (typeof mod !== "object" || mod === null || !("default" in mod))
         return { ok: false, error: "it has no default export" };
-    // checked here, before structured cloning turns a Map or a class instance into something else
-    let problem: ReturnType<typeof plainDataProblem>;
+    // copied here, before structured cloning would turn a Map or a class instance into something
+    // else; the checked copy is what is posted
     try {
-        problem = plainDataProblem(mod.default);
+        return { ok: true, value: toPlainData(mod.default) };
     } catch (e) {
+        if (e instanceof ConfigError) return { ok: false, error: e.reason, path: e.path };
         return { ok: false, error: `its default export cannot be read: ${describe(e)}` };
     }
-    if (problem !== undefined) return { ok: false, error: problem.message, path: problem.path };
-    return { ok: true, value: mod.default };
 }
 
 const port = parentPort;

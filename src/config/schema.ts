@@ -6,7 +6,7 @@ import { type BoundStyle, bindStyle, type StyleName } from "../styles/index.js";
 import type { PenSettings } from "../styles/pen/style.js";
 import type { HatchOverride } from "../svg/import.js";
 import { ConfigError } from "./errors.js";
-import { isPlainRecord } from "./plain.js";
+import { isPlainRecord, toPlainData } from "./plain.js";
 
 export type Target = "svg" | "react" | "react-native";
 
@@ -224,7 +224,8 @@ const CONFIG_KEYS = [
 
 /** A raw config (a config file's default export or parsed JSON), checked and with defaults applied. */
 export function resolveConfig(raw: unknown): ResolvedConfig {
-    const obj = record(raw, "", CONFIG_KEYS);
+    // one read of a plain copy: no getter runs twice, nothing the copy drops goes unnoticed
+    const obj = record(toPlainData(raw), "", CONFIG_KEYS);
     const get = (key: (typeof CONFIG_KEYS)[number]): unknown => field(obj, key, "");
     const schema = get("schema");
     if (schema !== undefined && schema !== 1)
