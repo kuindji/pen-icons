@@ -29,7 +29,7 @@ export interface PreviewItem {
      * Why the drawing without sizes failed when the configured sizes drew: shown in the row, not a failure, since
      * `generate` never draws it.
      */
-    baseError: string | null;
+    baseError?: string | null;
 }
 
 export const PREVIEW_SIZES: readonly number[] = [16, 20, 24, 32];
@@ -91,7 +91,6 @@ export function previewItem(req: DrawRequest): PreviewItem {
             item.baseError = baseError;
         } catch (e) {
             item.error = describe(e);
-            if (baseError !== null) item.baseError = baseError;
         }
     }
     return item;
@@ -153,7 +152,7 @@ function rowHtml(row: number, item: PreviewItem, indices: boolean): string {
         parts.push(bandHtml(row, "light", item), bandHtml(row, "dark", item));
     if (indices && item.subpaths.length > 0) parts.push(indicesHtml(item.subpaths));
     if (item.error !== null) parts.push(`<p class="error">${esc(item.error)}</p>`);
-    if (item.baseError !== null)
+    if (typeof item.baseError === "string")
         parts.push(`<p class="note">Without sizes: ${esc(item.baseError)}</p>`);
     return `<section class="row" data-icon="${esc(key)}">${parts.join("")}</section>`;
 }

@@ -1,6 +1,6 @@
 // The sample lists name real icons; and every icon of every pack generates (ALL_ICONS=1: it draws about 8 700).
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
     closeSync,
@@ -35,6 +35,33 @@ const packNames = (pack: NpmPackId): string[] =>
         .map((f) => f.slice(0, -".svg".length))
         .sort();
 
+/** Each pack's names for the icons BearingKind's own set replaces (calendar, settings, check, x, plus, pencil, share, info, clock). */
+const REPLACED: Record<NpmPackId, string[]> = {
+    lucide: ["calendar", "settings", "check", "x", "plus", "pencil", "share", "info", "clock"],
+    tabler: [
+        "calendar",
+        "settings",
+        "check",
+        "x",
+        "plus",
+        "pencil",
+        "share",
+        "info-circle",
+        "clock",
+    ],
+    "tabler-filled": [
+        "calendar",
+        "settings",
+        "circle-check",
+        "circle-x",
+        "circle-plus",
+        "pencil",
+        "share-3",
+        "info-circle",
+        "clock",
+    ],
+};
+
 describe("sample lists", () => {
     for (const pack of PACKS)
         test(`samples/${pack}.json names icons of the installed ${pack}`, () => {
@@ -47,6 +74,7 @@ describe("sample lists", () => {
             expect(new Set(names).size).toBe(names.length);
             const have = new Set(packNames(pack));
             expect(names.filter((n) => !have.has(n))).toEqual([]);
+            expect(REPLACED[pack].filter((n) => !names.includes(n))).toEqual([]);
         });
 });
 
@@ -57,11 +85,14 @@ afterAll(() => {
 });
 
 describe.skipIf(!ALL)("every icon", () => {
+    beforeAll(() => {
+        const build = spawnSync("bun", ["run", "build"], { cwd: repo, encoding: "utf8" });
+        if (build.status !== 0) throw new Error(`bun run build failed:\n${build.stderr}`);
+    }, 120_000);
+
     test(
         "the built CLI under Node generates every icon of every pack, for every target",
         () => {
-            const build = spawnSync("bun", ["run", "build"], { cwd: repo, encoding: "utf8" });
-            expect(build.status).toBe(0);
             const dir = mkdtempSync(join(tmpdir(), "pen-icons-all-"));
             temps.push(dir);
             writeFileSync(join(dir, "package.json"), '{ "name": "app", "private": true }\n');

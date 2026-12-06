@@ -1,7 +1,7 @@
 // `pen-icons preview`: draw the configured icons onto the preview sheet and write it (Node).
 
-import { mkdir, open, rename, rm } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { mkdir, open } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 import { loadConfig } from "../config/load.js";
 import type { ResolvedConfig } from "../config/schema.js";
 import { openConfiguredPacks } from "../generate/run.js";
@@ -78,7 +78,7 @@ export interface PreviewReport {
 
 /**
  * Writes the full sheet, failed icons and packs included, row by row (a whole pack's sheet is longer than a string may
- * be), to a temporary file renamed into place. A config that cannot be loaded throws its ConfigError.
+ * be). A config that cannot be loaded throws its ConfigError.
  */
 export async function preview(opts: PreviewOptions): Promise<PreviewReport> {
     const loaded = await loadConfig(opts.cwd, opts.configPath);
@@ -88,10 +88,10 @@ export async function preview(opts: PreviewOptions): Promise<PreviewReport> {
             : resolve(opts.cwd, opts.outPath);
     const report: PreviewReport = { path, drawn: 0, failures: [] };
     await mkdir(dirname(path), { recursive: true });
-    const temp = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
-    const file = await open(temp, "w");
+    const file = await open(path, "w");
     try {
-        await file.write(
+        // writeFile, unlike write, writes every byte
+        await file.writeFile(
             previewHead({
                 title: `Pen Icons preview: ${basename(loaded.path)}`,
                 indices: opts.indices,
@@ -100,17 +100,13 @@ export async function preview(opts: PreviewOptions): Promise<PreviewReport> {
         );
         let row = 0;
         for await (const item of previewItemsOf(loaded.config, loaded.baseDir)) {
-            await file.write(previewRow(row++, item, opts.indices));
+            await file.writeFile(previewRow(row++, item, opts.indices));
             if (item.error === null) report.drawn++;
             else report.failures.push({ pack: item.pack, name: item.name, error: item.error });
         }
-        await file.write(PREVIEW_TAIL);
+        await file.writeFile(PREVIEW_TAIL);
+    } finally {
         await file.close();
-        await rename(temp, path);
-    } catch (e) {
-        await file.close().catch(() => undefined);
-        await rm(temp, { force: true });
-        throw e;
     }
     return report;
 }

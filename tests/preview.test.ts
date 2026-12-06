@@ -137,7 +137,6 @@ describe("previewHtml", () => {
             sized: null,
             subpaths: [],
             error: "refused",
-            baseError: null,
         };
         const html = previewHtml([item], { title: "t", indices: true });
         const m = html.match(/src="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]*)"/);
@@ -216,6 +215,13 @@ describe("previewHtml", () => {
         const plain = previewItem(unsized);
         expect(plain.error).toContain("budget");
         expect(plain.baseError).toBeNull();
+        // when the configured size fails too, that is the error and there is no note
+        const both = previewItem({ ...req, sizes: [24] });
+        expect(both.error).toContain("budget");
+        expect(both.baseError).toBeNull();
+        expect(rows(previewHtml([both], { title: "t", indices: false }))[0]).not.toContain(
+            'class="note"',
+        );
     });
 
     test("head, rows and tail written in turn are the whole document", () => {
