@@ -212,6 +212,22 @@ describe("generate", () => {
         ]);
     });
 
+    test("a name whose sized file name would be too long fails before anything is written", async () => {
+        const name = "a".repeat(251); // `<name>.svg` fits in 255 bytes, `<name>.16.svg` does not
+        const dir = project({
+            sizes: [16, 24],
+            icons: { custom: [name] },
+            custom: { dir: "src-icons" },
+            out: { dir: "icons", targets: ["svg"] },
+        });
+        mkdirSync(join(dir, "src-icons"));
+        writeFileSync(join(dir, "src-icons", `${name}.svg`), BOX_SVG);
+        const r = await generate({ cwd: dir, check: false });
+        expect(r.failures.map(iconFailure)).toEqual([`custom/${name}`]);
+        expect(r.failures[0]!.message).toContain(`${name}.16.svg`);
+        expect(existsSync(join(dir, "icons"))).toBe(false);
+    });
+
     test("a user NOTICE.md in out.dir is one output failure; nothing is written", async () => {
         const dir = project({
             icons: { lucide: ["calendar"] },

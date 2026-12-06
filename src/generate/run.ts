@@ -9,7 +9,7 @@ import { PACKAGE_VERSION } from "../version.js";
 import { buildOutputs, type OutputContext } from "./outputs.js";
 import { findCollisions } from "./names.js";
 import { drawRequestFor } from "./request.js";
-import { applyOutputs, OutputError } from "./write.js";
+import { applyOutputs, MAX_NAME_BYTES, OutputError } from "./write.js";
 
 export type Failure =
     | { kind: "icon"; pack: PackId; name: string; message: string }
@@ -104,9 +104,21 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
     if (config.out.targets.some((t) => t !== "svg"))
         for (const group of findCollisions(wanted))
             clash(group, "its component name collides with");
+    // the longest file name an icon gets: `<name>.<size>.svg` for a size below the largest
+    const suffixes: string[] = config.out.targets.map((t) => (t === "svg" ? ".svg" : ".tsx"));
+    if (config.out.targets.includes("svg") && config.sizes !== undefined)
+        suffixes.push(...config.sizes.slice(0, -1).map((size) => `.${size}.svg`));
     const icons: DrawnIcon[] = [];
     for (const w of wanted) {
         const key = `${w.pack}/${w.name}`;
+        const tooLong = suffixes.find(
+            (suffix) => new TextEncoder().encode(w.name + suffix).length > MAX_NAME_BYTES,
+        );
+        if (tooLong !== undefined)
+            clashing.set(key, [
+                ...(clashing.get(key) ?? []),
+                `its file name ${w.name}${tooLong} is longer than ${MAX_NAME_BYTES} bytes`,
+            ]);
         const clashes = clashing.get(key);
         if (clashes !== undefined) {
             failures.push({

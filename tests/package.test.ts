@@ -199,18 +199,25 @@ process.stdout.write(JSON.stringify([a.config.seed, b.config.seed]));
             'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = { seed: "golden" };\nexports.extra = "x";\n',
         );
         writeFileSync(join(dir, "plain.cjs"), 'module.exports = { seed: "plain" };\n');
+        // bundler-style CommonJS (esbuild, tsup, bun): Node's export scan does not see this __esModule
+        writeFileSync(
+            join(dir, "bundled.cjs"),
+            'var e = Object.defineProperty({}, "__esModule", { value: true });\ne.default = { seed: "bundled" };\nmodule.exports = e;\n',
+        );
         // an ES module whose default export merely looks like compiled CommonJS
         writeFileSync(
             join(dir, "weird.mjs"),
-            'export default { __esModule: true, seed: "release" };\nexport const named = "n";\n',
+            'export default { __esModule: true, seed: "release" };\nexport const named = "n";\nexport const __esModule = true;\n',
         );
         writeFileSync(
             join(dir, "pen-icons.config.ts"),
             `#!/usr/bin/env node
+/* a banner */
 'use strict';
 import shared, { extra } from "./shared.cjs";
 import * as ns from "./shared.cjs";
 import plain from "./plain.cjs";
+import bundled from "./bundled.cjs";
 import weird, { named } from "./weird.mjs";
 function mode(this: unknown): string {
     return this === undefined ? "strict" : "sloppy";
@@ -218,7 +225,7 @@ function mode(this: unknown): string {
 const dyn = await import("./weird.mjs");
 const dynCjs = await import("./shared.cjs");
 export default {
-    seed: [shared.seed, extra, ns.default.seed, plain.seed, weird.seed, named, mode(), dyn.default.seed, dyn.named, dynCjs.default.seed].join("|"),
+    seed: [shared.seed, extra, ns.default.seed, plain.seed, bundled.seed, weird.seed, named, mode(), dyn.default.seed, dyn.named, dynCjs.default.seed].join("|"),
     icons: { lucide: ["calendar"] },
     out: { dir: "x", targets: ["svg"] },
 };
@@ -231,7 +238,7 @@ const c = await loadConfig(${JSON.stringify(dir)});
 process.stdout.write(c.config.seed);
 `,
         );
-        const expected = "golden|x|golden|plain|release|n|strict|release|n|golden";
+        const expected = "golden|x|golden|plain|bundled|release|n|strict|release|n|golden";
         const viaNode = runNode(["interop.mjs"]);
         expect(viaNode.stderr).toBe("");
         expect(viaNode.stdout).toBe(expected);

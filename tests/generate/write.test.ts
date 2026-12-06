@@ -398,23 +398,48 @@ describe("applyOutputs on awkward trees", () => {
         expect(readFileSync(join(root, "package.json"), "utf8")).toBe("{}\n");
     });
 
-    test("an unreadable stale file is skipped, and an unreadable file at a new path is refused", async () => {
-        const out = join(temp(), "icons");
-        await applyOutputs(out, outputs(["calendar", "settings"]), { check: false });
-        const stale = join(out, "svg/lucide/settings.svg");
-        chmodSync(stale, 0o000);
-        try {
-            const r = await applyOutputs(out, outputs(["calendar"]), { check: false });
-            expect(r.skipped).toEqual(["svg/lucide/settings.svg"]);
-            expect(existsSync(stale)).toBe(true);
-            const e = await outputError(
-                applyOutputs(out, outputs(["calendar", "settings"]), { check: false }),
-            );
-            expect(e.path).toBe("svg/lucide/settings.svg");
-        } finally {
-            chmodSync(stale, 0o644);
+    test("out.dir under a dangling symlink is a not-a-file error, in check mode too", async () => {
+        const root = temp();
+        symlinkSync(join(root, "gone"), join(root, "link"));
+        const out = join(root, "link/icons");
+        for (const check of [true, false]) {
+            const e = await outputError(applyOutputs(out, outputs(["calendar"]), { check }));
+            expect(e.reason).toBe("not-a-file");
         }
+        expect(existsSync(join(root, "gone"))).toBe(false);
     });
+
+    test("a name longer than a volume holds is refused before the tree is touched", async () => {
+        const out = join(temp(), "icons");
+        await expect(
+            applyOutputs(out, customOutputs("a".repeat(252)), { check: false }),
+        ).rejects.toThrow("255 bytes");
+        expect(existsSync(out)).toBe(false);
+    });
+
+    // root reads anything, so the fixture cannot be made unreadable there
+    const asRoot = process.getuid?.() === 0;
+    test.skipIf(asRoot)(
+        "an unreadable stale file is skipped, and an unreadable file at a new path is refused",
+        async () => {
+            const out = join(temp(), "icons");
+            await applyOutputs(out, outputs(["calendar", "settings"]), { check: false });
+            const stale = join(out, "svg/lucide/settings.svg");
+            chmodSync(stale, 0o000);
+            try {
+                const r = await applyOutputs(out, outputs(["calendar"]), { check: false });
+                expect(r.skipped).toEqual(["svg/lucide/settings.svg"]);
+                expect(existsSync(stale)).toBe(true);
+                const e = await outputError(
+                    applyOutputs(out, outputs(["calendar", "settings"]), { check: false }),
+                );
+                expect(e.path).toBe("svg/lucide/settings.svg");
+                expect(e.reason).toBe("unmanaged");
+            } finally {
+                chmodSync(stale, 0o644);
+            }
+        },
+    );
 
     test("a directory spelled differently keeps its spelling and the run settles", async () => {
         const out = join(temp(), "icons");
@@ -435,19 +460,29 @@ describe("applyOutputs on awkward trees", () => {
         await applyOutputs(out, customOutputs("logo"), { check: false });
         const dir = join(out, "svg/custom");
         if (!existsSync(join(dir, "LOGO.svg"))) return; // case-sensitive volume
+        // the directory after every rename and unlink: the icon is listed throughout, once
         const listings: string[][] = [];
-        const real = fsp.rename;
-        const spy = spyOn(fsp, "rename").mockImplementation(async (from, to) => {
-            await real(from, to);
+        const look = (): void => {
             listings.push(readdirSync(dir).filter((n) => !n.startsWith(".")));
+        };
+        const realRename = fsp.rename;
+        const realUnlink = fsp.unlink;
+        const renames = spyOn(fsp, "rename").mockImplementation(async (from, to) => {
+            await realRename(from, to);
+            look();
+        });
+        const unlinks = spyOn(fsp, "unlink").mockImplementation(async (path) => {
+            await realUnlink(path);
+            look();
         });
         try {
             await applyOutputs(out, customOutputs("Logo"), { check: false });
         } finally {
-            spy.mockRestore();
+            renames.mockRestore();
+            unlinks.mockRestore();
         }
         expect(listings.length).toBeGreaterThanOrEqual(2);
-        for (const l of listings) expect(l.length).toBe(1);
+        for (const l of listings) expect(l.map((n) => n.toLowerCase())).toEqual(["logo.svg"]);
         expect(readdirSync(dir)).toEqual(["Logo.svg"]);
     });
 });

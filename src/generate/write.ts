@@ -184,6 +184,9 @@ interface Plan {
     skipped: string[];
 }
 
+/** The longest file name common volumes hold (ext4, APFS, NTFS: 255). */
+export const MAX_NAME_BYTES = 255;
+
 /** A set no volume can hold: two paths equal after case folding, or a file where another needs a directory. */
 function checkDestinations(paths: readonly string[]): void {
     const folded = new Map<string, string>();
@@ -194,6 +197,13 @@ function checkDestinations(paths: readonly string[]): void {
         const other = folded.get(key);
         if (other !== undefined)
             throw new RangeError(`the outputs ${other} and ${path} differ only in case`);
+        const long = path
+            .split("/")
+            .find((seg) => new TextEncoder().encode(seg).length > MAX_NAME_BYTES);
+        if (long !== undefined)
+            throw new RangeError(
+                `the output ${path} has a name longer than ${MAX_NAME_BYTES} bytes`,
+            );
         folded.set(key, path);
     }
     for (const path of paths) {
@@ -218,23 +228,21 @@ async function plan(outDir: string, files: Map<string, string>): Promise<Plan> {
     if (out !== undefined && !out.isDirectory())
         throw new OutputError(outDir, "not-a-file", `${outDir} is not a directory`);
     if (out === undefined) {
-        // the nearest existing ancestor (symlinks followed: they are the user's) must be a directory
+        // the nearest existing ancestor must be a directory, or a symlink (the user's) to one
         let ancestor = dirname(outDir);
         for (;;) {
-            let s;
-            try {
-                s = await stat(ancestor);
-            } catch (e) {
-                if (
-                    (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") &&
-                    dirname(ancestor) !== ancestor
-                ) {
-                    ancestor = dirname(ancestor);
-                    continue;
-                }
-                throw e;
+            const s = await lstatOrUndefined(ancestor);
+            if (s === undefined && dirname(ancestor) !== ancestor) {
+                ancestor = dirname(ancestor);
+                continue;
             }
-            if (!s.isDirectory())
+            let isDir = s?.isDirectory() === true;
+            if (s?.isSymbolicLink() === true)
+                isDir = await stat(ancestor).then(
+                    (t) => t.isDirectory(),
+                    () => false,
+                );
+            if (!isDir)
                 throw new OutputError(
                     outDir,
                     "not-a-file",

@@ -1,5 +1,8 @@
 // Runs in a fresh worker per config load: evaluates one config module and posts back its default export.
 
+import { readFileSync } from "node:fs";
+import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { createJiti } from "jiti";
 import { ConfigError } from "./errors.js";
@@ -13,26 +16,82 @@ export type WorkerReply =
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * Under Node, jiti loads a `.cjs` (or CommonJS `.js`) dependency with a native `import()`, whose default is the
- * whole `module.exports`; Bun, and TypeScript's own interop, give `exports.default` when the module is marked
- * `__esModule` (compiled TypeScript or Babel). So that a config means the same on both, each transpiled module
- * sees a `jitiImport` that hands such a namespace's `module.exports` to the generated interop helpers, which then
- * pick `exports.default`. Only a native namespace that exports `__esModule` (Node lists it for CommonJS marked
- * so) is changed: ES modules, and jiti's own transpiled modules, are untouched.
+ * Under Node, jiti loads a CommonJS dependency (`.cjs`, or `.js` outside a `"type": "module"` package) with a
+ * native `import()`, whose default is the whole `module.exports`; Bun, and TypeScript's and Babel's interop, give
+ * `exports.default` when `module.exports` is marked `__esModule` (compiled TypeScript, Babel, esbuild, tsup). So
+ * that a config means the same on both, each transpiled module's `jitiImport` hands such a module's
+ * `module.exports` to the generated interop helpers, which then pick `exports.default`. ES modules, and jiti's own
+ * transpiled modules (not native namespaces), are untouched.
  */
-const UNWRAP_CJS =
-    "((load)=>async(id)=>{const m=await load(id);" +
-    'return m!=null&&m[Symbol.toStringTag]==="Module"&&Object.prototype.hasOwnProperty.call(m,"__esModule")' +
-    "&&m.default!=null&&m.default.__esModule===true?m.default:m;})";
+const INTEROP = Symbol.for("pen-icons.cjs-interop");
 
-/**
- * The transpiled module run inside an arrow function that takes the wrapped `jitiImport`: the module's own
- * directive prologue stays first in its body, and `this`, `arguments` and top-level `await` (async modules) mean
- * what they did. A leading `#!` line, kept by the transform, is commented out (jiti does the same).
- */
-function withCjsInterop(code: string, async: boolean): string {
-    const body = code.startsWith("#!") ? `//${code}` : code;
-    return `return (${async ? "async " : ""}(jitiImport) => {${body}\n})(${UNWRAP_CJS}(jitiImport));`;
+const isObjectLike = (v: unknown): v is object =>
+    (typeof v === "object" && v !== null) || typeof v === "function";
+
+/** The package type that governs a `.js` file: the nearest package.json's `type`. */
+function packageType(file: string): string | undefined {
+    for (let dir = dirname(file); ; dir = dirname(dir)) {
+        try {
+            const manifest: unknown = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+            return isObjectLike(manifest) && "type" in manifest && typeof manifest.type === "string"
+                ? manifest.type
+                : undefined;
+        } catch {
+            // no (readable) package.json here: look further up
+        }
+        if (dirname(dir) === dir) return undefined;
+    }
+}
+
+function isCommonJs(resolved: unknown): boolean {
+    let file: string;
+    try {
+        file = fileURLToPath(
+            resolved instanceof URL || typeof resolved === "string" ? resolved : "",
+        );
+    } catch {
+        return false;
+    }
+    const ext = extname(file);
+    if (ext === ".cjs") return true;
+    return ext === ".js" && packageType(file) !== "module";
+}
+
+type Importer = (id: string, opts?: unknown) => Promise<unknown>;
+
+Object.defineProperty(globalThis, INTEROP, {
+    value:
+        (load: Importer, resolve: (id: string) => unknown): Importer =>
+        async (id, opts) => {
+            const m = await load(id, opts);
+            if (!isObjectLike(m) || Reflect.get(m, Symbol.toStringTag) !== "Module") return m;
+            let commonJs = false;
+            try {
+                commonJs = isCommonJs(resolve(id));
+            } catch {
+                // unresolvable here: leave it as loaded
+            }
+            const exported: unknown = commonJs ? Reflect.get(m, "default") : undefined;
+            return isObjectLike(exported) && Reflect.get(exported, "__esModule") === true
+                ? exported
+                : m;
+        },
+});
+
+const COMMENT_OR_SPACE = String.raw`(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*`;
+/** An optional `#!` line, then directives (the transform prints each with its `;`) amid comments. */
+const PROLOGUE = new RegExp(
+    String.raw`^(?:#![^\n]*\n)?` +
+        COMMENT_OR_SPACE +
+        String.raw`(?:(["'])[^"'\\\n]*\1;` +
+        COMMENT_OR_SPACE +
+        ")*",
+);
+
+/** The transpiled module with `jitiImport` rebound right after its directive prologue (so it stays strict). */
+function withCjsInterop(code: string): string {
+    const end = PROLOGUE.exec(code)?.[0].length ?? 0;
+    return `${code.slice(0, end)}jitiImport=globalThis[Symbol.for("pen-icons.cjs-interop")](jitiImport,jitiESMResolve);${code.slice(end)}`;
 }
 
 async function run(file: string): Promise<WorkerReply> {
@@ -40,13 +99,11 @@ async function run(file: string): Promise<WorkerReply> {
     try {
         const options = { fsCache: false, moduleCache: false };
         // jiti's own transform, with each transpiled module's imports unwrapped the way Bun and
-        // TypeScript do it (see UNWRAP_CJS)
+        // TypeScript do it (see INTEROP)
         const base = createJiti(import.meta.url, options);
         const jiti = createJiti(import.meta.url, {
             ...options,
-            transform: (opts) => ({
-                code: withCjsInterop(base.transform(opts), opts.async === true),
-            }),
+            transform: (opts) => ({ code: withCjsInterop(base.transform(opts)) }),
         });
         mod = await jiti.import(file);
     } catch (e) {
