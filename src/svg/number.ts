@@ -1,39 +1,65 @@
-// The SVG number grammar shared by path data, transforms and lengths.
+// The SVG number grammar shared by path data, transforms, lengths and lists.
 
-/** One SVG number, compact forms included (`1.5.5` is two numbers, `-1-2` two, `1e-3` one). Sticky. */
-export const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
-/** Whitespace and commas between values. Sticky. */
-export const SEPARATOR = /[\s,]*/y;
+/** One SVG number, compact forms included (`1.5.5` is two numbers, `-1-2` two, `1e-3` one). */
+export const NUMBER_SOURCE = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?";
+const NUMBER = new RegExp(NUMBER_SOURCE, "y");
+const WSP = /[ \t\n\r\f]*/y;
+const NUMBER_START = /[\d.+-]/;
 
-/** Reads values from `text` left to right. Each read returns undefined instead of throwing; callers choose the error. */
+/** Reads SVG microsyntax left to right. Reads return undefined instead of throwing; callers choose the error. */
 export class Scanner {
     pos = 0;
     constructor(readonly text: string) {}
 
-    skip(): void {
-        SEPARATOR.lastIndex = this.pos;
-        SEPARATOR.exec(this.text);
-        this.pos = SEPARATOR.lastIndex;
+    /** Skips whitespace. */
+    wsp(): void {
+        WSP.lastIndex = this.pos;
+        WSP.exec(this.text);
+        this.pos = WSP.lastIndex;
     }
 
-    done(): boolean {
-        this.skip();
+    /** Skips SVG's comma-wsp (`wsp* (, wsp*)?`); true when it consumed a comma. */
+    sep(): boolean {
+        this.wsp();
+        if (this.text.charAt(this.pos) !== ",") return false;
+        this.pos++;
+        this.wsp();
+        return true;
+    }
+
+    atEnd(): boolean {
         return this.pos >= this.text.length;
     }
 
-    /** The next number, or undefined when the next token is not one. Non-finite values are returned as read. */
+    peek(): string {
+        return this.text.charAt(this.pos);
+    }
+
+    startsNumber(): boolean {
+        return NUMBER_START.test(this.peek());
+    }
+
+    /** The number at the current position, or undefined. Non-finite values are returned as read. */
     number(): number | undefined {
-        this.skip();
         NUMBER.lastIndex = this.pos;
         const m = NUMBER.exec(this.text);
         if (!m) return undefined;
         this.pos = NUMBER.lastIndex;
         return Number(m[0]);
     }
+}
 
-    /** The next character after separators, without consuming it. */
-    peek(): string {
-        this.skip();
-        return this.text.charAt(this.pos);
+/** `text` as a list of numbers separated by comma-wsp, with optional surrounding whitespace; undefined when it is not one. */
+export function numberList(text: string): number[] | undefined {
+    const sc = new Scanner(text);
+    const out: number[] = [];
+    sc.wsp();
+    while (!sc.atEnd()) {
+        if (out.length > 0 && sc.sep() && sc.atEnd()) return undefined;
+        const n = sc.number();
+        if (n === undefined) return undefined;
+        out.push(n);
+        sc.wsp();
     }
+    return out;
 }

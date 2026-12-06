@@ -2,6 +2,7 @@
 
 import type { P } from "../geom/types.js";
 import { SvgError } from "./errors.js";
+import { NUMBER_SOURCE, numberList } from "./number.js";
 import { flattenPath, type Subpath } from "./path.js";
 import {
     IDENTITY,
@@ -31,6 +32,10 @@ export interface SourceShape {
     circle?: { cx: number; cy: number; r: number };
 }
 
+const LENGTH = new RegExp(`^(${NUMBER_SOURCE})(px|%)?$`);
+const SIZE = new RegExp(`^(${NUMBER_SOURCE})(px)?$`);
+const OPACITY = new RegExp(`^(${NUMBER_SOURCE})(%?)$`);
+
 const BOX = 24;
 const MIN_COORD = -48;
 const MAX_COORD = 72;
@@ -48,8 +53,15 @@ const REFUSED = [
     "marker-mid",
     "marker-end",
 ];
-/** CSS that would move the glyph, which only the `transform` attribute may do here. */
-const REFUSED_IN_STYLE = ["transform", "transform-origin", "transform-box"];
+/** CSS that would move the glyph, which only the `transform` attribute may do here (`offset-*` too, by prefix). */
+const REFUSED_IN_STYLE = [
+    "transform",
+    "transform-origin",
+    "transform-box",
+    "translate",
+    "rotate",
+    "scale",
+];
 /** CSS geometry properties (SVG 2), refused on shapes: geometry is read from attributes only. */
 const GEOMETRY_IN_STYLE = ["d", "x", "y", "cx", "cy", "r", "rx", "ry", "width", "height"];
 
@@ -97,6 +109,7 @@ interface Context {
 /** An element's properties: inline `style` declarations over presentation attributes. */
 class Props {
     private readonly style = new Map<string, string>();
+    private readonly important = new Set<string>();
 
     constructor(
         readonly node: SvgNode,
@@ -107,16 +120,19 @@ class Props {
             const colon = decl.indexOf(":");
             if (colon < 0) continue;
             const name = decl.slice(0, colon).trim().toLowerCase();
-            const value = decl
-                .slice(colon + 1)
-                .replace(/!\s*important\s*$/i, "")
-                .trim();
-            if (name) this.style.set(name, value);
+            if (!name) continue;
+            if (name.includes("\\")) throw this.refuse(`escaped property name "${name}" in style`);
+            const raw = decl.slice(colon + 1);
+            const important = /!\s*important\s*$/i.test(raw);
+            // the last declaration wins, except over an earlier !important one
+            if (this.important.has(name) && !important) continue;
+            if (important) this.important.add(name);
+            this.style.set(name, raw.replace(/!\s*important\s*$/i, "").trim());
         }
     }
 
-    inStyle(name: string): boolean {
-        return this.style.has(name);
+    styleNames(): Iterable<string> {
+        return this.style.keys();
     }
 
     get(name: string): string | undefined {
@@ -159,7 +175,7 @@ function isTransparent(lower: string): boolean {
     const slash = inner.lastIndexOf("/");
     const parts = inner.split(",");
     const alpha = slash >= 0 ? inner.slice(slash + 1) : parts.length === 4 ? parts[3] : undefined;
-    return alpha !== undefined && parseFloat(alpha) === 0;
+    return alpha !== undefined && parseFloat(alpha) <= 0; // CSS clamps a negative alpha to 0
 }
 
 function parsePaint(props: Props, name: string): (v: string, lower: string) => boolean {
@@ -171,7 +187,7 @@ function parsePaint(props: Props, name: string): (v: string, lower: string) => b
 
 function parseOpacity(props: Props, name: string): (v: string) => number {
     return (v) => {
-        const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%?)$/i.exec(v);
+        const m = OPACITY.exec(v);
         if (!m) throw props.refuse(`${name} "${v}" is not a number`);
         const n = Number(m[1]) / (m[2] ? 100 : 1);
         return Math.min(1, Math.max(0, n));
@@ -201,7 +217,7 @@ function length(
     vp: Viewport,
     signed: boolean,
 ): number {
-    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(px|%)?$/.exec(v);
+    const m = LENGTH.exec(v);
     if (!m) throw props.refuse(`${name} "${v}": only plain numbers, px and % are supported`);
     let n = Number(m[1]);
     if (m[2] === "%") n = (n / 100) * (axis === "x" ? vp.w : axis === "y" ? vp.h : vp.diag);
@@ -223,11 +239,15 @@ function attrLength(
     return length(props, name, v, axis, vp, signed);
 }
 
+/** A dash list of zeros only (each a complete number, optionally px or %), which draws a solid stroke. */
 function isZeroDashes(lower: string): boolean {
     return lower
         .split(/[\s,]+/)
         .filter((t) => t !== "")
-        .every((t) => parseFloat(t) === 0);
+        .every((t) => {
+            const m = LENGTH.exec(t);
+            return m !== null && Number(m[1]) === 0;
+        });
 }
 
 function resolveInherited(props: Props, parent: Inherited, vp: Viewport): Inherited {
@@ -299,11 +319,14 @@ function checkRefused(props: Props): void {
         if (v !== undefined && v.toLowerCase() !== "none")
             throw props.refuse(`${name} is not supported`);
     }
-    const inStyle = SHAPES.has(props.node.name)
-        ? [...REFUSED_IN_STYLE, ...GEOMETRY_IN_STYLE]
-        : REFUSED_IN_STYLE;
-    for (const name of inStyle)
-        if (props.inStyle(name)) throw props.refuse(`${name} in style is not supported`);
+    const shape = SHAPES.has(props.node.name);
+    for (const name of props.styleNames())
+        if (
+            REFUSED_IN_STYLE.includes(name) ||
+            name.startsWith("offset") ||
+            (shape && GEOMETRY_IN_STYLE.includes(name))
+        )
+            throw props.refuse(`${name} in style is not supported`);
     const vectorEffect = props.get("vector-effect");
     if (vectorEffect !== undefined && vectorEffect.toLowerCase() !== "none")
         throw props.refuse("vector-effect is not supported");
@@ -321,23 +344,23 @@ function naming<T>(element: string, f: () => T): T {
 }
 
 function parseViewport(root: SvgNode): { vp: Viewport; minX: number; minY: number } {
-    const make = (minX: number, minY: number, w: number, h: number) => ({
-        vp: { w, h, diag: Math.sqrt((w * w + h * h) / 2) },
-        minX,
-        minY,
-    });
+    const make = (minX: number, minY: number, w: number, h: number) => {
+        const big = Math.max(w, h); // scaled, so a huge box does not overflow
+        const nw = w / big,
+            nh = h / big;
+        const diag = big * Math.sqrt((nw * nw + nh * nh) / 2);
+        return { vp: { w, h, diag }, minX, minY };
+    };
     const viewBox = root.attrs.viewBox;
     if (viewBox !== undefined) {
-        const parts = viewBox.trim().split(/[\s,]+/);
-        const [minX = NaN, minY = NaN, w = NaN, h = NaN] = parts.map(Number);
+        const parts = numberList(viewBox) ?? [];
+        const [minX = NaN, minY = NaN, w = NaN, h = NaN] = parts;
         if (parts.length !== 4 || ![minX, minY, w, h].every(Number.isFinite) || w <= 0 || h <= 0)
             throw new SvgError("no-size", `viewBox "${viewBox}" is not a usable box`, "svg");
         return make(minX, minY, w, h);
     }
     const size = (name: string): number => {
-        const m = /^((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(px)?$/.exec(
-            root.attrs[name]?.trim() ?? "",
-        );
+        const m = SIZE.exec(root.attrs[name]?.trim() ?? "");
         const n = m ? Number(m[1]) : NaN;
         if (!(n > 0) || !Number.isFinite(n))
             throw new SvgError("no-size", `no viewBox and no numeric ${name}`, "svg");
@@ -408,7 +431,12 @@ function ellipseData(cx: number, cy: number, rx: number, ry: number): string {
 
 /** The circle a `circle` element becomes under `m`, when `m` has no skew and equal axis scale. */
 function circleUnder(m: Matrix, props: Props, vp: Viewport): SourceShape["circle"] {
-    const [a, b, c, d] = m;
+    // the linear part scaled to its largest entry, so the checks cannot overflow
+    const k = Math.max(Math.abs(m[0]), Math.abs(m[1]), Math.abs(m[2]), Math.abs(m[3]));
+    const a = m[0] / k,
+        b = m[1] / k,
+        c = m[2] / k,
+        d = m[3] / k;
     const sx = a * a + b * b,
         sy = c * c + d * d;
     if (Math.abs(a * c + b * d) > 1e-9 * sx || Math.abs(sx - sy) > 1e-9 * sx) return undefined;
@@ -416,7 +444,7 @@ function circleUnder(m: Matrix, props: Props, vp: Viewport): SourceShape["circle
         attrLength(props, "cx", "x", vp, true) ?? 0,
         attrLength(props, "cy", "y", vp, true) ?? 0,
     ]);
-    return { cx, cy, r: (attrLength(props, "r", "diag", vp, false) ?? 0) * Math.sqrt(sx) };
+    return { cx, cy, r: (attrLength(props, "r", "diag", vp, false) ?? 0) * k * Math.sqrt(sx) };
 }
 
 export function collectShapes(svgText: string): SourceShape[] {
@@ -451,8 +479,10 @@ export function collectShapes(svgText: string): SourceShape[] {
             parseOpacity(props, "opacity"),
         );
         const inherited = resolveInherited(props, parent.inherited, vp);
-        if (display === "none" || opacity === 0) return undefined;
-        return { inherited, matrix: compose(parent.matrix, own), opacity };
+        const matrix = compose(parent.matrix, own);
+        // a singular transform (scale(1 0)) renders nothing
+        if (display === "none" || opacity === 0 || matrixScale(matrix) === 0) return undefined;
+        return { inherited, matrix, opacity };
     };
 
     const visit = (node: SvgNode, parent: Context): void => {
@@ -481,8 +511,14 @@ export function collectShapes(svgText: string): SourceShape[] {
             for (const child of node.children) visit(child, ctx);
             return;
         }
-        if (node.children.length > 0) index += countSubtree(node);
         naming(element, () => addShape(props, ctx));
+        // a shape may hold only descriptive children; animation elements (`set`, `animate`) could move it
+        for (const child of node.children) {
+            const name = `${child.name}#${index++}`;
+            if (!SKIPPED.has(child.name))
+                throw new SvgError("unsupported-element", `<${child.name}> is not supported`, name);
+            index += countSubtree(child);
+        }
     };
 
     const addShape = (props: Props, ctx: Context): void => {
@@ -492,11 +528,13 @@ export function collectShapes(svgText: string): SourceShape[] {
         const strokeWidth = inh.strokeWidth * matrixScale(ctx.matrix);
         const stroke = inh.stroke && inh.strokeOpacity > 0 && inh.visible && inh.strokeWidth > 0;
         if (!fill && !stroke) return;
-        if (stroke && inh.dashed) throw props.refuse("dashed strokes are not supported");
         const d = shapeData(props, vp);
         if (d === undefined) return;
         const subpaths = flattenPath(d, MAX_POINTS - points);
         if (subpaths.length === 0) return;
+        if (stroke && inh.dashed) throw props.refuse("dashed strokes are not supported");
+        if (stroke && !Number.isFinite(strokeWidth))
+            throw new SvgError("out-of-range", "the stroke width is out of range");
         for (const sp of subpaths) {
             points += sp.pts.length;
             sp.pts = sp.pts.map((p): P => {

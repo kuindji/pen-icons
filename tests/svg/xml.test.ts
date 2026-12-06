@@ -69,3 +69,32 @@ describe("parseSvg", () => {
         expect(codeOf(() => parseSvg(`<svg><path d="&#0;"/></svg>`))).toBe("malformed");
     });
 });
+
+describe("review regressions", () => {
+    test("parser failures become malformed", () => {
+        expect(codeOf(() => parseSvg(`<svg viewBox="0 0 24 24"/> <!--`))).toBe("malformed");
+        expect(codeOf(() => parseSvg(`<svg>${"<g>".repeat(300)}${"</g>".repeat(300)}</svg>`))).toBe(
+            "malformed",
+        );
+        expect(codeOf(() => parseSvg(`<svg><constructor/></svg>`))).toBe("malformed");
+    });
+
+    test("only the five predefined entities decode", () => {
+        expect(codeOf(() => parseSvg(`<svg a="&constructor;"/>`))).toBe("malformed");
+        expect(codeOf(() => parseSvg(`<svg a="&toString;"/>`))).toBe("malformed");
+    });
+
+    test("a raw < in an attribute and text outside the root are malformed", () => {
+        expect(codeOf(() => parseSvg(`<svg a="<"/>`))).toBe("malformed");
+        expect(codeOf(() => parseSvg(`<svg/> &amp;`))).toBe("malformed");
+        expect(codeOf(() => parseSvg(`<svg/> x <!-- c -->`))).toBe("malformed");
+        expect(parseSvg(`<svg/><!-- a --> <?pi x?>\n`).name).toBe("svg");
+    });
+
+    test("a DOCTYPE inside a comment is prose, and scanning it stays linear", () => {
+        expect(parseSvg(`<!-- <!DOCTYPE svg [ just prose --><svg/>`).name).toBe("svg");
+        const t = performance.now();
+        parseSvg(`<!-- ${"<!DOCTYPE ".repeat(4000)}--><svg/>`);
+        expect(performance.now() - t).toBeLessThan(200);
+    });
+});

@@ -1,9 +1,10 @@
 // SVG path data flattened to polylines: one subpath per `M`, curves sampled, arcs per SVG 2's implementation notes.
 
 import type { P } from "../geom/types.js";
-import { PI, atan2, cos, hypot, sin } from "../math.js";
+import { PI, atan2, cos, sin } from "../math.js";
 import { SvgError } from "./errors.js";
 import { Scanner } from "./number.js";
+import { sinCosDeg } from "./transform.js";
 
 export interface Subpath {
     pts: P[];
@@ -71,26 +72,37 @@ class Builder {
         const pts = this.open().pts;
         const last = pts[pts.length - 1];
         if (!last || last[0] !== x || last[1] !== y) {
-            if (++this.count > this.maxPoints)
-                throw new SvgError("too-complex", `more than ${this.maxPoints} points`);
+            this.checkBudget(); // an earlier point over budget that Z did not remove
+            const first = pts[0];
+            // a point back at the start may yet be removed by Z: its charge is checked at the next point or the end
+            const mayClose = first !== undefined && first[0] === x && first[1] === y;
+            if (++this.count > this.maxPoints && !mayClose) this.checkBudget();
             pts.push([x, y]);
         }
         this.x = x;
         this.y = y;
     }
 
+    checkBudget(): void {
+        if (this.count > this.maxPoints)
+            throw new SvgError("too-complex", `more than ${this.maxPoints} points`);
+    }
+
     draw(): void {
         this.open().drawn = true;
     }
 
+    /** `Z`: closes the current subpath, or (after another `Z`) a new one at the same start. A closed subpath is drawn. */
     close(): void {
-        const s = this.cur;
-        if (!s) return;
+        const s = this.open();
         s.closed = true;
+        s.drawn = true;
         const first = s.pts[0],
             last = s.pts[s.pts.length - 1];
-        if (s.pts.length > 1 && first && last && first[0] === last[0] && first[1] === last[1])
+        if (s.pts.length > 1 && first && last && first[0] === last[0] && first[1] === last[1]) {
             s.pts.pop();
+            this.count--;
+        }
         this.cur = undefined;
         this.x = this.sx;
         this.y = this.sy;
@@ -125,7 +137,7 @@ class Builder {
         this.push(x, y);
     }
 
-    /** SVG 2 implementation notes, F.6.5 and F.6.6. */
+    /** SVG 2 implementation notes, F.6.5 and F.6.6. Coincident endpoints draw nothing, as if the arc were absent. */
     arc(
         rx: number,
         ry: number,
@@ -138,30 +150,35 @@ class Builder {
         const x1 = this.x,
             y1 = this.y;
         if (x1 === x && y1 === y) return;
+        this.draw();
         rx = Math.abs(rx);
         ry = Math.abs(ry);
         if (rx === 0 || ry === 0) {
             this.push(x, y);
             return;
         }
-        const deg = rotDeg % 360;
-        const phi = (deg * PI) / 180;
-        const sp = sin(phi),
-            cp = cos(phi);
+        const [sp, cp] = sinCosDeg(rotDeg);
         const dx = (x1 - x) / 2,
             dy = (y1 - y) / 2;
         const xp = cp * dx + sp * dy,
             yp = -sp * dx + cp * dy;
-        const lambda = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
-        if (lambda > 1) {
-            const k = Math.sqrt(lambda);
-            rx *= k;
-            ry *= k;
+        // sqrt(lambda), scaled so that radii far smaller than the chord do not overflow
+        const ax = Math.abs(xp / rx),
+            ay = Math.abs(yp / ry);
+        const big = Math.max(ax, ay);
+        const nx = ax / big,
+            ny = ay / big;
+        const rootLambda = big * Math.sqrt(nx * nx + ny * ny);
+        let coef = 0; // radii scaled up: the centre is the chord's midpoint
+        if (rootLambda > 1) {
+            rx *= rootLambda;
+            ry *= rootLambda;
+        } else {
+            const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp,
+                den = rx * rx * yp * yp + ry * ry * xp * xp;
+            const ratio = num / den; // NaN only when the arithmetic overflows: treat as the minimum radii
+            coef = (large !== sweep ? 1 : -1) * Math.sqrt(ratio > 0 ? ratio : 0);
         }
-        const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp,
-            den = rx * rx * yp * yp + ry * ry * xp * xp;
-        const ratio = num / den; // NaN only when the arithmetic overflows: treat as the minimum radii
-        const coef = (large !== sweep ? 1 : -1) * Math.sqrt(ratio > 0 ? ratio : 0);
         const cxp = (coef * rx * yp) / ry,
             cyp = (-coef * ry * xp) / rx;
         const cx = cp * cxp - sp * cyp + (x1 + x) / 2,
@@ -181,7 +198,8 @@ class Builder {
         }
         if (!sweep && delta > 0) delta -= 2 * PI;
         else if (sweep && delta < 0) delta += 2 * PI;
-        const n = Math.max(2, Math.ceil(Math.abs(delta) / ARC_STEP));
+        // the tolerance keeps exact multiples of 10° (60°, a semicircle) from gaining a segment to rounding
+        const n = Math.max(2, Math.ceil(Math.abs(delta) / ARC_STEP - 1e-9));
         for (let i = 1; i < n; i++) {
             const t = theta1 + (delta * i) / n;
             const ex = rx * cos(t),
@@ -196,15 +214,19 @@ class Builder {
 export function flattenPath(d: string, maxPoints = Infinity): Subpath[] {
     const b = new Builder(d, maxPoints);
     const sc = new Scanner(d);
+    let fresh = true; // the next number is a command's first: only whitespace may precede it
     const num = (): number => {
+        if (fresh) sc.wsp();
+        else sc.sep();
+        fresh = false;
         const n = sc.number();
         if (n === undefined) throw b.bad(`expected a number at ${sc.pos}`);
         if (!Number.isFinite(n)) throw b.bad("non-finite number");
         return n;
     };
     const flag = (): boolean => {
-        sc.skip();
-        const c = d.charAt(sc.pos);
+        sc.sep();
+        const c = sc.peek();
         if (c !== "0" && c !== "1") throw b.bad(`expected an arc flag at ${sc.pos}`);
         sc.pos++;
         return c === "1";
@@ -214,8 +236,9 @@ export function flattenPath(d: string, maxPoints = Infinity): Subpath[] {
     let cx2 = 0, // last control point, for S and T
         cy2 = 0;
     let first = true;
-    while (!sc.done()) {
-        const letter = d.charAt(sc.pos);
+    sc.wsp();
+    while (!sc.atEnd()) {
+        const letter = sc.peek();
         const upper = letter.toUpperCase();
         const arity = ARGS[upper];
         if (arity === undefined || !/[A-Za-z]/.test(letter))
@@ -223,6 +246,7 @@ export function flattenPath(d: string, maxPoints = Infinity): Subpath[] {
         if (first && upper !== "M") throw b.bad("path data must start with M");
         first = false;
         sc.pos++;
+        fresh = true;
         const rel = letter !== upper;
         let cmd = upper;
         let repeat = false;
@@ -304,7 +328,6 @@ export function flattenPath(d: string, maxPoints = Infinity): Subpath[] {
                         sweep = flag(),
                         x = num() + ox,
                         y = num() + oy;
-                    b.draw();
                     b.arc(rx, ry, rot, large, sweep, x, y);
                     break;
                 }
@@ -312,8 +335,15 @@ export function flattenPath(d: string, maxPoints = Infinity): Subpath[] {
                     b.close();
             }
             prev = cmd;
-            repeat = arity > 0 && /[\d.+-]/.test(sc.peek());
+            repeat = false;
+            if (arity > 0) {
+                const comma = sc.sep();
+                repeat = sc.startsNumber();
+                if (comma && !repeat) throw b.bad(`a comma before "${sc.peek()}" at ${sc.pos}`);
+            }
         } while (repeat);
+        sc.wsp();
     }
+    b.checkBudget();
     return b.out;
 }

@@ -34,7 +34,7 @@ function cubic(p0: P, p1: P, p2: P, p3: P, t: number): P {
 
 describe("flattenPath", () => {
     test("a closed square drops its repeated start", () => {
-        const s = only(flattenPath("M2 2h4v4h-4z"));
+        const s = only(flattenPath("M2 2h4v4h-4v-4z"));
         expect(s.closed).toBe(true);
         expect(s.drawn).toBe(true);
         expect(s.pts).toEqual([
@@ -186,4 +186,40 @@ test("an arc whose arithmetic overflows is bad-path, never a RangeError", () => 
 test("a point budget stops expansion", () => {
     expect(flattenPath("M0 0C1 1 2 1 3 0", 11)[0]?.pts.length).toBe(11);
     expect(codeOf(() => flattenPath("M0 0C1 1 2 1 3 0", 10))).toBe("too-complex");
+});
+
+describe("review regressions", () => {
+    test("T after T reflects the previous T's control point", () => {
+        const pts = only(flattenPath("M0 0Q1 2 2 0T4 0 6 0")).pts;
+        // controls (1,2), (3,-2), (5,2): the third curve's midpoint is at (5, 1)
+        expect(pts[20]?.[0]).toBeCloseTo(5, 12);
+        expect(pts[20]?.[1]).toBeCloseTo(1, 12);
+    });
+
+    test("Z draws a zero-length subpath; a coincident arc draws nothing; Z after Z starts a subpath", () => {
+        expect(flattenPath("M8 8Z")).toEqual([{ pts: [[8, 8]], closed: true, drawn: true }]);
+        expect(flattenPath("M8 8A5 5 0 0 1 8 8")).toEqual([
+            { pts: [[8, 8]], closed: false, drawn: false },
+        ]);
+        expect(flattenPath("M8 8ZZ").length).toBe(2);
+    });
+
+    test("arc segment counts at exact multiples of 10 degrees", () => {
+        expect(only(flattenPath("M0 0A10 10 0 0 1 10 0")).pts.length).toBe(7); // 60°
+        expect(only(flattenPath("M0 0A0.03 0.03 0 1 1 0.04 0.2")).pts.length).toBe(19); // scaled up: 180°
+        const tiny = only(flattenPath("M0 0A1e-200 1e-200 0 0 1 10 0")).pts;
+        expect(tiny.length).toBe(19);
+        for (const [x, y] of tiny) expect(Math.abs(Math.hypot(x - 5, y) - 5)).toBeLessThan(1e-9);
+    });
+
+    test("stray commas are malformed", () => {
+        expect(codeOf(() => flattenPath("M,0,,0,L1,1,"))).toBe("bad-path");
+        expect(codeOf(() => flattenPath("M0,0,L1,1"))).toBe("bad-path");
+        expect(codeOf(() => flattenPath("M0 0L1 1,"))).toBe("bad-path");
+        expect(only(flattenPath(" M0,0 1,1, 2 2 ")).pts.length).toBe(3);
+    });
+
+    test("the closing point removed by Z is not charged to the budget", () => {
+        expect(flattenPath("M0 0H1H0Z", 2)[0]?.pts.length).toBe(2);
+    });
 });

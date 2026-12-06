@@ -64,3 +64,21 @@ describe("transforms", () => {
         expect(matrixScale(parseTransform("scale(-3)"))).toBe(3);
     });
 });
+
+test("names of Object's own properties are unknown functions, never a TypeError", () => {
+    for (const n of ["constructor", "toString", "hasOwnProperty"])
+        expect(codeOf(() => parseTransform(`${n}(1)`))).toBe("bad-transform");
+});
+
+test("stray commas are malformed", () => {
+    expect(codeOf(() => parseTransform("scale(,2,,)"))).toBe("bad-transform");
+    expect(codeOf(() => parseTransform("scale(2,)"))).toBe("bad-transform");
+    expect(codeOf(() => parseTransform("scale(2),"))).toBe("bad-transform");
+    expect(applyMatrix(parseTransform(" scale(2) , translate( 1 , 1 ) "), [0, 0])).toEqual([2, 2]);
+});
+
+test("matrixScale neither overflows nor underflows", () => {
+    expect(matrixScale(parseTransform("scale(1e200)"))).toBe(1e200);
+    expect(matrixScale(parseTransform("scale(1e-200)"))).toBe(1e-200);
+    expect(matrixScale(parseTransform("scale(1 0)"))).toBe(0);
+});

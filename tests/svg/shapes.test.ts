@@ -428,3 +428,160 @@ describe("collectShapes", () => {
         expect(t.element).toBe("path#0");
     });
 });
+
+describe("review regressions", () => {
+    test("a shape may hold title and desc, not animation", () => {
+        one(collectShapes(svg(`<rect width="10" height="10"><title>t</title></rect>`)));
+        const e = failure(() =>
+            collectShapes(
+                svg(
+                    `<rect width="10" height="10"><set attributeName="x" to="8" begin="0s"/></rect>`,
+                ),
+            ),
+        );
+        expect(e.code).toBe("unsupported-element");
+        expect(e.element).toBe("set#1");
+    });
+
+    test("CSS that moves a shape is refused", () => {
+        for (const style of [
+            "translate:8px",
+            "rotate:45deg",
+            "scale:2",
+            "offset-path:path('M0 0H8')",
+            "tr\\61 nsform:translateX(8px)",
+        ]) {
+            const e = failure(() =>
+                collectShapes(svg(`<rect width="10" height="10" style="${style}"/>`)),
+            );
+            expect(e.code).toBe("unsupported-attribute");
+        }
+    });
+
+    test("!important wins over a later declaration; a negative alpha is transparent", () => {
+        expect(
+            collectShapes(
+                svg(`<rect width="10" height="10" style="fill:none !important;fill:red"/>`),
+            ),
+        ).toEqual([]);
+        expect(collectShapes(svg(`<rect width="10" height="10" fill="rgba(0,0,0,-1)"/>`))).toEqual(
+            [],
+        );
+    });
+
+    test("the document budget counts the same points however paths are split", () => {
+        const p = "M0 0H1H0Z".repeat(4000);
+        one(collectShapes(svg(`<path d="${p + p}" stroke="#000"/>`)));
+        expect(
+            collectShapes(svg(`<path d="${p}" stroke="#000"/><path d="${p}" stroke="#000"/>`))
+                .length,
+        ).toBe(2);
+    });
+
+    test("a singular transform renders nothing", () => {
+        expect(
+            collectShapes(svg(`<line x2="4" y2="4" stroke="red" transform="scale(1 0)"/>`)),
+        ).toEqual([]);
+        expect(
+            collectShapes(svg(`<g transform="scale(0)"><path d="M0 0h1" stroke="#000"/></g>`)),
+        ).toEqual([]);
+    });
+
+    test("huge and tiny scales keep circles and percentages finite", () => {
+        const c = one(
+            collectShapes(svg(`<circle r="1e-155" fill="#000" transform="scale(1e155)"/>`)),
+        );
+        expect(c.circle?.r).toBeCloseTo(1, 9);
+        const h = one(
+            collectShapes(
+                svg(`<circle cx="50%" cy="50%" r="10%" fill="#000"/>`, 'viewBox="0 0 1e155 1e155"'),
+            ),
+        );
+        expect(h.circle?.cx).toBeCloseTo(12, 9);
+        expect(h.circle?.r).toBeCloseTo(2.4, 9);
+    });
+
+    test("a zero-size dashed shape is skipped; dash tokens must be whole zeros", () => {
+        expect(
+            collectShapes(svg(`<rect width="0" height="10" stroke="#000" stroke-dasharray="2"/>`)),
+        ).toEqual([]);
+        expect(
+            failure(() =>
+                collectShapes(
+                    svg(`<rect width="10" height="10" stroke="#000" stroke-dasharray="0junk 0"/>`),
+                ),
+            ).code,
+        ).toBe("unsupported-attribute");
+        one(
+            collectShapes(
+                svg(`<rect width="10" height="10" stroke="#000" stroke-dasharray="0px 0%"/>`),
+            ),
+        );
+    });
+
+    test("viewBox and width/height follow the number grammar", () => {
+        expect(
+            failure(() =>
+                collectShapes(svg(`<path d="M0 0h1" stroke="#000"/>`, 'viewBox="0 0 0x18 24"')),
+            ).code,
+        ).toBe("no-size");
+        one(collectShapes(svg(`<path d="M0 0h1" stroke="#000"/>`, 'width="+24" height="24"')));
+        one(collectShapes(svg(`<path d="M0 0h1" stroke="#000"/>`, 'viewBox=" 0,0 , 24 24 "')));
+    });
+
+    test("stroke-opacity, fill-rule and percentages in a non-square box", () => {
+        const so = (own: string): SourceShape =>
+            one(
+                collectShapes(
+                    svg(
+                        `<g stroke-opacity="0"><rect width="10" height="10" fill="#000" stroke="#000" ${own}/></g>`,
+                    ),
+                ),
+            );
+        expect(so("").paint).toMatchObject({ fill: true, stroke: false });
+        expect(so('style="stroke-opacity:1"').paint).toMatchObject({ fill: true, stroke: true });
+        const fr = (own: string): SourceShape =>
+            one(
+                collectShapes(
+                    svg(`<g fill-rule="evenodd"><rect width="10" height="10" ${own}/></g>`),
+                ),
+            );
+        expect(fr("").paint.fillRule).toBe("evenodd");
+        expect(fr('fill-rule="initial"').paint.fillRule).toBe("nonzero");
+        const c = one(
+            collectShapes(
+                svg(
+                    `<circle cx="50%" cy="50%" r="10%" stroke-width="10%" fill="none" stroke="#000"/>`,
+                    'viewBox="0 0 48 24"',
+                ),
+            ),
+        );
+        expect(c.circle?.cx).toBeCloseTo(12, 9);
+        expect(c.circle?.cy).toBeCloseTo(12, 9);
+        expect(c.circle?.r).toBeCloseTo(1.897366596, 8);
+        expect(c.paint.strokeWidth).toBeCloseTo(1.897366596, 8);
+    });
+
+    test("skipped descendants consume indices; a hidden subtree is not examined", () => {
+        const s = one(
+            collectShapes(
+                svg(
+                    `<metadata><entry/></metadata><g display="none"><text/></g><path d="M0 0H1" stroke="#000"/>`,
+                ),
+            ),
+        );
+        expect(s.element).toBe("path#4");
+    });
+});
+
+test("an infinite stroke width is out of range", () => {
+    expect(
+        failure(() =>
+            collectShapes(
+                svg(
+                    `<line x2="1e-155" stroke-width="1e300" transform="scale(1e155)" stroke="#000"/>`,
+                ),
+            ),
+        ).code,
+    ).toBe("out-of-range");
+});

@@ -29,11 +29,18 @@ export function applyMatrix(m: Matrix, p: P): P {
 
 /** `sqrt(|det|)`: the factor stroke widths scale by (exact under uniform scale, an approximation otherwise). */
 export function matrixScale(m: Matrix): number {
-    return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+    // scaled to the largest entry, so huge or tiny scales neither overflow nor underflow to 0
+    const k = Math.max(Math.abs(m[0]), Math.abs(m[1]), Math.abs(m[2]), Math.abs(m[3]));
+    if (k === 0) return 0;
+    const a = m[0] / k,
+        b = m[1] / k,
+        c = m[2] / k,
+        d = m[3] / k;
+    return k * Math.sqrt(Math.abs(a * d - b * c));
 }
 
 /** Sine and cosine of an angle in degrees; exact at multiples of 90. */
-function sinCosDeg(deg: number): [number, number] {
+export function sinCosDeg(deg: number): [number, number] {
     const d = deg % 360;
     const r = d < 0 ? d + 360 : d;
     if (r === 0) return [0, 1];
@@ -44,14 +51,14 @@ function sinCosDeg(deg: number): [number, number] {
     return [sin(rad), cos(rad)];
 }
 
-const ARITY: Readonly<Record<string, readonly number[]>> = {
-    matrix: [6],
-    translate: [1, 2],
-    scale: [1, 2],
-    rotate: [1, 3],
-    skewX: [1],
-    skewY: [1],
-};
+const ARITY: ReadonlyMap<string, readonly number[]> = new Map([
+    ["matrix", [6]],
+    ["translate", [1, 2]],
+    ["scale", [1, 2]],
+    ["rotate", [1, 3]],
+    ["skewX", [1]],
+    ["skewY", [1]],
+]);
 
 function one(name: string, args: readonly number[]): Matrix {
     const [a = 0, b, c, d = 0, e = 0, f = 0] = args;
@@ -80,28 +87,31 @@ function one(name: string, args: readonly number[]): Matrix {
 }
 
 const NAME = /[A-Za-z]+/y;
+const LIST_SEPARATOR = /[ \t\n\r\f,]*/y;
 
 export function parseTransform(s: string): Matrix {
     const bad = (why: string): SvgError =>
         new SvgError("bad-transform", `transform "${s}": ${why}`);
     const sc = new Scanner(s);
     let m: Matrix = IDENTITY;
-    while (!sc.done()) {
+    sc.wsp();
+    while (!sc.atEnd()) {
         NAME.lastIndex = sc.pos;
-        const nm = NAME.exec(s);
-        const name = nm?.[0];
-        const arity = name === undefined ? undefined : ARITY[name];
+        const name = NAME.exec(s)?.[0];
+        const arity = name === undefined ? undefined : ARITY.get(name);
         if (name === undefined || arity === undefined) throw bad("unknown function");
         sc.pos = NAME.lastIndex;
-        while (/\s/.test(s.charAt(sc.pos))) sc.pos++;
-        if (s.charAt(sc.pos) !== "(") throw bad(`expected "(" after ${name}`);
+        sc.wsp();
+        if (sc.peek() !== "(") throw bad(`expected "(" after ${name}`);
         sc.pos++;
+        sc.wsp();
         const args: number[] = [];
-        for (;;) {
+        while (sc.startsNumber()) {
             const n = sc.number();
-            if (n === undefined) break;
+            if (n === undefined) throw bad(`expected a number in ${name}`);
             if (!Number.isFinite(n)) throw bad("non-finite number");
             args.push(n);
+            if (sc.sep() && !sc.startsNumber()) throw bad(`a stray comma in ${name}`);
         }
         if (sc.peek() !== ")") throw bad(`expected ")" after ${name}`);
         sc.pos++;
@@ -109,6 +119,11 @@ export function parseTransform(s: string): Matrix {
         const t = one(name, args);
         if (!t.every(Number.isFinite)) throw bad(`${name} is degenerate`);
         m = compose(m, t);
+        const at = sc.pos;
+        LIST_SEPARATOR.lastIndex = at;
+        LIST_SEPARATOR.exec(s);
+        sc.pos = LIST_SEPARATOR.lastIndex;
+        if (sc.atEnd() && s.slice(at).includes(",")) throw bad("a trailing comma");
     }
     return m;
 }

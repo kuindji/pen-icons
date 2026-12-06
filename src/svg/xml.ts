@@ -10,15 +10,13 @@ export interface SvgNode {
 }
 
 const ATTRS = ":@";
-/** A DOCTYPE whose declaration reaches a `[` outside quotes: an internal subset. */
-const INTERNAL_SUBSET = /<!DOCTYPE(?:[^>"'[]|"[^"]*"|'[^']*')*\[/i;
-const PREDEFINED: Readonly<Record<string, string>> = {
-    lt: "<",
-    gt: ">",
-    amp: "&",
-    quot: '"',
-    apos: "'",
-};
+const PREDEFINED: ReadonlyMap<string, string> = new Map([
+    ["lt", "<"],
+    ["gt", ">"],
+    ["amp", "&"],
+    ["quot", '"'],
+    ["apos", "'"],
+]);
 
 const parser = new XMLParser({
     processEntities: false,
@@ -28,7 +26,7 @@ const parser = new XMLParser({
 });
 
 function decodeRef(ref: string): string {
-    const named = PREDEFINED[ref];
+    const named = PREDEFINED.get(ref);
     if (named !== undefined) return named;
     const m = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(ref);
     if (m) {
@@ -63,6 +61,58 @@ function decodeValue(raw: string): string {
     return out;
 }
 
+/**
+ * Checks what lies outside the root element, which the parser drops unseen: the prolog may hold only whitespace,
+ * the XML declaration, processing instructions, comments and a DOCTYPE without an internal subset; the epilog
+ * only whitespace, comments and processing instructions. Runs after validation, in one pass each way.
+ */
+function checkOutsideRoot(text: string): void {
+    let i = 0;
+    for (;;) {
+        while (i < text.length && /[\s\uFEFF]/.test(text.charAt(i))) i++;
+        if (text.startsWith("<?", i)) {
+            const end = text.indexOf("?>", i + 2);
+            if (end < 0) break;
+            i = end + 2;
+        } else if (text.startsWith("<!--", i)) {
+            const end = text.indexOf("-->", i + 4);
+            if (end < 0) break;
+            i = end + 3;
+        } else if (text.slice(i, i + 9).toUpperCase() === "<!DOCTYPE") {
+            let j = i + 9,
+                quote = "";
+            for (; j < text.length; j++) {
+                const c = text.charAt(j);
+                if (quote) {
+                    if (c === quote) quote = "";
+                } else if (c === '"' || c === "'") quote = c;
+                else if (c === "[")
+                    throw new SvgError(
+                        "malformed",
+                        "a DOCTYPE with an internal subset is not supported",
+                    );
+                else if (c === ">") break;
+            }
+            i = j + 1;
+        } else {
+            if (text.charAt(i) !== "<")
+                throw new SvgError("malformed", "text before the root element");
+            break;
+        }
+    }
+    let end = text.length;
+    for (;;) {
+        while (end > 0 && /\s/.test(text.charAt(end - 1))) end--;
+        const tail = text.slice(0, end);
+        if (tail.endsWith("-->")) end = tail.lastIndexOf("<!--");
+        else if (tail.endsWith("?>")) end = tail.lastIndexOf("<?");
+        else break;
+        if (end < 0) throw new SvgError("malformed", "text after the root element");
+    }
+    if (text.charAt(end - 1) !== ">")
+        throw new SvgError("malformed", "text after the root element");
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -84,6 +134,7 @@ function toNode(entry: Record<string, unknown>, name: string): SvgNode {
         for (const [k, v] of Object.entries(rawAttrs)) {
             if (typeof v !== "string")
                 throw new SvgError("malformed", `attribute "${k}" has no value`);
+            if (v.includes("<")) throw new SvgError("malformed", `a raw "<" in attribute "${k}"`);
             attrs[k] = decodeValue(v);
         }
     }
@@ -105,9 +156,15 @@ function toNodes(list: unknown): SvgNode[] {
 export function parseSvg(text: string): SvgNode {
     const valid = XMLValidator.validate(text);
     if (valid !== true) throw new SvgError("malformed", `not well-formed XML: ${valid.err.msg}`);
-    if (INTERNAL_SUBSET.test(text))
-        throw new SvgError("malformed", "a DOCTYPE with an internal subset is not supported");
-    const roots = toNodes(parser.parse(text));
+    checkOutsideRoot(text);
+    let top: unknown;
+    try {
+        top = parser.parse(text);
+    } catch (e) {
+        // the parser's own limits and checks: too deep nesting, reserved names, unclosed comments
+        throw new SvgError("malformed", `not readable XML: ${e instanceof Error ? e.message : e}`);
+    }
+    const roots = toNodes(top);
     const root = roots[0];
     if (roots.length !== 1 || root === undefined)
         throw new SvgError("malformed", `expected one top-level element, found ${roots.length}`);
