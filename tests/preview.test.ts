@@ -393,7 +393,8 @@ describe("pen-icons preview", () => {
         expect(bad).toContain("text");
         expect(bad).not.toContain("data-drawing=");
         expect(rowFor(html, "custom/good")).toContain('data-drawing="light-base-16"');
-        expect(r.err.some((l) => l.startsWith("custom/bad: "))).toBe(true);
+        expect(r.err.some((l) => l.startsWith("custom/bad: src-icons/bad.svg: "))).toBe(true);
+        expect(bad).toContain("src-icons/bad.svg: ");
     });
 
     test("a pack that cannot open gets one row naming the install command; the others stay", async () => {

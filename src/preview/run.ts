@@ -4,7 +4,7 @@ import { mkdir, open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { loadConfig } from "../config/load.js";
 import type { ResolvedConfig } from "../config/schema.js";
-import { checkConfiguredIcons, openConfiguredPacks } from "../generate/run.js";
+import { checkConfiguredIcons, inSource, openConfiguredPacks } from "../generate/run.js";
 import { drawRequestFor } from "../generate/request.js";
 import { PACK_IDS } from "../packs/ids.js";
 import {
@@ -52,6 +52,12 @@ export async function* previewItemsOf(
                 if (problem !== undefined) {
                     item.error = problem;
                     item.baseError = null;
+                } else {
+                    // as generate reports them: with the source file
+                    if (item.error !== null)
+                        item.error = inSource(pack, w.name, baseDir, item.error);
+                    if (item.baseError !== null && item.baseError !== undefined)
+                        item.baseError = inSource(pack, w.name, baseDir, item.baseError);
                 }
                 yield item;
             }

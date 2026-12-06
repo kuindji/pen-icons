@@ -126,6 +126,8 @@ describe("generate", () => {
         const r = await generate({ cwd: dir, check: false });
         expect(r.failures.map(iconFailure)).toEqual(["custom/glyph"]);
         expect(r.failures[0]!.message).toContain("text#0");
+        // the source file too, relative to the config's directory
+        expect(r.failures[0]!.message).toStartWith("src-icons/glyph.svg: ");
         expect(existsSync(join(dir, "icons"))).toBe(false);
     });
 

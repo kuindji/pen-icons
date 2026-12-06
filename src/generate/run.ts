@@ -1,6 +1,6 @@
 // `pen-icons generate`: load the config, draw every listed icon, write the outputs all or nothing (Node).
 
-import { resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { loadConfig } from "../config/load.js";
 import type { ResolvedConfig } from "../config/schema.js";
 import { type DrawnIcon, drawIcon } from "../draw.js";
@@ -148,6 +148,11 @@ export function checkConfiguredIcons(
     return { stray, byIcon };
 }
 
+/** An error reading or drawing an icon's SVG, prefixed with its file (relative to the config's directory). */
+export function inSource(pack: Pack, name: string, baseDir: string, message: string): string {
+    return `${relative(baseDir, pack.file(name)).split(sep).join("/")}: ${message}`;
+}
+
 /**
  * Draws every configured icon and writes the outputs. Any failure means nothing is written or removed; the
  * report lists every failure. A config that cannot be loaded throws its ConfigError.
@@ -167,11 +172,18 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         }
         const pack = packs.get(w.pack);
         if (pack === undefined) continue;
+        let svg: string;
         try {
-            const svg = await pack.read(w.name);
-            icons.push(drawIcon(drawRequestFor(config, w.pack, w.name, svg)));
+            svg = await pack.read(w.name);
         } catch (e) {
             failures.push({ kind: "icon", pack: w.pack, name: w.name, message: describe(e) });
+            continue;
+        }
+        try {
+            icons.push(drawIcon(drawRequestFor(config, w.pack, w.name, svg)));
+        } catch (e) {
+            const message = inSource(pack, w.name, loaded.baseDir, describe(e));
+            failures.push({ kind: "icon", pack: w.pack, name: w.name, message });
         }
     }
     const ctx: OutputContext = {

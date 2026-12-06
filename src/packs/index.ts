@@ -23,6 +23,8 @@ export interface Pack {
     list(): Promise<string[]>;
     /** The SVG text of icon `name`. */
     read(name: string): Promise<string>;
+    /** The absolute path icon `name` is read from. */
+    file(name: string): string;
 }
 
 export type PackErrorCode = "missing-package" | "missing-icon" | "missing-dir" | "bad-name";
@@ -200,6 +202,7 @@ function folderPack(
             }
             return names.filter((n) => ICON_NAME.test(n));
         },
+        file: (name) => join(dir, `${name}.svg`),
         async read(name) {
             if (!ICON_NAME.test(name))
                 throw new PackError(
