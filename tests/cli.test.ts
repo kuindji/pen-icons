@@ -35,6 +35,7 @@ function project(files: Record<string, string>): string {
 async function run(
     argv: string[],
     cwd: string,
+    open?: (url: string) => Promise<boolean>,
 ): Promise<{ code: number; out: string[]; err: string[]; first: string }> {
     const out: string[] = [];
     const err: string[] = [];
@@ -51,7 +52,7 @@ async function run(
                 lines.push(l);
             },
         },
-        cwd,
+        open === undefined ? { cwd } : { cwd, open },
     );
     return { code, out, err, first: lines[0] ?? "" };
 }
@@ -158,6 +159,7 @@ describe("main", () => {
         const r = await run(["generate"], dir);
         expect(r.code).toBe(1);
         expect(r.err.some((l) => l.startsWith("lucide/calender: "))).toBe(true);
+        expect(r.out).toContain("0 files changed, 0 removed, 0 skipped");
     });
 
     test("tune --no-open --url prints a URL the configurator can read back", async () => {
@@ -170,6 +172,21 @@ describe("main", () => {
         const payload = decodeTuneFragment(new URL(url!).hash);
         expect(payload.icons).toEqual({ lucide: ["calendar"] });
         expect(payload.seed).toBe("pen-icons");
+    });
+
+    test("tune opens the URL; an opener that cannot start is exit 1 with the URL printed", async () => {
+        const dir = project({ "pen-icons.config.json": GOOD });
+        const opened: string[] = [];
+        const ok = await run(["tune", "--url", "http://x/"], dir, async (u) => {
+            opened.push(u);
+            return true;
+        });
+        expect(ok.code).toBe(0);
+        expect(opened).toHaveLength(1);
+        expect(ok.out).toContain(opened[0]!);
+        const failed = await run(["tune", "--url", "http://x/"], dir, async () => false);
+        expect(failed.code).toBe(1);
+        expect(failed.out.some((l) => l.startsWith("http://x/#v=1&c="))).toBe(true);
     });
 
     test("tune with a javascript: URL is a usage error", async () => {

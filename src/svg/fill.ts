@@ -293,8 +293,10 @@ const touchCount = (tree: ClipperLib.PolyTree): number =>
 /** Segment crossings counted before Clipper runs: past this the union could build millions of vertices. */
 export const MAX_CROSSINGS = 50_000;
 
-const orient = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number =>
-    Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+const orient = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number => {
+    const d = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    return d > 0 ? 1 : d < 0 ? -1 : 0;
+};
 
 /** True when segments s and t meet (crossing or touching); an estimate on scaled integers. */
 function meet(s: Seg, t: Seg): boolean {

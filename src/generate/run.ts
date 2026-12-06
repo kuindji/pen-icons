@@ -65,13 +65,18 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         }
         packs.set(id, pack);
     }
+    // every icon asked for: the explicit lists (whether or not their pack opened) and expanded "*" lists
     const generated = new Set(wanted.map((w) => `${w.pack}/${w.name}`));
+    for (const id of PACK_IDS) {
+        const list = config.icons[id];
+        if (Array.isArray(list)) for (const name of list) generated.add(`${id}/${name}`);
+    }
     for (const key of Object.keys(config.overrides)) {
         if (generated.has(key)) continue;
         const slash = key.indexOf("/");
         const pack = PACK_IDS.find((p) => p === key.slice(0, slash));
-        // a pack that failed to open already has its failure
-        if (pack === undefined || (config.icons[pack] !== undefined && !packs.has(pack))) continue;
+        // a whole pack that failed to open cannot be checked; its failure is already reported
+        if (pack === undefined || (config.icons[pack] === "*" && !packs.has(pack))) continue;
         failures.push({
             kind: "icon",
             pack,

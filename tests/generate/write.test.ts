@@ -1,7 +1,9 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+    chmodSync,
     existsSync,
+    renameSync,
     linkSync,
     lstatSync,
     mkdirSync,
@@ -12,6 +14,7 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
+import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { DrawnIcon } from "../../src/draw.js";
@@ -353,6 +356,99 @@ describe("applyOutputs", () => {
             next.get("svg/lucide/calendar.svg")!,
         );
         expect(readFileSync(backup, "utf8")).toBe(old);
+    });
+});
+
+describe("applyOutputs on awkward trees", () => {
+    const customOutputs = (...names: string[]): Map<string, string> =>
+        buildOutputs(
+            names.map((n) => icon("custom", n)),
+            ctx({ packs: { custom: { version: null, license: null } } }),
+        );
+
+    test("the longest icon file name a volume holds is written (temp names stay short)", async () => {
+        const out = join(temp(), "icons");
+        const name = "a".repeat(240);
+        const r = await applyOutputs(out, customOutputs(name), { check: false });
+        expect(r.changed).toContain(`svg/custom/${name}.svg`);
+        expect(readdirSync(join(out, "svg/custom"))).toEqual([`${name}.svg`]);
+    });
+
+    test("destinations that cannot coexist are refused before the tree is touched", async () => {
+        const out = join(temp(), "icons");
+        await expect(
+            applyOutputs(out, customOutputs("Logo", "logo"), { check: false }),
+        ).rejects.toThrow("differ only in case");
+        const nested = new Map([
+            ["a.ts", `// ${HEADER_TEXT}\n`],
+            ["a.ts/b.ts", `// ${HEADER_TEXT}\n`],
+        ]);
+        await expect(applyOutputs(out, nested, { check: false })).rejects.toThrow("directory");
+        expect(existsSync(out)).toBe(false);
+    });
+
+    test("out.dir below a regular file is a not-a-file error, in check mode too", async () => {
+        const root = temp();
+        writeFileSync(join(root, "package.json"), "{}\n");
+        const out = join(root, "package.json/icons");
+        for (const check of [true, false]) {
+            const e = await outputError(applyOutputs(out, outputs(["calendar"]), { check }));
+            expect(e.reason).toBe("not-a-file");
+        }
+        expect(readFileSync(join(root, "package.json"), "utf8")).toBe("{}\n");
+    });
+
+    test("an unreadable stale file is skipped, and an unreadable file at a new path is refused", async () => {
+        const out = join(temp(), "icons");
+        await applyOutputs(out, outputs(["calendar", "settings"]), { check: false });
+        const stale = join(out, "svg/lucide/settings.svg");
+        chmodSync(stale, 0o000);
+        try {
+            const r = await applyOutputs(out, outputs(["calendar"]), { check: false });
+            expect(r.skipped).toEqual(["svg/lucide/settings.svg"]);
+            expect(existsSync(stale)).toBe(true);
+            const e = await outputError(
+                applyOutputs(out, outputs(["calendar", "settings"]), { check: false }),
+            );
+            expect(e.path).toBe("svg/lucide/settings.svg");
+        } finally {
+            chmodSync(stale, 0o644);
+        }
+    });
+
+    test("a directory spelled differently keeps its spelling and the run settles", async () => {
+        const out = join(temp(), "icons");
+        await applyOutputs(out, customOutputs("logo"), { check: false });
+        renameSync(join(out, "svg"), join(out, "SVG"));
+        if (!existsSync(join(out, "svg/custom/logo.svg"))) return; // case-sensitive volume
+        editManifest(out, (f) => [...f, "SVG/custom/logo.svg"]);
+        const r = await applyOutputs(out, customOutputs("logo"), { check: false });
+        expect(r.removed).toEqual([]);
+        expect(r.changed).toEqual([MANIFEST_FILE]);
+        expect(readdirSync(join(out, "SVG/custom"))).toEqual(["logo.svg"]);
+        const again = await applyOutputs(out, customOutputs("logo"), { check: true });
+        expect(again).toEqual({ changed: [], removed: [], skipped: [] });
+    });
+
+    test("a case-only rename never leaves the directory without the file", async () => {
+        const out = join(temp(), "icons");
+        await applyOutputs(out, customOutputs("logo"), { check: false });
+        const dir = join(out, "svg/custom");
+        if (!existsSync(join(dir, "LOGO.svg"))) return; // case-sensitive volume
+        const listings: string[][] = [];
+        const real = fsp.rename;
+        const spy = spyOn(fsp, "rename").mockImplementation(async (from, to) => {
+            await real(from, to);
+            listings.push(readdirSync(dir).filter((n) => !n.startsWith(".")));
+        });
+        try {
+            await applyOutputs(out, customOutputs("Logo"), { check: false });
+        } finally {
+            spy.mockRestore();
+        }
+        expect(listings.length).toBeGreaterThanOrEqual(2);
+        for (const l of listings) expect(l.length).toBe(1);
+        expect(readdirSync(dir)).toEqual(["Logo.svg"]);
     });
 });
 

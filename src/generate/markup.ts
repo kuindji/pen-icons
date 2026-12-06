@@ -39,13 +39,19 @@ export interface JsxResult {
     jsx: string;
     /** The JSX element names used, sorted (react-native-svg component names in `react-native` mode). */
     elements: string[];
+    /** Whether the JSX refers to the id variable. */
+    usesIdVar: boolean;
 }
 
 /** `body` as JSX, and the elements it uses. Throws on any element or attribute a style does not emit. */
 export function convertMarkup(body: string, opts: JsxOptions): JsxResult {
     const root = parseSvg(`<svg>${body}</svg>`);
     const prefix = opts.idPrefix;
-    const runtime = (rest: string): string => `\${${opts.idVar}}${templateText(rest)}`;
+    let usesIdVar = false;
+    const runtime = (rest: string): string => {
+        usesIdVar = true;
+        return `\${${opts.idVar}}${templateText(rest)}`;
+    };
     // a value with prefixed references, as a template literal; undefined when it has none
     const withRefs = (v: string): string | undefined => {
         const re = /url\(#([^)]*)\)/g;
@@ -98,7 +104,7 @@ export function convertMarkup(body: string, opts: JsxOptions): JsxResult {
         return `${open}>${n.children.map(element).join("")}</${tag}>`;
     };
     const jsx = root.children.map(element).join("");
-    return { jsx, elements: [...used].sort() };
+    return { jsx, elements: [...used].sort(), usesIdVar };
 }
 
 /** `body` as JSX (see convertMarkup). */

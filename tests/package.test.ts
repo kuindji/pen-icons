@@ -191,6 +191,55 @@ process.stdout.write(JSON.stringify([a.config.seed, b.config.seed]));
         expect(JSON.parse(r.stdout)).toEqual(["one", "two"]);
     }, 60_000);
 
+    test("a .ts config's imports mean the same under Node and Bun", () => {
+        const dir = join(projectDir, "interop");
+        mkdirSync(dir);
+        writeFileSync(
+            join(dir, "shared.cjs"),
+            'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = { seed: "golden" };\nexports.extra = "x";\n',
+        );
+        writeFileSync(join(dir, "plain.cjs"), 'module.exports = { seed: "plain" };\n');
+        // an ES module whose default export merely looks like compiled CommonJS
+        writeFileSync(
+            join(dir, "weird.mjs"),
+            'export default { __esModule: true, seed: "release" };\nexport const named = "n";\n',
+        );
+        writeFileSync(
+            join(dir, "pen-icons.config.ts"),
+            `#!/usr/bin/env node
+'use strict';
+import shared, { extra } from "./shared.cjs";
+import * as ns from "./shared.cjs";
+import plain from "./plain.cjs";
+import weird, { named } from "./weird.mjs";
+function mode(this: unknown): string {
+    return this === undefined ? "strict" : "sloppy";
+}
+const dyn = await import("./weird.mjs");
+const dynCjs = await import("./shared.cjs");
+export default {
+    seed: [shared.seed, extra, ns.default.seed, plain.seed, weird.seed, named, mode(), dyn.default.seed, dyn.named, dynCjs.default.seed].join("|"),
+    icons: { lucide: ["calendar"] },
+    out: { dir: "x", targets: ["svg"] },
+};
+`,
+        );
+        writeFileSync(
+            join(projectDir, "interop.mjs"),
+            `import { loadConfig } from "pen-icons/node";
+const c = await loadConfig(${JSON.stringify(dir)});
+process.stdout.write(c.config.seed);
+`,
+        );
+        const expected = "golden|x|golden|plain|release|n|strict|release|n|golden";
+        const viaNode = runNode(["interop.mjs"]);
+        expect(viaNode.stderr).toBe("");
+        expect(viaNode.stdout).toBe(expected);
+        const viaBun = spawnSync("bun", ["interop.mjs"], { cwd: projectDir, encoding: "utf8" });
+        expect(viaBun.stderr).toBe("");
+        expect(viaBun.stdout).toBe(expected);
+    }, 60_000);
+
     test("the core bundles for the browser and runs in a bare sandbox", () => {
         const read = (path: string): string => readFileSync(join(repo, path), "utf8");
         const inputs = {

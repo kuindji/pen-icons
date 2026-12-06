@@ -7,6 +7,7 @@ import {
     readdir,
     readFile,
     realpath,
+    stat,
     rename,
     unlink,
     writeFile,
@@ -88,7 +89,19 @@ type Found =
     | { kind: "absent" }
     | { kind: "symlink"; at: string }
     | { kind: "not-a-file"; at: string }
-    | { kind: "file"; content: string; spelled: boolean; actual: string };
+    | {
+          kind: "file";
+          content: string;
+          /** The last segment is an exact entry of its directory. */
+          leafSpelled: boolean;
+          /** Every directory segment is an exact entry of its parent. */
+          parentsSpelled: boolean;
+          /** The file's name as its directory lists it. */
+          actual: string;
+          /** The directory entry itself (its directory's identity and the listed name): two paths that differ
+           * only in case name one entry on a case-insensitive volume; hard links are separate entries. */
+          entry: string;
+      };
 
 async function entries(dir: string, cache: Map<string, string[] | undefined>): Promise<string[]> {
     if (!cache.has(dir)) {
@@ -110,8 +123,8 @@ async function find(
 ): Promise<Found> {
     const segments = rel.split("/");
     let at = outDir;
-    let spelled = true;
-    let actual = "";
+    let parentStat: Stats = await lstat(outDir);
+    let parentsSpelled = true;
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i] ?? "";
         const parent = at;
@@ -122,16 +135,27 @@ async function find(
         if (s.isSymbolicLink()) return { kind: "symlink", at: here };
         // the exact spelling as an entry of its parent; on a case-insensitive volume lstat also finds others
         const names = await entries(parent, listings);
-        if (!names.includes(seg)) {
-            spelled = false;
-            const lower = seg.toLowerCase();
-            actual = names.find((n) => n.toLowerCase() === lower) ?? seg;
-        } else actual = seg;
+        const spelled = names.includes(seg);
+        const lower = seg.toLowerCase();
+        const actual = spelled ? seg : (names.find((n) => n.toLowerCase() === lower) ?? seg);
         const last = i === segments.length - 1;
-        if (!last && !s.isDirectory()) return { kind: "not-a-file", at: here };
-        if (last && !s.isFile()) return { kind: "not-a-file", at: here };
+        if (!last) {
+            if (!s.isDirectory()) return { kind: "not-a-file", at: here };
+            if (!spelled) parentsSpelled = false;
+            parentStat = s;
+            continue;
+        }
+        if (!s.isFile()) return { kind: "not-a-file", at: here };
+        return {
+            kind: "file",
+            content: await readFile(at, "utf8"),
+            leafSpelled: spelled,
+            parentsSpelled,
+            actual,
+            entry: `${parentStat.dev}:${parentStat.ino}/${actual}`,
+        };
     }
-    return { kind: "file", content: await readFile(at, "utf8"), spelled, actual };
+    return { kind: "absent" };
 }
 
 /** The previous manifest's file list, when it is ours and readable; else empty. */
@@ -139,8 +163,13 @@ async function previousFiles(
     outDir: string,
     listings: Map<string, string[] | undefined>,
 ): Promise<string[]> {
-    const found = await find(outDir, MANIFEST_FILE, listings);
-    if (found.kind !== "file" || !found.spelled || !isGenerated(MANIFEST_FILE, found.content))
+    let found: Found;
+    try {
+        found = await find(outDir, MANIFEST_FILE, listings);
+    } catch {
+        return [];
+    }
+    if (found.kind !== "file" || !found.leafSpelled || !isGenerated(MANIFEST_FILE, found.content))
         return [];
     const m: unknown = JSON.parse(found.content);
     if (typeof m !== "object" || m === null || !("files" in m) || !Array.isArray(m.files))
@@ -155,25 +184,81 @@ interface Plan {
     skipped: string[];
 }
 
+/** A set no volume can hold: two paths equal after case folding, or a file where another needs a directory. */
+function checkDestinations(paths: readonly string[]): void {
+    const folded = new Map<string, string>();
+    for (const path of paths) {
+        if (!CANONICAL.test(path))
+            throw new OutputError(path, "outside", `${path} is not a plain path inside out.dir`);
+        const key = path.toLowerCase();
+        const other = folded.get(key);
+        if (other !== undefined)
+            throw new RangeError(`the outputs ${other} and ${path} differ only in case`);
+        folded.set(key, path);
+    }
+    for (const path of paths) {
+        const segments = path.toLowerCase().split("/");
+        for (let i = 1; i < segments.length; i++) {
+            const dir = folded.get(segments.slice(0, i).join("/"));
+            if (dir !== undefined)
+                throw new RangeError(`the output ${path} needs ${dir} to be a directory`);
+        }
+    }
+}
+
+const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 async function plan(outDir: string, files: Map<string, string>): Promise<Plan> {
+    const paths = [...files.keys()].sort(byCodeUnit);
+    checkDestinations(paths);
     const listings = new Map<string, string[] | undefined>();
     const out = await lstatOrUndefined(outDir);
     if (out?.isSymbolicLink())
         throw new OutputError(outDir, "symlink", `the output directory ${outDir} is a symlink`);
     if (out !== undefined && !out.isDirectory())
         throw new OutputError(outDir, "not-a-file", `${outDir} is not a directory`);
+    if (out === undefined) {
+        // the nearest existing ancestor (symlinks followed: they are the user's) must be a directory
+        let ancestor = dirname(outDir);
+        for (;;) {
+            let s;
+            try {
+                s = await stat(ancestor);
+            } catch (e) {
+                if (
+                    (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") &&
+                    dirname(ancestor) !== ancestor
+                ) {
+                    ancestor = dirname(ancestor);
+                    continue;
+                }
+                throw e;
+            }
+            if (!s.isDirectory())
+                throw new OutputError(
+                    outDir,
+                    "not-a-file",
+                    `${ancestor} is not a directory, so ${outDir} cannot be created`,
+                );
+            break;
+        }
+    }
     const root = out === undefined ? undefined : await realpath(outDir);
     const writes: Plan["writes"] = [];
-    // new paths whose on-disk entry is spelled differently: they and the stale spelling are one entry
-    const respelled = new Set<string>();
-    for (const [path, content] of [...files].sort(([a], [b]) => byCodeUnit(a, b))) {
-        if (!CANONICAL.test(path))
-            throw new OutputError(path, "outside", `${path} is not a plain path inside out.dir`);
+    // the directory entries of new paths already on disk: a stale path naming one of them is not removed
+    const kept = new Set<string>();
+    for (const path of paths) {
+        const content = files.get(path) ?? "";
         if (root === undefined) {
             writes.push({ path, content });
             continue;
         }
-        const found = await find(outDir, path, listings);
+        let found: Found;
+        try {
+            found = await find(outDir, path, listings);
+        } catch (e) {
+            throw new OutputError(path, "unmanaged", `${path} cannot be inspected: ${describe(e)}`);
+        }
         if (found.kind === "symlink")
             throw new OutputError(
                 path,
@@ -204,10 +289,10 @@ async function plan(outDir: string, files: Map<string, string>): Promise<Plan> {
                 "unmanaged",
                 `${path} exists and was not generated by Pen Icons; move it away or change out.dir`,
             );
-        if (!found.spelled) {
-            respelled.add(path.toLowerCase());
-            writes.push({ path, content, renameFrom: found.actual });
-        } else if (found.content !== content) writes.push({ path, content });
+        kept.add(found.entry);
+        // a file spelled differently takes the new spelling; a directory keeps its own
+        if (!found.leafSpelled) writes.push({ path, content, renameFrom: found.actual });
+        else if (found.content !== content) writes.push({ path, content });
     }
     const removes: string[] = [];
     const skipped: string[] = [];
@@ -218,10 +303,22 @@ async function plan(outDir: string, files: Map<string, string>): Promise<Plan> {
                 skipped.push(path);
                 continue;
             }
-            if (respelled.has(path.toLowerCase())) continue;
-            const found = await find(outDir, path, listings);
+            let found: Found;
+            try {
+                found = await find(outDir, path, listings);
+            } catch {
+                // not provably ours
+                skipped.push(path);
+                continue;
+            }
             if (found.kind === "absent") continue;
-            if (found.kind !== "file" || !found.spelled || !isGenerated(path, found.content))
+            if (found.kind === "file" && kept.has(found.entry)) continue;
+            if (
+                found.kind !== "file" ||
+                !found.leafSpelled ||
+                !found.parentsSpelled ||
+                !isGenerated(path, found.content)
+            )
                 skipped.push(path);
             else removes.push(path);
         }
@@ -229,8 +326,9 @@ async function plan(outDir: string, files: Map<string, string>): Promise<Plan> {
     return { writes, removes, skipped };
 }
 
+// short and fixed-length, so any name the destination can have leaves room for it
 const tempName = (target: string): string =>
-    join(dirname(target), `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
+    join(dirname(target), `.pen-icons-${randomBytes(6).toString("hex")}.tmp`);
 
 /**
  * Writes `files` (relative POSIX path → content) into `outDir` and removes the previous run's files that are no

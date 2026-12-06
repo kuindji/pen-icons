@@ -40,30 +40,41 @@ const ID_VAR = "p";
 const ID_LINE = `    const ${ID_VAR} = "pi" + useId().replace(/[^A-Za-z0-9]/g, (c) => \`_\${c.charCodeAt(0).toString(16)}_\`);`;
 
 /** The drawing for `size` by pickDrawing's rule, as a chain of conditionals over the JSX bodies. */
-function drawingsJsx(icon: DrawnIcon, mode: JsxMode, used: Set<string>): string {
+function drawingsJsx(
+    icon: DrawnIcon,
+    mode: JsxMode,
+    used: Set<string>,
+): { jsx: string; usesId: boolean } {
     const drawings = bySize(icon);
+    let usesId = false;
     const jsx = drawings.map((d) => {
         const r = convertMarkup(d.body, { mode, idPrefix: d.idPrefix, idVar: ID_VAR });
         for (const e of r.elements) used.add(e);
+        if (r.usesIdVar) usesId = true;
         return `<>${r.jsx}</>`;
     });
     let out = jsx[jsx.length - 1] ?? "null";
     for (let i = drawings.length - 2; i >= 0; i--)
         out = `size <= ${drawings[i]?.size} ? (\n                ${jsx[i]}\n            ) : (\n                ${out}\n            )`;
-    return out;
+    return { jsx: out, usesId };
 }
+
+/** The `useId` import and the id variable, only when a drawing refers to it (unused locals fail strict builds). */
+const idParts = (usesId: boolean): { imports: string; line: string } =>
+    usesId
+        ? { imports: 'import { useId } from "react";\n', line: `${ID_LINE}\n` }
+        : { imports: "", line: "" };
 
 export function reactFile(icon: DrawnIcon): OutputFile {
     const name = componentName(icon.pack, icon.name);
     const used = new Set<string>();
     const body = drawingsJsx(icon, "react", used);
+    const id = idParts(body.usesId);
     const content = `// ${HEADER_TEXT}
-import { useId } from "react";
-import type { PenIconProps } from "../types";
+${id.imports}import type { PenIconProps } from "../types";
 
 export function ${name}({ size = 24, color = "currentColor", title, ...props }: PenIconProps) {
-${ID_LINE}
-    return (
+${id.line}    return (
         <svg
             xmlns="http://www.w3.org/2000/svg"
             width={size}
@@ -75,7 +86,7 @@ ${ID_LINE}
             {...props}
         >
             {title === undefined ? null : <title>{title}</title>}
-            {${body}}
+            {${body.jsx}}
         </svg>
     );
 }
@@ -89,15 +100,14 @@ export function reactNativeFile(icon: DrawnIcon): OutputFile {
     const name = componentName(icon.pack, icon.name);
     const used = new Set<string>();
     const body = drawingsJsx(icon, "react-native", used);
+    const id = idParts(body.usesId);
     const imports = [...used].sort().join(", ");
     const content = `// ${HEADER_TEXT}
-import { useId } from "react";
-import Svg${imports === "" ? "" : `, { ${imports} }`} from "react-native-svg";
+${id.imports}import Svg${imports === "" ? "" : `, { ${imports} }`} from "react-native-svg";
 import type { PenIconProps } from "../types";
 
 export function ${name}({ size = 24, color = "black", title, ...props }: PenIconProps) {
-${ID_LINE}
-    return (
+${id.line}    return (
         <Svg
             width={size}
             height={size}
@@ -107,7 +117,7 @@ ${ID_LINE}
             accessibilityLabel={title}
             {...props}
         >
-            {${body}}
+            {${body.jsx}}
         </Svg>
     );
 }

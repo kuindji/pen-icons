@@ -171,6 +171,8 @@ const ICONS = [
     draw("lucide", "calendar", [16, 24]),
     draw("lucide", "arrow-down-01", [16, 24]),
     draw("tabler-filled", "heart", [16, 24]),
+    // no clip paths or masks: no id variable
+    draw("lucide", "minus"),
 ];
 
 const tsc = (project: string): { status: number | null; output: string } => {
@@ -192,6 +194,8 @@ describe("type-checking the generated trees", () => {
                     module: "esnext",
                     moduleResolution: "bundler",
                     strict: true,
+                    noUnusedLocals: true,
+                    noUnusedParameters: true,
                 },
                 include: ["**/*.ts", "**/*.tsx"],
                 exclude: ["node_modules"],
@@ -199,13 +203,14 @@ describe("type-checking the generated trees", () => {
         );
         writeFileSync(
             join(dir, "consumer.tsx"),
-            `import { LucideArrowDown01, LucideCalendar, TablerFilledHeart, type PenIconProps } from "./react/index";
+            `import { LucideArrowDown01, LucideCalendar, LucideMinus, TablerFilledHeart, type PenIconProps } from "./react/index";
 const props: PenIconProps = { size: 16, color: "red", className: "x", onClick: () => {} };
 export const App = () => (
     <div>
         <LucideCalendar {...props} />
         <LucideArrowDown01 title="Sort" style={{ margin: 1 }} />
         <TablerFilledHeart size={32} aria-label="x" />
+        <LucideMinus />
     </div>
 );
 `,
@@ -230,6 +235,8 @@ export const App = () => (
                     moduleResolution: "bundler",
                     jsx: "react-jsx",
                     strict: true,
+                    noUnusedLocals: true,
+                    noUnusedParameters: true,
                     skipLibCheck: true,
                     types: [],
                 },
@@ -239,13 +246,14 @@ export const App = () => (
         );
         writeFileSync(
             join(dir, "consumer.tsx"),
-            `import { LucideArrowDown01, LucideCalendar, TablerFilledHeart, type PenIconProps } from "./react-native/index";
+            `import { LucideArrowDown01, LucideCalendar, LucideMinus, TablerFilledHeart, type PenIconProps } from "./react-native/index";
 const props: PenIconProps = { size: 16, color: "red", testID: "x" };
 export const App = () => (
     <>
         <LucideCalendar {...props} />
         <LucideArrowDown01 title="Sort" style={{ margin: 1 }} />
         <TablerFilledHeart size={32} />
+        <LucideMinus />
     </>
 );
 `,
@@ -319,6 +327,8 @@ describe("rendering the React component", () => {
             ib = ids(b!);
         expect(ia.length).toBeGreaterThan(0);
         expect(ia.filter((i) => ib.includes(i))).toEqual([]);
+        expect(refs(a!).length).toBeGreaterThan(0);
+        expect(refs(b!).length).toBeGreaterThan(0);
         for (const r of refs(a!)) expect(ia).toContain(r);
         for (const r of refs(b!)) expect(ib).toContain(r);
     });

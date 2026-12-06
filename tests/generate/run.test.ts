@@ -193,6 +193,25 @@ describe("generate", () => {
         expect(existsSync(join(dir, "icons"))).toBe(false);
     });
 
+    test("an override outside the lists of a pack that fails to open is still a failure", async () => {
+        const dir = project(
+            {
+                icons: { tabler: ["calendar"] },
+                overrides: {
+                    "tabler/heart": { hatch: "none" },
+                    "tabler/calendar": { hatch: "all" },
+                },
+                out: { dir: "icons", targets: ["svg"] },
+            },
+            { packs: false },
+        );
+        const r = await generate({ cwd: dir, check: false });
+        expect(r.failures.map((f) => `${f.kind} ${iconFailure(f)}`).sort()).toEqual([
+            "icon tabler/heart",
+            "pack tabler",
+        ]);
+    });
+
     test("a user NOTICE.md in out.dir is one output failure; nothing is written", async () => {
         const dir = project({
             icons: { lucide: ["calendar"] },
