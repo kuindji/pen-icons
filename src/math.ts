@@ -12,7 +12,8 @@
 // Portable trigonometry: ports of fdlibm's sin, cos (kernels as in FreeBSD's msun), atan and atan2, built from
 // + - * /, comparisons and Math.sqrt only, so every JavaScript engine returns the same bits (spec, Determinism).
 // fdlibm's high-word tests are written as comparisons with the values they stand for. Argument reduction is
-// fdlibm's Cody-Waite branch, always run to its third step, and limited to |x| < 2^19 * pi/2.
+// fdlibm's medium-size Cody-Waite branch for every |x| >= pi/4 (without its n = 1 and small-n shortcuts, which
+// only save work), its second and third steps run on the same cancellation tests, and |x| < 2^19 * pi/2.
 
 export const PI = Math.PI;
 
@@ -30,7 +31,6 @@ const S1 = -1.66666666666666324348e-1,
 
 /** sin on [-pi/4, pi/4]; `y` is the tail of `x`, used when `iy` is 1. */
 function kSin(x: number, y: number, iy: 0 | 1): number {
-    if (Math.abs(x) < 7.450580596923828125e-9) return x; // |x| < 2^-27
     const z = x * x,
         w = z * z,
         r = S2 + z * (S3 + z * S4) + z * w * (S5 + z * S6),
@@ -114,7 +114,10 @@ function checkArg(x: number, name: string): void {
 
 export function sin(x: number): number {
     checkArg(x, "sin");
-    if (Math.abs(x) < PIO4_HI) return kSin(x, 0, 0);
+    if (Math.abs(x) < PIO4_HI) {
+        if (Math.abs(x) < 1.4901161193847656e-8) return x; // |x| < 2^-26, keeps -0
+        return kSin(x, 0, 0);
+    }
     const [y0, y1, n] = remPio2(x);
     switch (n & 3) {
         case 0:
@@ -204,7 +207,11 @@ export function atan2(y: number, x: number): number {
         xNeg = x < 0 || (x === 0 && 1 / x < 0);
     if (y === 0) return xNeg ? (yNeg ? -PI : PI) : y;
     if (x === 0) return yNeg ? -PI_O_2 : PI_O_2;
-    const z = atan(Math.abs(y / x));
+    // FreeBSD's exponent-difference tests (k > 60, k < -60), written as ratio tests
+    const ay = Math.abs(y),
+        ax = Math.abs(x);
+    if (ay > ax * 1152921504606846976) return yNeg ? -(PI_O_2 + 0.5 * PI_LO) : PI_O_2 + 0.5 * PI_LO; // 2^60
+    const z = xNeg && ay < ax * 8.673617379884035e-19 ? 0 : atan(ay / ax); // 2^-60
     if (!xNeg) return yNeg ? -z : z;
     return yNeg ? z - PI_LO - PI : PI - (z - PI_LO);
 }

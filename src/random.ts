@@ -12,11 +12,14 @@ export function mulberry32(seed: number): () => number {
     };
 }
 
-/** FNV-1a over the string's UTF-16 code units (render.ts reads `charCodeAt(0)` of each code point). */
+/**
+ * FNV-1a over the string's UTF-16 code units. render.ts hashes only the first unit of each code point, so seeds that
+ * differ in one emoji collide there; on strings without surrogate pairs (BearingKind's ids) the two agree.
+ */
 export function seedOf(s: string): number {
     let h = 2166136261;
-    for (const c of s) {
-        h ^= c.charCodeAt(0);
+    for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
         h = Math.imul(h, 16777619);
     }
     return h >>> 0;

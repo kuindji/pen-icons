@@ -50,6 +50,14 @@ describe("portable math", () => {
         expect(atan2(1, 0)).toBe(Math.PI / 2);
         expect(atan2(-1, 0)).toBe(-Math.PI / 2);
         expect(Object.is(sin(-0), -0)).toBe(true);
+        expect(Object.is(atan2(-0, 1), -0)).toBe(true);
+    });
+
+    test("atan2 takes fdlibm's branches for extreme ratios", () => {
+        expect(atan2(1, -(2 ** -70))).toBe(Math.PI / 2);
+        expect(atan2(-1, -(2 ** -70))).toBe(-Math.PI / 2);
+        expect(atan2(2 ** -70, -1)).toBe(Math.PI);
+        expect(atan2(-(2 ** -70), -1)).toBe(-Math.PI);
     });
 
     test("arguments outside the supported range throw", () => {
