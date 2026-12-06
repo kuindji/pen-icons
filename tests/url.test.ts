@@ -60,7 +60,9 @@ describe("tune URL", () => {
             icons: { "tabler-filled": "*", lucide: ["calendar", "settings"] },
             sizes: [16, 24],
             seed: "my-app",
-            settings: { hatch: PEN_DEFAULTS.hatch, ...PEN_DEFAULTS, wobble: 0.3 },
+            settings: Object.fromEntries(
+                Object.entries({ ...PEN_DEFAULTS, wobble: 0.3 }).reverse(),
+            ),
             style: "pen",
         };
         expect(encodeTuneUrl(reordered)).toBe(encodeTuneUrl(payload));
