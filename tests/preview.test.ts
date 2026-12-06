@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { base64ToUtf8 } from "../src/base64.js";
 import { main } from "../src/cli/main.js";
-import { type DrawRequest, reprefixIds } from "../src/draw.js";
+import { type DrawRequest, pickDrawing, reprefixIds } from "../src/draw.js";
 import {
     PREVIEW_SIZES,
     PREVIEW_TAIL,
@@ -120,12 +120,28 @@ describe("previewHtml", () => {
             expect(used(`${band}-sized-16`)).toBe("r0-d1");
             for (const size of [20, 24, 32]) expect(used(`${band}-sized-${size}`)).toBe("r0-d0");
         }
-        // the definitions hold the drawings' bodies, ids moved under the group's own prefix
-        const base = item.base!.drawings[0]!;
-        expect(row).toContain(
-            `<g id="r0-d0">${reprefixIds(base.body, base.idPrefix, "r0-d0")}</g>`,
-        );
-        expect(base.body).toContain("<clipPath");
+        // every shown drawing is the one pickDrawing gives, its ids moved under its group's prefix
+        const definition = (id: string) =>
+            row.match(
+                new RegExp(
+                    `<g id="${id}">([\\s\\S]*?)</g><g id=|<g id="${id}">([\\s\\S]*?)</g></defs>`,
+                ),
+            );
+        const body = (id: string) => {
+            const m = definition(id);
+            return m?.[1] ?? m?.[2];
+        };
+        for (const [kind, icon] of [
+            ["base", item.base!],
+            ["sized", item.sized!],
+        ] as const)
+            for (const size of PREVIEW_SIZES) {
+                const id = used(`light-${kind}-${size}`)!;
+                const d = pickDrawing(icon, size);
+                expect(body(id)).toBe(reprefixIds(d.body, d.idPrefix, id));
+            }
+        expect(body("r0-d0")).toContain("<clipPath");
+        expect(body("r0-d1")).toContain("<clipPath");
     });
 
     test("ids are unique and every url(#…) resolves inside its own svg", () => {
