@@ -83,6 +83,7 @@ class SegmentIndex {
     private readonly cells = new Map<number, Seg[]>();
     private readonly wide: Seg[] = [];
     private readonly segs: Seg[] = [];
+    private work = 0;
 
     /** `cell`: the grid's cell size in scaled units, at least MIN_CELL. */
     constructor(
@@ -134,14 +135,34 @@ class SegmentIndex {
         return this.segs;
     }
 
-    /** Segments that may lie within TOL of the segment from (ax, ay) to (bx, by). */
+    /**
+     * Segments that may lie within TOL of the segment from (ax, ay) to (bx, by). Every candidate counts toward
+     * the index's work; past MAX_INDEX_WORK the shape is too complex.
+     */
     *near(ax: number, ay: number, bx: number, by: number): Generator<Seg> {
-        yield* this.wide;
         const [cx0, cy0, cx1, cy1] = this.box(ax, ay, bx, by);
+        const lists = [this.wide];
         for (let cx = cx0; cx <= cx1; cx++)
-            for (let cy = cy0; cy <= cy1; cy++) yield* this.cells.get(cellKey(cx, cy)) ?? [];
+            for (let cy = cy0; cy <= cy1; cy++) {
+                const list = this.cells.get(cellKey(cx, cy));
+                if (list) lists.push(list);
+            }
+        for (const list of lists) {
+            this.work += list.length;
+            if (this.work > MAX_INDEX_WORK)
+                throw new SvgError(
+                    "too-complex",
+                    "the filled shape has too many segments near one another",
+                );
+            yield* list;
+        }
     }
 }
+
+/** Candidates one segment index may hand out before the shape is refused: bounds the pair scans on it. */
+export const MAX_INDEX_WORK = 20_000_000;
+/** Contours one filled shape may resolve to: nesting them compares every pair. */
+export const MAX_FILL_CONTOURS = 7000;
 
 /** Smallest grid cell (scaled units): points lie within ±2^27, so cell indices stay within ±2^21. */
 const MIN_CELL = 64;
@@ -384,6 +405,13 @@ function regionsOf(tree: ClipperLib.PolyTree): IntRegion[] {
         probes: P[];
     }
     const items: Item[] = [];
+    let count = 0;
+    for (const _ of contours(tree))
+        if (++count > MAX_FILL_CONTOURS)
+            throw new SvgError(
+                "too-complex",
+                `the filled region has more than ${MAX_FILL_CONTOURS} contours`,
+            );
     for (const c of contours(tree)) {
         const area = Math.abs(ClipperLib.Clipper.Area(c));
         if (area > 0)
@@ -456,10 +484,20 @@ function fillRegions(
 /**
  * The largest area (box units²) of one region `rings` fill under `rule`, as `resolveFill` would divide them: a
  * test of whether rings fill anything. No vertex limit (its regions are not drawn); the crossing limit holds.
+ * Past MAX_FILL_CONTOURS contours it returns a lower bound instead, without nesting them: the filled area over
+ * the number of contours (some region is at least that large).
  */
 export function largestFilledArea(rings: readonly P[][], rule: "nonzero" | "evenodd"): number {
+    const paths = rings.map(toInt);
+    checkCrossings(paths);
+    const plain = union(paths, fillType(rule), false);
+    const all = [...contours(plain)];
+    if (all.length > MAX_FILL_CONTOURS) {
+        const area = Math.abs(all.reduce((a, c) => a + ClipperLib.Clipper.Area(c), 0));
+        return area / all.length / (SCALE * SCALE);
+    }
     let largest = 0;
-    for (const r of fillRegions(rings.map(toInt), rule, Infinity))
+    for (const r of regionsOf(split(paths, rule, plain, Infinity)))
         largest = Math.max(largest, regionArea(r));
     return largest / (SCALE * SCALE);
 }

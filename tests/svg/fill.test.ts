@@ -352,4 +352,31 @@ describe("resolveFill", () => {
         }
         tooComplex(() => resolveFill(rings, "evenodd"));
     });
+
+    // security review: bounded work
+
+    test("many disjoint contours are refused before nesting compares them all", () => {
+        const rings: P[][] = [];
+        for (let i = 0; i < 7100; i++) {
+            const x = 1 + (i % 90) * 0.25,
+                y = 1 + Math.floor(i / 90) * 0.25;
+            rings.push(rect(x, y, x + 0.125, y + 0.125));
+        }
+        tooComplex(() => resolveFill(rings, "nonzero", 100_000));
+    });
+
+    test("many parallel segments sharing grid cells are refused, not scanned pair by pair", () => {
+        // 5000 thin slanted parallelograms in one band: they never cross, but share every cell
+        const rings: P[][] = [];
+        for (let i = 0; i < 5000; i++) {
+            const o = i * 1e-4;
+            rings.push([
+                [2 + o, 2],
+                [2.00005 + o, 2],
+                [22.00005 + o, 22],
+                [22 + o, 22],
+            ]);
+        }
+        tooComplex(() => resolveFill(rings, "nonzero"));
+    });
 });
