@@ -39,17 +39,20 @@ export async function* previewItemsOf(
         if (pack !== undefined)
             for (const w of wanted) {
                 if (w.pack !== id) continue;
+                // generate stops at this problem before reading: it is the row's error, whatever reading finds
+                const problem = checked.byIcon.get(`${id}/${w.name}`);
                 let svg: string;
                 try {
                     svg = await pack.read(w.name);
                 } catch (e) {
-                    yield failedPreviewItem(id, w.name, describe(e));
+                    yield failedPreviewItem(id, w.name, problem ?? describe(e));
                     continue;
                 }
                 const item = previewItem(drawRequestFor(config, id, w.name, svg));
-                const problem = checked.byIcon.get(`${id}/${w.name}`);
-                if (problem !== undefined)
-                    item.error = item.error === null ? problem : `${problem}; ${item.error}`;
+                if (problem !== undefined) {
+                    item.error = problem;
+                    item.baseError = null;
+                }
                 yield item;
             }
         for (const f of checked.stray)

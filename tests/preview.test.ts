@@ -376,34 +376,52 @@ describe("pen-icons preview", () => {
             );
     });
 
-    test("names generate refuses (colliding components, an override of an unlisted icon) fail the preview too", async () => {
+    test("preview fails exactly the icons generate refuses before drawing, with the same messages", async () => {
+        const long = "l".repeat(251); // 255 bytes as <name>.svg, 258 as <name>.16.svg
         const config = JSON.stringify({
-            icons: { lucide: ["calendar"], custom: ["arrow-up", "arrow_up"] },
+            icons: {
+                lucide: ["Calendar", "calendar", "clock"],
+                custom: ["arrow-up", "arrow_up", long],
+            },
             custom: { dir: "src-icons" },
-            overrides: { "lucide/clock": { hatch: "none" } },
+            sizes: [16, 24],
+            overrides: {
+                "lucide/calendar": { hatch: [999] },
+                "lucide/house": { hatch: "none" },
+            },
             out: { dir: "icons", targets: ["svg", "react"] },
         });
         const dir = project({
             "pen-icons.config.json": config,
             "src-icons/arrow-up.svg": SQUARE_AND_LINE,
             "src-icons/arrow_up.svg": SQUARE_AND_LINE,
+            [`src-icons/${long}.svg`]: SQUARE_AND_LINE,
         });
         const r = await run(["preview"], dir);
         expect(r.code).toBe(1);
-        const html = readFileSync(join(dir, "pen-icons-preview.html"), "utf8");
-        for (const key of ["custom/arrow-up", "custom/arrow_up"]) {
-            const row = rowFor(html, key)!;
-            expect(row).toContain("component name collides");
-            // still drawn, so the sheet shows both
-            expect(row).toContain('data-drawing="light-base-16"');
-        }
-        expect(rowFor(html, "lucide/clock")).toContain("not among the generated icons");
-        expect(rowFor(html, "lucide/calendar")).not.toContain('class="error"');
-        expect(r.err.filter((l) => l.startsWith("custom/arrow")).length).toBe(2);
-        // generate reports the same three icons
         const g = await run(["generate", "--check"], dir);
         expect(g.code).toBe(1);
-        expect(g.err.filter((l) => /^(custom\/arrow|lucide\/clock)/.test(l)).length).toBe(3);
+        const failures = (lines: string[]) =>
+            lines.filter((l) => /^(lucide|custom)\//.test(l)).sort();
+        expect(failures(r.err)).toEqual(failures(g.err));
+        expect(
+            failures(r.err)
+                .map((l) => l.slice(0, l.indexOf(":")))
+                .sort(),
+        ).toEqual(
+            [
+                "custom/arrow-up",
+                "custom/arrow_up",
+                `custom/${long}`,
+                "lucide/Calendar",
+                "lucide/calendar",
+                "lucide/house",
+            ].sort(),
+        );
+        const html = readFileSync(join(dir, "pen-icons-preview.html"), "utf8");
+        // a clashing icon that draws is still shown
+        expect(rowFor(html, "custom/arrow-up")).toContain('data-drawing="light-base-16"');
+        expect(rowFor(html, "lucide/clock")).not.toContain('class="error"');
     });
 
     test("the sheet is written in place: through a link, never over a read-only file, any name length", async () => {
