@@ -174,6 +174,7 @@ function bandHtml(drawings: RowDrawings, band: Band, item: PreviewItem): string 
 /** A label's box in panel px: labels closer than this on both axes overlap. */
 const LABEL_W = 12;
 const LABEL_H = 10;
+const CLEAR_SLACK = 1e-6;
 
 /**
  * Where the label for a point at (x, y) goes, kept whole inside the panel: there when no earlier label is in the way,
@@ -188,9 +189,15 @@ function labelAt(x: number, y: number, placed: P[]): P {
         p[0] <= PANEL - LABEL_W / 2 &&
         p[1] >= LABEL_H / 2 &&
         p[1] <= PANEL - LABEL_H / 2;
+    // a hair of slack: a place one label from another must count as clear despite rounding in the subtraction
     const free = (p: P): boolean =>
-        placed.every((q) => Math.abs(q[0] - p[0]) >= LABEL_W || Math.abs(q[1] - p[1]) >= LABEL_H);
-    const want: P = [clampX(x), clampY(y)];
+        placed.every(
+            (q) =>
+                Math.abs(q[0] - p[0]) >= LABEL_W - CLEAR_SLACK ||
+                Math.abs(q[1] - p[1]) >= LABEL_H - CLEAR_SLACK,
+        );
+    // on the grid the label is written on (f's hundredths), so whole-label steps stay whole once written
+    const want: P = [Math.round(clampX(x) * 100) / 100, Math.round(clampY(y) * 100) / 100];
     let at = want;
     if (!free(want)) {
         let best = Infinity;

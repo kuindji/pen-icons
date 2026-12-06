@@ -112,7 +112,10 @@ describe("previewHtml", () => {
                 expect(a.y).toBeGreaterThanOrEqual(5);
                 expect(a.y).toBeLessThanOrEqual(91);
                 for (const b of labels.slice(i + 1))
-                    expect(Math.abs(a.x - b.x) >= 12 || Math.abs(a.y - b.y) >= 10).toBe(true);
+                    // written in hundredths: a hair of slack for the subtraction, none for a 0.01 px shortfall
+                    expect(
+                        Math.abs(a.x - b.x) >= 12 - 1e-9 || Math.abs(a.y - b.y) >= 10 - 1e-9,
+                    ).toBe(true);
             }
         };
 
@@ -128,6 +131,18 @@ describe("previewHtml", () => {
             const labels = labelsOf(circles(12, 10.75, [9, 8, 7, 6, 5, 4, 3, 2, 1]));
             expect(labels).toHaveLength(9);
             expectApart(labels);
+        });
+
+        test("a place exactly one label away counts as clear, written as it was placed", () => {
+            // centroids that make the clearance come out a hair short in floating point
+            for (const shapes of [
+                '<path d="M.6 1.6H2.6 M1.1 1.6H2.1"/>',
+                '<path d="M10 1.29625H14 M11 1.29625H13"/>',
+            ]) {
+                const labels = labelsOf(shapes);
+                expect(labels).toHaveLength(2);
+                expectApart(labels);
+            }
         });
 
         test("at the panel's edge: labels stay inside it", () => {
