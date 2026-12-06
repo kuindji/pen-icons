@@ -1,0 +1,308 @@
+// SVG path data flattened to polylines: one subpath per `M`, curves sampled, arcs per SVG 2's implementation notes.
+
+import type { P } from "../geom/types.js";
+import { PI, atan2, cos, hypot, sin } from "../math.js";
+import { SvgError } from "./errors.js";
+import { Scanner } from "./number.js";
+
+export interface Subpath {
+    pts: P[];
+    closed: boolean;
+    /** False only for a bare `M` with no drawing command after it. */
+    drawn: boolean;
+}
+
+const CUBIC_SEGMENTS = 10;
+const QUAD_SEGMENTS = 8;
+const ARC_STEP = PI / 18; // 10 degrees
+
+const ARGS: Readonly<Record<string, number>> = {
+    M: 2,
+    L: 2,
+    H: 1,
+    V: 1,
+    C: 6,
+    S: 4,
+    Q: 4,
+    T: 2,
+    A: 7,
+    Z: 0,
+};
+
+class Builder {
+    readonly out: Subpath[] = [];
+    cur: Subpath | undefined;
+    x = 0;
+    y = 0;
+    /** Start of the current (or last closed) subpath. */
+    sx = 0;
+    sy = 0;
+
+    constructor(readonly d: string) {}
+
+    bad(why: string): SvgError {
+        const shown = this.d.length > 60 ? `${this.d.slice(0, 60)}…` : this.d;
+        return new SvgError("bad-path", `path data "${shown}": ${why}`);
+    }
+
+    moveTo(x: number, y: number): Subpath {
+        const s: Subpath = { pts: [], closed: false, drawn: false };
+        this.cur = s;
+        this.out.push(s);
+        this.sx = x;
+        this.sy = y;
+        this.push(x, y);
+        return s;
+    }
+
+    /** The subpath drawing commands extend: after `Z`, a new one at the closed one's start. */
+    open(): Subpath {
+        return this.cur ?? this.moveTo(this.sx, this.sy);
+    }
+
+    push(x: number, y: number): void {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) throw this.bad("non-finite coordinate");
+        const pts = this.open().pts;
+        const last = pts[pts.length - 1];
+        if (!last || last[0] !== x || last[1] !== y) pts.push([x, y]);
+        this.x = x;
+        this.y = y;
+    }
+
+    draw(): void {
+        this.open().drawn = true;
+    }
+
+    close(): void {
+        const s = this.cur;
+        if (!s) return;
+        s.closed = true;
+        const first = s.pts[0],
+            last = s.pts[s.pts.length - 1];
+        if (s.pts.length > 1 && first && last && first[0] === last[0] && first[1] === last[1])
+            s.pts.pop();
+        this.cur = undefined;
+        this.x = this.sx;
+        this.y = this.sy;
+    }
+
+    cubic(x1: number, y1: number, x2: number, y2: number, x: number, y: number): void {
+        const x0 = this.x,
+            y0 = this.y;
+        for (let i = 1; i < CUBIC_SEGMENTS; i++) {
+            const t = i / CUBIC_SEGMENTS,
+                u = 1 - t;
+            const a = u * u * u,
+                b = 3 * u * u * t,
+                c = 3 * u * t * t,
+                e = t * t * t;
+            this.push(a * x0 + b * x1 + c * x2 + e * x, a * y0 + b * y1 + c * y2 + e * y);
+        }
+        this.push(x, y);
+    }
+
+    quad(x1: number, y1: number, x: number, y: number): void {
+        const x0 = this.x,
+            y0 = this.y;
+        for (let i = 1; i < QUAD_SEGMENTS; i++) {
+            const t = i / QUAD_SEGMENTS,
+                u = 1 - t;
+            const a = u * u,
+                b = 2 * u * t,
+                c = t * t;
+            this.push(a * x0 + b * x1 + c * x, a * y0 + b * y1 + c * y);
+        }
+        this.push(x, y);
+    }
+
+    /** SVG 2 implementation notes, F.6.5 and F.6.6. */
+    arc(
+        rx: number,
+        ry: number,
+        rotDeg: number,
+        large: boolean,
+        sweep: boolean,
+        x: number,
+        y: number,
+    ): void {
+        const x1 = this.x,
+            y1 = this.y;
+        if (x1 === x && y1 === y) return;
+        rx = Math.abs(rx);
+        ry = Math.abs(ry);
+        if (rx === 0 || ry === 0) {
+            this.push(x, y);
+            return;
+        }
+        const deg = rotDeg % 360;
+        const phi = (deg * PI) / 180;
+        const sp = sin(phi),
+            cp = cos(phi);
+        const dx = (x1 - x) / 2,
+            dy = (y1 - y) / 2;
+        const xp = cp * dx + sp * dy,
+            yp = -sp * dx + cp * dy;
+        const lambda = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
+        if (lambda > 1) {
+            const k = Math.sqrt(lambda);
+            rx *= k;
+            ry *= k;
+        }
+        const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp,
+            den = rx * rx * yp * yp + ry * ry * xp * xp;
+        const ratio = num / den; // NaN only when the arithmetic overflows: treat as the minimum radii
+        const coef = (large !== sweep ? 1 : -1) * Math.sqrt(ratio > 0 ? ratio : 0);
+        const cxp = (coef * rx * yp) / ry,
+            cyp = (-coef * ry * xp) / rx;
+        const cx = cp * cxp - sp * cyp + (x1 + x) / 2,
+            cy = sp * cxp + cp * cyp + (y1 + y) / 2;
+        const ux = (xp - cxp) / rx,
+            uy = (yp - cyp) / ry,
+            vx = (-xp - cxp) / rx,
+            vy = (-yp - cyp) / ry;
+        let theta1: number, delta: number;
+        try {
+            theta1 = atan2(uy, ux);
+            delta = atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+        } catch (e) {
+            // non-finite intermediates: an arc far outside any icon
+            if (e instanceof RangeError) throw this.bad("arc out of range");
+            throw e;
+        }
+        if (!sweep && delta > 0) delta -= 2 * PI;
+        else if (sweep && delta < 0) delta += 2 * PI;
+        const n = Math.max(2, Math.ceil(Math.abs(delta) / ARC_STEP));
+        for (let i = 1; i < n; i++) {
+            const t = theta1 + (delta * i) / n;
+            const ex = rx * cos(t),
+                ey = ry * sin(t);
+            this.push(cp * ex - sp * ey + cx, sp * ex + cp * ey + cy);
+        }
+        this.push(x, y);
+    }
+}
+
+export function flattenPath(d: string): Subpath[] {
+    const b = new Builder(d);
+    const sc = new Scanner(d);
+    const num = (): number => {
+        const n = sc.number();
+        if (n === undefined) throw b.bad(`expected a number at ${sc.pos}`);
+        if (!Number.isFinite(n)) throw b.bad("non-finite number");
+        return n;
+    };
+    const flag = (): boolean => {
+        sc.skip();
+        const c = d.charAt(sc.pos);
+        if (c !== "0" && c !== "1") throw b.bad(`expected an arc flag at ${sc.pos}`);
+        sc.pos++;
+        return c === "1";
+    };
+
+    let prev = ""; // previous command, upper case
+    let cx2 = 0, // last control point, for S and T
+        cy2 = 0;
+    let first = true;
+    while (!sc.done()) {
+        const letter = d.charAt(sc.pos);
+        const upper = letter.toUpperCase();
+        const arity = ARGS[upper];
+        if (arity === undefined || !/[A-Za-z]/.test(letter))
+            throw b.bad(`unexpected "${letter}" at ${sc.pos}`);
+        if (first && upper !== "M") throw b.bad("path data must start with M");
+        first = false;
+        sc.pos++;
+        const rel = letter !== upper;
+        let cmd = upper;
+        let repeat = false;
+        do {
+            const ox = rel ? b.x : 0,
+                oy = rel ? b.y : 0;
+            switch (cmd) {
+                case "M":
+                    b.moveTo(num() + ox, num() + oy);
+                    cmd = "L"; // further pairs are implicit L
+                    break;
+                case "L":
+                    b.draw();
+                    b.push(num() + ox, num() + oy);
+                    break;
+                case "H":
+                    b.draw();
+                    b.push(num() + ox, b.y);
+                    break;
+                case "V":
+                    b.draw();
+                    b.push(b.x, num() + oy);
+                    break;
+                case "C": {
+                    const x1 = num() + ox,
+                        y1 = num() + oy,
+                        x2 = num() + ox,
+                        y2 = num() + oy,
+                        x = num() + ox,
+                        y = num() + oy;
+                    b.draw();
+                    b.cubic(x1, y1, x2, y2, x, y);
+                    cx2 = x2;
+                    cy2 = y2;
+                    break;
+                }
+                case "S": {
+                    const reflect = prev === "C" || prev === "S";
+                    const x1 = reflect ? 2 * b.x - cx2 : b.x,
+                        y1 = reflect ? 2 * b.y - cy2 : b.y;
+                    const x2 = num() + ox,
+                        y2 = num() + oy,
+                        x = num() + ox,
+                        y = num() + oy;
+                    b.draw();
+                    b.cubic(x1, y1, x2, y2, x, y);
+                    cx2 = x2;
+                    cy2 = y2;
+                    break;
+                }
+                case "Q": {
+                    const x1 = num() + ox,
+                        y1 = num() + oy,
+                        x = num() + ox,
+                        y = num() + oy;
+                    b.draw();
+                    b.quad(x1, y1, x, y);
+                    cx2 = x1;
+                    cy2 = y1;
+                    break;
+                }
+                case "T": {
+                    const reflect = prev === "Q" || prev === "T";
+                    const x1 = reflect ? 2 * b.x - cx2 : b.x,
+                        y1 = reflect ? 2 * b.y - cy2 : b.y;
+                    const x = num() + ox,
+                        y = num() + oy;
+                    b.draw();
+                    b.quad(x1, y1, x, y);
+                    cx2 = x1;
+                    cy2 = y1;
+                    break;
+                }
+                case "A": {
+                    const rx = num(),
+                        ry = num(),
+                        rot = num(),
+                        large = flag(),
+                        sweep = flag(),
+                        x = num() + ox,
+                        y = num() + oy;
+                    b.draw();
+                    b.arc(rx, ry, rot, large, sweep, x, y);
+                    break;
+                }
+                default:
+                    b.close();
+            }
+            prev = cmd;
+            repeat = arity > 0 && /[\d.+-]/.test(sc.peek());
+        } while (repeat);
+    }
+    return b.out;
+}
