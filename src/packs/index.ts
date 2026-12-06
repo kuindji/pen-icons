@@ -1,0 +1,203 @@
+// Pack adapters (Node): find a pack in the user's project, list its icons, read one.
+
+import { readdir, readFile, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { ICON_NAME, type PackId } from "./ids.js";
+
+export { ICON_NAME, PACK_IDS, type PackId } from "./ids.js";
+
+export interface PackLicense {
+    /** SPDX id of the pack's licence. */
+    spdx: string;
+    /** The full text of the installed package's LICENSE file. */
+    text: string;
+}
+
+export interface Pack {
+    id: PackId;
+    /** The installed package's version; null for `custom`. */
+    version: string | null;
+    license: PackLicense | null;
+    /** Icon names, sorted, without `.svg`. */
+    list(): Promise<string[]>;
+    /** The SVG text of icon `name`. */
+    read(name: string): Promise<string>;
+}
+
+export type PackErrorCode = "missing-package" | "missing-icon" | "missing-dir" | "bad-name";
+
+export class PackError extends Error {
+    readonly code: PackErrorCode;
+    readonly pack: PackId;
+    readonly icon?: string;
+
+    constructor(code: PackErrorCode, pack: PackId, message: string, icon?: string) {
+        super(message);
+        this.name = "PackError";
+        this.code = code;
+        this.pack = pack;
+        if (icon !== undefined) this.icon = icon;
+    }
+}
+
+interface NpmPack {
+    pkg: string;
+    dir: string;
+    spdx: string;
+}
+
+const NPM_PACKS: { readonly [K in Exclude<PackId, "custom">]: NpmPack } = {
+    lucide: { pkg: "lucide-static", dir: "icons", spdx: "ISC" },
+    tabler: { pkg: "@tabler/icons", dir: "icons/outline", spdx: "MIT" },
+    "tabler-filled": { pkg: "@tabler/icons", dir: "icons/filled", spdx: "MIT" },
+};
+
+const errno = (e: unknown): string | undefined =>
+    e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined;
+
+const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export interface OpenPackOptions {
+    /** The config file's directory: packages resolve from here, and a relative `customDir` too. */
+    baseDir: string;
+    /** The folder of the `custom` pack. */
+    customDir?: string;
+}
+
+export async function openPack(id: PackId, opts: OpenPackOptions): Promise<Pack> {
+    if (id === "custom") return openCustom(opts);
+    const spec = NPM_PACKS[id];
+    const missing = (reason: string): PackError =>
+        new PackError(
+            "missing-package",
+            id,
+            `Install ${spec.pkg} to use the ${id} pack: npm i -D ${spec.pkg} (${reason})`,
+        );
+    let manifestPath: string;
+    try {
+        manifestPath = createRequire(join(opts.baseDir, "package.json")).resolve(
+            `${spec.pkg}/package.json`,
+        );
+    } catch {
+        throw missing(`not found from ${opts.baseDir}`);
+    }
+    const root = dirname(manifestPath);
+    let version: unknown;
+    try {
+        const manifest: unknown = JSON.parse(await readFile(manifestPath, "utf8"));
+        version =
+            typeof manifest === "object" && manifest !== null && "version" in manifest
+                ? manifest.version
+                : undefined;
+    } catch (e) {
+        throw missing(`its package.json cannot be read: ${describe(e)}`);
+    }
+    if (typeof version !== "string" || version === "")
+        throw missing("its package.json has no version");
+    let text: string;
+    try {
+        text = await readFile(join(root, "LICENSE"), "utf8");
+    } catch (e) {
+        throw missing(`it has no readable LICENSE file: ${describe(e)}`);
+    }
+    return folderPack(id, join(root, spec.dir), version, { spdx: spec.spdx, text }, false);
+}
+
+async function openCustom(opts: OpenPackOptions): Promise<Pack> {
+    if (opts.customDir === undefined)
+        throw new PackError("missing-dir", "custom", "the custom pack needs custom.dir");
+    const dir = resolve(opts.baseDir, opts.customDir);
+    let isDir = false;
+    try {
+        isDir = (await stat(dir)).isDirectory();
+    } catch {
+        // reported below
+    }
+    if (!isDir)
+        throw new PackError(
+            "missing-dir",
+            "custom",
+            `the custom icon folder ${dir} does not exist`,
+        );
+    return folderPack("custom", dir, null, null, true);
+}
+
+/** A pack over a folder of `<name>.svg` files; `strict` rejects a file whose name is not an icon name. */
+function folderPack(
+    id: PackId,
+    dir: string,
+    version: string | null,
+    license: PackLicense | null,
+    strict: boolean,
+): Pack {
+    // every `.svg` base name in the folder, exactly as spelled (so a case-insensitive file system
+    // cannot make `Calendar` read `calendar.svg`)
+    const files = async (): Promise<string[]> => {
+        let entries;
+        try {
+            entries = await readdir(dir, { withFileTypes: true });
+        } catch (e) {
+            if (id === "custom")
+                throw new PackError(
+                    "missing-dir",
+                    id,
+                    `the custom icon folder ${dir} cannot be read: ${describe(e)}`,
+                );
+            throw new PackError(
+                "missing-package",
+                id,
+                `the ${id} pack's icon folder ${dir} cannot be read: ${describe(e)}`,
+            );
+        }
+        return entries
+            .filter((e) => !e.isDirectory() && e.name.endsWith(".svg"))
+            .map((e) => e.name.slice(0, -".svg".length));
+    };
+    const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+    // `read` checks names against one listing per pack object: a whole pack is thousands of reads
+    let known: Promise<Set<string>> | undefined;
+    return {
+        id,
+        version,
+        license,
+        async list() {
+            const names = (await files()).sort(byCodeUnit);
+            if (strict) {
+                const bad = names.find((n) => !ICON_NAME.test(n));
+                if (bad !== undefined)
+                    throw new PackError(
+                        "bad-name",
+                        id,
+                        `${join(dir, `${bad}.svg`)}: "${bad}" is not a valid icon name (letters, digits, "-" and "_", starting with a letter or digit)`,
+                        bad,
+                    );
+            }
+            return names.filter((n) => ICON_NAME.test(n));
+        },
+        async read(name) {
+            if (!ICON_NAME.test(name))
+                throw new PackError(
+                    "bad-name",
+                    id,
+                    `"${name}" is not a valid icon name for the ${id} pack`,
+                    name,
+                );
+            const absent = (): PackError =>
+                new PackError("missing-icon", id, `the ${id} pack has no icon "${name}"`, name);
+            known ??= files().then((names) => new Set(names));
+            if (!(await known).has(name)) throw absent();
+            try {
+                return await readFile(join(dir, `${name}.svg`), "utf8");
+            } catch (e) {
+                if (errno(e) === "ENOENT") throw absent();
+                throw new PackError(
+                    "missing-icon",
+                    id,
+                    `the ${id} pack's icon "${name}" cannot be read: ${describe(e)}`,
+                    name,
+                );
+            }
+        },
+    };
+}

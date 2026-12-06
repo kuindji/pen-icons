@@ -12,6 +12,7 @@ export {
     WORK_BUDGET,
 } from "./draw.js";
 export type { Art, Dot, Line, P, Shape } from "./geom/types.js";
+export { ICON_NAME, PACK_IDS, type PackId } from "./packs/ids.js";
 export { SvgError, type SvgErrorCode } from "./svg/errors.js";
 export {
     DEFAULT_THRESHOLDS,
