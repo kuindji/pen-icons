@@ -87,6 +87,27 @@ export function drawIcon(req: DrawRequest): DrawnIcon {
     };
 }
 
+/**
+ * The drawing to show at `size` px: the one made for the smallest size at or above it, else the largest; the
+ * only drawing when the icon was drawn without sizes.
+ */
+export function pickDrawing(icon: DrawnIcon, size: number): Drawing {
+    let best: Drawing | undefined;
+    let largest: Drawing | undefined;
+    for (const d of icon.drawings) {
+        if (largest === undefined || (d.size ?? 0) > (largest.size ?? 0)) largest = d;
+        if (
+            d.size !== undefined &&
+            d.size >= size &&
+            (best?.size === undefined || d.size < best.size)
+        )
+            best = d;
+    }
+    const picked = best ?? largest;
+    if (picked === undefined) throw new RangeError(`${icon.pack}/${icon.name} has no drawing`);
+    return picked;
+}
+
 /** A standalone 24 × 24 SVG document around a drawing's body. */
 export function svgDocument(body: string): string {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${body}</svg>`;

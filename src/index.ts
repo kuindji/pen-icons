@@ -34,6 +34,7 @@ export {
     type Drawing,
     type DrawRequest,
     drawIcon,
+    pickDrawing,
     reprefixIds,
     svgDocument,
     validateSizes,
