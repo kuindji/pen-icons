@@ -80,6 +80,27 @@ describe("previewHtml", () => {
         }
     });
 
+    test("indices: labels of shapes sharing a centroid do not overlap", () => {
+        const rings =
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2">' +
+            '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>';
+        const row = rows(
+            previewHtml([previewItem(request("target", rings))], { title: "t", indices: true }),
+        )[0]!;
+        const labels = [...row.matchAll(/<text x="([^"]*)" y="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(
+            (m) => ({ label: m[3], x: Number(m[1]), y: Number(m[2]) }),
+        );
+        expect(labels.map((l) => l.label)).toEqual(["0", "1", "2"]);
+        // the first keeps its centroid; every pair is a line height (10 px) apart, all inside the 96 px panel
+        expect(labels[0]).toMatchObject({ x: 48, y: 48 });
+        for (const [i, a] of labels.entries()) {
+            expect(a.y).toBeGreaterThanOrEqual(5);
+            expect(a.y).toBeLessThanOrEqual(91);
+            for (const b of labels.slice(i + 1))
+                expect(Math.abs(a.x - b.x) >= 12 || Math.abs(a.y - b.y) >= 10).toBe(true);
+        }
+    });
+
     test("indices: a label per subpath at its centroid ×4, closed rings closed, open lines open", () => {
         const item = previewItem(request("sq", SQUARE_AND_LINE));
         expect(item.subpaths.map((s) => s.closed)).toEqual([true, false]);

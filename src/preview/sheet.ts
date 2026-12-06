@@ -11,6 +11,7 @@ import {
     pickDrawing,
     reprefixIds,
 } from "../draw.js";
+import type { P } from "../geom/types.js";
 import { importSvg, type SubpathInfo } from "../svg/import.js";
 
 export interface PreviewItem {
@@ -160,6 +161,32 @@ function bandHtml(drawings: RowDrawings, band: Band, item: PreviewItem): string 
     return `<div class="band ${band}">${groups.join("")}</div>`;
 }
 
+/** A label's box in panel px: labels closer than this on both axes overlap. */
+const LABEL_W = 12;
+const LABEL_H = 10;
+
+/**
+ * Where the label for a point at (x, y) goes: there, or the nearest line above or below it inside the panel that no
+ * earlier label takes (concentric shapes share a centroid). Records the place in `placed`.
+ */
+function labelAt(x: number, y: number, placed: P[]): P {
+    const free = (ty: number): boolean =>
+        placed.every((p) => Math.abs(p[0] - x) >= LABEL_W || Math.abs(p[1] - ty) >= LABEL_H);
+    const top = LABEL_H / 2,
+        bottom = PANEL - LABEL_H / 2;
+    const start = Math.min(bottom, Math.max(top, y));
+    let at: P = [x, start];
+    for (let k = 0; k <= 2 * (PANEL / LABEL_H); k++) {
+        const ty = start + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * LABEL_H;
+        if (ty >= top && ty <= bottom && free(ty)) {
+            at = [x, ty];
+            break;
+        }
+    }
+    placed.push(at);
+    return at;
+}
+
 function indicesHtml(subpaths: readonly SubpathInfo[]): string {
     const parts: string[] = [];
     for (const s of subpaths) {
@@ -167,10 +194,11 @@ function indicesHtml(subpaths: readonly SubpathInfo[]): string {
         const points = pts.map((p) => `${f(p[0] * PANEL_SCALE)},${f(p[1] * PANEL_SCALE)}`);
         parts.push(`<polyline class="r-${s.role}" points="${points.join(" ")}"/>`);
     }
-    for (const s of subpaths)
-        parts.push(
-            `<text x="${f(s.centroid[0] * PANEL_SCALE)}" y="${f(s.centroid[1] * PANEL_SCALE)}" class="r-${s.role}">${s.index}</text>`,
-        );
+    const placed: P[] = [];
+    for (const s of subpaths) {
+        const [x, y] = labelAt(s.centroid[0] * PANEL_SCALE, s.centroid[1] * PANEL_SCALE, placed);
+        parts.push(`<text x="${f(x)}" y="${f(y)}" class="r-${s.role}">${s.index}</text>`);
+    }
     return `<svg class="idx" width="${PANEL}" height="${PANEL}" viewBox="0 0 ${PANEL} ${PANEL}">${parts.join("")}</svg>`;
 }
 
