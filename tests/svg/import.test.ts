@@ -54,6 +54,15 @@ describe("importSvg", () => {
         expect(roles(run(lucide("settings")))).toEqual(["body", "line"]);
     });
 
+    test("a loop counts as closed when its end is within 0.05 of its start, by distance", () => {
+        const loop = (end: string): string[] =>
+            roles(run(svg(`<path d="M4 4H20V20H4L${end}" stroke="#000" fill="none"/>`)));
+        // 0.04 on each axis: about 0.057 away, so open
+        expect(loop("4.04 4.04")).toEqual(["line"]);
+        // 0.035 on each axis: about 0.049 away, so closed
+        expect(loop("4.035 4.035")).toEqual(["body"]);
+    });
+
     test("a small stroked square is a closed line", () => {
         const r = run(svg(`<path d="${square(11, 11, 2)}" stroke="#000" fill="none"/>`));
         expect(count(r.art)).toEqual({ bodies: 0, fills: 0, lines: 1, dots: 0 });

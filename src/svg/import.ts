@@ -74,8 +74,12 @@ interface Candidate {
     w: number;
 }
 
-const near = (a: P, b: P, eps: number): boolean =>
-    Math.abs(a[0] - b[0]) <= eps && Math.abs(a[1] - b[1]) <= eps;
+/** Within `eps` of each other (Euclidean distance, compared squared). */
+const near = (a: P, b: P, eps: number): boolean => {
+    const dx = a[0] - b[0],
+        dy = a[1] - b[1];
+    return dx * dx + dy * dy <= eps * eps;
+};
 
 /** The points as a closed ring: without a final point within `eps` of the first. */
 function ringOf(pts: readonly P[], eps: number): P[] {
