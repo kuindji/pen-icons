@@ -1,0 +1,297 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { base64ToUtf8 } from "../src/base64.js";
+import { main } from "../src/cli/main.js";
+import type { DrawRequest } from "../src/draw.js";
+import { PREVIEW_SIZES, type PreviewItem, previewHtml, previewItem } from "../src/preview/sheet.js";
+import { bindStyle } from "../src/styles/index.js";
+
+const repo = resolve(import.meta.dir, "..");
+const temps: string[] = [];
+afterAll(() => {
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+const lucide = (name: string): string =>
+    readFileSync(join(repo, "node_modules/lucide-static/icons", `${name}.svg`), "utf8");
+
+const SQUARE_AND_LINE =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2">' +
+    '<rect x="4" y="4" width="16" height="16"/><path d="M2 22 L22 22"/></svg>';
+
+function request(name: string, svg: string, sizes?: number[]): DrawRequest {
+    const req: DrawRequest = {
+        svg,
+        pack: "custom",
+        name,
+        style: bindStyle("pen", {}),
+        seed: "preview",
+        idPrefix: `pi-custom-${name}`,
+    };
+    if (sizes !== undefined) req.sizes = sizes;
+    return req;
+}
+
+/** The document's rows, in order: the markup from each row's opening tag to the next. */
+const rows = (html: string): string[] => html.split('<section class="row"').slice(1);
+const count = (s: string, re: RegExp): number => s.match(re)?.length ?? 0;
+
+/** Each `<svg …>…</svg>` in the document (they never nest). */
+const svgs = (html: string): string[] => html.match(/<svg[\s>][\s\S]*?<\/svg>/g) ?? [];
+
+describe("previewHtml", () => {
+    test("one row per item, 4 base drawings per band, 4 more per band when sized is set", () => {
+        const a = previewItem(request("a", lucide("calendar")));
+        const b = previewItem(request("b", lucide("settings"), [16, 24]));
+        expect(a.sized).toBeNull();
+        expect(b.sized).not.toBeNull();
+        expect(b.base?.drawings.map((d) => d.size)).toEqual([undefined]);
+        const html = previewHtml([a, b], { title: "t", indices: false });
+        const [ra, rb] = rows(html);
+        expect(rows(html)).toHaveLength(2);
+        for (const band of ["light", "dark"]) {
+            expect(count(ra!, new RegExp(`data-drawing="${band}-base-\\d+"`, "g"))).toBe(4);
+            expect(count(ra!, new RegExp(`data-drawing="${band}-sized-\\d+"`, "g"))).toBe(0);
+            expect(count(rb!, new RegExp(`data-drawing="${band}-base-\\d+"`, "g"))).toBe(4);
+            expect(count(rb!, new RegExp(`data-drawing="${band}-sized-\\d+"`, "g"))).toBe(4);
+            for (const size of PREVIEW_SIZES)
+                expect(ra!).toContain(`data-drawing="${band}-base-${size}" width="${size}"`);
+        }
+    });
+
+    test("indices: a label per subpath at its centroid ×4, closed rings closed, open lines open", () => {
+        const item = previewItem(request("sq", SQUARE_AND_LINE));
+        expect(item.subpaths.map((s) => s.closed)).toEqual([true, false]);
+        const html = previewHtml([item], { title: "t", indices: true });
+        const row = rows(html)[0]!;
+        expect(row).toContain('<text x="48" y="48"');
+        expect(row).toContain('<text x="48" y="88"');
+        const labels = [...row.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+        expect(labels).toEqual(["0", "1"]);
+        const lines = [...row.matchAll(/<polyline [^>]*points="([^"]*)"/g)].map((m) =>
+            m[1]!.split(" "),
+        );
+        expect(lines).toHaveLength(2);
+        const [square, open] = lines as [string[], string[]];
+        expect(square[0]).toBe(square[square.length - 1]!);
+        expect(square).toHaveLength(5);
+        expect(open[0]).not.toBe(open[open.length - 1]!);
+        // without indices, no panel
+        expect(previewHtml([item], { title: "t", indices: false })).not.toContain("<polyline");
+    });
+
+    test("ids are unique and every url(#…) resolves inside its own svg", () => {
+        const item = previewItem(request("cal", lucide("calendar"), [16, 24]));
+        const html = previewHtml([item, previewItem(request("ring", lucide("lock"), [16]))], {
+            title: "t",
+            indices: true,
+        });
+        expect(html).toContain("<clipPath");
+        const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]);
+        expect(ids.length).toBeGreaterThan(0);
+        expect(new Set(ids).size).toBe(ids.length);
+        let refs = 0;
+        for (const svg of svgs(html)) {
+            const own = new Set([...svg.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]));
+            for (const m of svg.matchAll(/url\(#([^)]*)\)/g)) {
+                refs++;
+                expect(own.has(m[1])).toBe(true);
+            }
+        }
+        expect(refs).toBe(count(html, /url\(#/g));
+        expect(refs).toBeGreaterThan(0);
+    });
+
+    test("the source is only a base64 data image of its UTF-8 bytes; scripts never become markup", () => {
+        const source =
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" onload="x()"><title>星 é</title>' +
+            '<script>alert(1)</script><path d="M4 4 L20 20" stroke="black" fill="none"/></svg>';
+        const item: PreviewItem = {
+            pack: "custom",
+            name: "star",
+            source,
+            base: null,
+            sized: null,
+            subpaths: [],
+            error: "refused",
+        };
+        const html = previewHtml([item], { title: "t", indices: true });
+        const m = html.match(/src="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]*)"/);
+        expect(m).not.toBeNull();
+        expect(base64ToUtf8(m![1]!)).toBe(source);
+        expect(html).not.toContain("<script");
+        expect(html).not.toContain("onload=");
+        expect(html).not.toContain("星");
+    });
+
+    test("names, titles and errors are escaped", () => {
+        const item: PreviewItem = {
+            pack: "custom",
+            name: "<b>",
+            source: null,
+            base: null,
+            sized: null,
+            subpaths: [],
+            error: "a & b",
+        };
+        const html = previewHtml([item], { title: "<i>x</i>", indices: false });
+        expect(html).not.toContain("<b>");
+        expect(html).not.toContain("<i>");
+        expect(html).toContain("&lt;b&gt;");
+        expect(html).toContain("a &amp; b");
+        expect(html).toContain("&lt;i&gt;x&lt;/i&gt;");
+    });
+
+    test("loads nothing: only data: sources, the website link, and # references", () => {
+        const html = previewHtml(
+            [
+                previewItem(request("cal", lucide("calendar"), [16])),
+                previewItem(request("sq", SQUARE_AND_LINE)),
+            ],
+            { title: "t", indices: true },
+        );
+        expect(html).toContain("https://pen-icons.bearingkind.com");
+        expect(html).toContain("Pen Icons");
+        for (const m of html.matchAll(/\s(src|href)="([^"]*)"/g))
+            expect(m[2]!.startsWith("data:") || m[2] === "https://pen-icons.bearingkind.com").toBe(
+                true,
+            );
+        expect(html.match(/url\((?!#)/g)).toBeNull();
+        expect(html).not.toMatch(/@import|<script|<link|<iframe|<object|<embed/i);
+    });
+});
+
+function project(files: Record<string, string>, packages: string[] | "all" = "all"): string {
+    const dir = mkdtempSync(join(tmpdir(), "pen-icons-preview-"));
+    temps.push(dir);
+    writeFileSync(join(dir, "package.json"), '{ "name": "app", "private": true }\n');
+    if (packages === "all") symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
+    else
+        for (const pkg of packages) {
+            mkdirSync(join(dir, "node_modules", pkg, ".."), { recursive: true });
+            symlinkSync(join(repo, "node_modules", pkg), join(dir, "node_modules", pkg));
+        }
+    for (const [name, content] of Object.entries(files)) {
+        mkdirSync(join(dir, name, ".."), { recursive: true });
+        writeFileSync(join(dir, name), content);
+    }
+    return dir;
+}
+
+async function run(argv: string[], cwd: string) {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(argv, { out: (l) => out.push(l), err: (l) => err.push(l) }, { cwd });
+    return { code, out, err };
+}
+
+const rowFor = (html: string, key: string): string | undefined =>
+    rows(html).find((r) => r.startsWith(` data-icon="${key}"`));
+
+describe("pen-icons preview", () => {
+    test("writes the sheet beside the config and exits 0", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({
+                icons: { lucide: ["calendar", "settings"] },
+                out: { dir: "icons", targets: ["svg"] },
+            }),
+        });
+        const r = await run(["preview"], dir);
+        expect(r.code).toBe(0);
+        const path = join(dir, "pen-icons-preview.html");
+        expect(r.out).toContain(path);
+        const html = readFileSync(path, "utf8");
+        expect(rows(html)).toHaveLength(2);
+        expect(rowFor(html, "lucide/calendar")).toBeDefined();
+        expect(rowFor(html, "lucide/settings")).toBeDefined();
+        // --out is relative to the working directory
+        const custom = await run(["preview", "--out", "sheet/p.html"], dir);
+        expect(custom.code).toBe(0);
+        expect(rows(readFileSync(join(dir, "sheet/p.html"), "utf8"))).toHaveLength(2);
+    });
+
+    test("a failed icon gets a row with its error beside the good one; exit 1", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({
+                icons: { custom: ["bad", "good"] },
+                custom: { dir: "src-icons" },
+                out: { dir: "icons", targets: ["svg"] },
+            }),
+            "src-icons/bad.svg":
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text x="2" y="20">A</text></svg>',
+            "src-icons/good.svg": SQUARE_AND_LINE,
+        });
+        const r = await run(["preview"], dir);
+        expect(r.code).toBe(1);
+        const html = readFileSync(join(dir, "pen-icons-preview.html"), "utf8");
+        expect(rows(html)).toHaveLength(2);
+        const bad = rowFor(html, "custom/bad")!;
+        expect(bad).toContain('class="error"');
+        expect(bad).toContain("text");
+        expect(bad).not.toContain("data-drawing=");
+        expect(rowFor(html, "custom/good")).toContain('data-drawing="light-base-16"');
+        expect(r.err.some((l) => l.startsWith("custom/bad: "))).toBe(true);
+    });
+
+    test("a pack that cannot open gets one row naming the install command; the others stay", async () => {
+        const dir = project(
+            {
+                "pen-icons.config.json": JSON.stringify({
+                    icons: { lucide: ["calendar"], tabler: "*" },
+                    out: { dir: "icons", targets: ["svg"] },
+                }),
+            },
+            ["lucide-static"],
+        );
+        const r = await run(["preview"], dir);
+        expect(r.code).toBe(1);
+        const html = readFileSync(join(dir, "pen-icons-preview.html"), "utf8");
+        expect(rows(html)).toHaveLength(2);
+        expect(rowFor(html, "lucide/calendar")).toContain('data-drawing="dark-base-32"');
+        const tabler = rowFor(html, "tabler")!;
+        expect(tabler).toContain("npm i -D @tabler/icons");
+    });
+
+    test("an override reaches the preview, its indices and generate alike", async () => {
+        const config = (overrides: object) =>
+            JSON.stringify({
+                icons: { lucide: ["calendar"] },
+                overrides,
+                out: { dir: "icons", targets: ["svg"] },
+            });
+        const plain = project({ "pen-icons.config.json": config({}) });
+        expect((await run(["preview", "--indices"], plain)).code).toBe(0);
+        const before = rowFor(
+            readFileSync(join(plain, "pen-icons-preview.html"), "utf8"),
+            "lucide/calendar",
+        )!;
+        expect(before).toContain("<clipPath");
+        expect(before).toContain('class="r-body"');
+
+        const dir = project({
+            "pen-icons.config.json": config({ "lucide/calendar": { hatch: "none" } }),
+        });
+        expect((await run(["preview", "--indices"], dir)).code).toBe(0);
+        const row = rowFor(
+            readFileSync(join(dir, "pen-icons-preview.html"), "utf8"),
+            "lucide/calendar",
+        )!;
+        expect(row).toContain("data-drawing=");
+        expect(row).not.toContain("<clipPath");
+        expect(row).not.toContain('class="r-body"');
+        expect(row).toContain("<polyline");
+        expect((await run(["generate"], dir)).code).toBe(0);
+        expect(readFileSync(join(dir, "icons/svg/lucide/calendar.svg"), "utf8")).not.toContain(
+            "<clipPath",
+        );
+    });
+
+    test("a config error exits 2", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({ icons: { lucide: ["calendar"] }, wat: 1 }),
+        });
+        expect((await run(["preview"], dir)).code).toBe(2);
+    });
+});

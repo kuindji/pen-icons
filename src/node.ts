@@ -1,4 +1,4 @@
-// pen-icons/node: the Node-only APIs (packs, config loading, generate).
+// pen-icons/node: the Node-only APIs (packs, config loading, generate, preview).
 
 export {
     openPack,
@@ -17,10 +17,12 @@ export {
     loadConfig,
 } from "./config/load.js";
 export {
+    type ConfiguredIcons,
     type Failure,
     generate,
     type GenerateOptions,
     type GenerateReport,
+    openConfiguredPacks,
 } from "./generate/run.js";
 export {
     applyOutputs,
@@ -28,4 +30,11 @@ export {
     OutputError,
     type OutputErrorReason,
 } from "./generate/write.js";
+export {
+    preview,
+    PREVIEW_FILE,
+    previewItems,
+    type PreviewOptions,
+    type PreviewReport,
+} from "./preview/run.js";
 export { PACKAGE_VERSION } from "./version.js";

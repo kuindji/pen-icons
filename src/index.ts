@@ -34,6 +34,7 @@ export {
     type Drawing,
     type DrawRequest,
     drawIcon,
+    importOptionsFor,
     pickDrawing,
     reprefixIds,
     svgDocument,
@@ -57,6 +58,7 @@ export {
 } from "./generate/targets.js";
 export type { Art, Dot, Line, P, Shape } from "./geom/types.js";
 export { mathBits } from "./math.js";
+export { PREVIEW_SIZES, type PreviewItem, previewHtml, previewItem } from "./preview/sheet.js";
 export { ICON_NAME, PACK_IDS, type PackId } from "./packs/ids.js";
 export { SvgError, type SvgErrorCode } from "./svg/errors.js";
 export {

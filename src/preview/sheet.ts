@@ -1,0 +1,178 @@
+// The preview contact sheet: every icon's source, its drawings at several pixel sizes on a light and a dark band,
+// and optionally its imported subpaths with their indices (core: one self-contained HTML document).
+
+import { utf8ToBase64 } from "../base64.js";
+import {
+    type DrawnIcon,
+    type DrawRequest,
+    drawIcon,
+    importOptionsFor,
+    pickDrawing,
+    reprefixIds,
+} from "../draw.js";
+import { importSvg, type SubpathInfo } from "../svg/import.js";
+
+export interface PreviewItem {
+    pack: string;
+    /** Empty for a row that reports a whole pack's failure. */
+    name: string;
+    /** The source SVG text; null when it could not be read. */
+    source: string | null;
+    /** Drawn without sizes. */
+    base: DrawnIcon | null;
+    /** Drawn with the config's sizes; null when the config has none. */
+    sized: DrawnIcon | null;
+    subpaths: SubpathInfo[];
+    error: string | null;
+}
+
+export const PREVIEW_SIZES: readonly number[] = [16, 20, 24, 32];
+
+const WEBSITE = "https://pen-icons.bearingkind.com";
+
+/** Pixel size of the index panel; the 24 box is drawn ×4. */
+const PANEL = 96;
+const PANEL_SCALE = PANEL / 24;
+
+const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The preview item for one icon: its subpaths, and its drawings without and (when `req` has sizes) with sizes. */
+export function previewItem(req: DrawRequest): PreviewItem {
+    const item: PreviewItem = {
+        pack: req.pack,
+        name: req.name,
+        source: req.svg,
+        base: null,
+        sized: null,
+        subpaths: [],
+        error: null,
+    };
+    try {
+        item.subpaths = importSvg(req.svg, importOptionsFor(req)).subpaths;
+        const { sizes, ...unsized } = req;
+        item.base = drawIcon(unsized);
+        if (sizes !== undefined) item.sized = drawIcon(req);
+    } catch (e) {
+        item.base = null;
+        item.sized = null;
+        item.error = describe(e);
+    }
+    return item;
+}
+
+const ESCAPES: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+};
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
+
+const f = (n: number): string => (Math.round(n * 100) / 100).toString();
+
+type Band = "light" | "dark";
+type Kind = "base" | "sized";
+
+function drawingsHtml(row: number, band: Band, kind: Kind, icon: DrawnIcon): string {
+    return PREVIEW_SIZES.map((size) => {
+        const d = pickDrawing(icon, size);
+        const body = reprefixIds(d.body, d.idPrefix, `r${row}-${band}-${kind}-${size}`);
+        return `<svg data-drawing="${band}-${kind}-${size}" width="${size}" height="${size}" viewBox="0 0 24 24">${body}</svg>`;
+    }).join("");
+}
+
+function bandHtml(row: number, band: Band, item: PreviewItem): string {
+    const groups: string[] = [];
+    if (item.base)
+        groups.push(`<div class="set">${drawingsHtml(row, band, "base", item.base)}</div>`);
+    if (item.sized)
+        groups.push(`<div class="set sized">${drawingsHtml(row, band, "sized", item.sized)}</div>`);
+    return `<div class="band ${band}">${groups.join("")}</div>`;
+}
+
+function indicesHtml(subpaths: readonly SubpathInfo[]): string {
+    const parts: string[] = [];
+    for (const s of subpaths) {
+        const pts = s.closed && s.pts.length > 0 ? [...s.pts, s.pts[0]!] : s.pts;
+        const points = pts.map((p) => `${f(p[0] * PANEL_SCALE)},${f(p[1] * PANEL_SCALE)}`);
+        parts.push(`<polyline class="r-${s.role}" points="${points.join(" ")}"/>`);
+    }
+    for (const s of subpaths)
+        parts.push(
+            `<text x="${f(s.centroid[0] * PANEL_SCALE)}" y="${f(s.centroid[1] * PANEL_SCALE)}" class="r-${s.role}">${s.index}</text>`,
+        );
+    return `<svg class="idx" width="${PANEL}" height="${PANEL}" viewBox="0 0 ${PANEL} ${PANEL}">${parts.join("")}</svg>`;
+}
+
+function rowHtml(row: number, item: PreviewItem, indices: boolean): string {
+    const key = item.name === "" ? item.pack : `${item.pack}/${item.name}`;
+    const source =
+        item.source === null
+            ? `<div class="src"></div>`
+            : `<div class="src"><img alt="" width="24" height="24" src="data:image/svg+xml;base64,${utf8ToBase64(item.source)}"></div>`;
+    const parts = [`<div class="name">${esc(key)}</div>`, source];
+    if (item.base || item.sized)
+        parts.push(bandHtml(row, "light", item), bandHtml(row, "dark", item));
+    if (indices && item.subpaths.length > 0) parts.push(indicesHtml(item.subpaths));
+    if (item.error !== null) parts.push(`<p class="error">${esc(item.error)}</p>`);
+    return `<section class="row" data-icon="${esc(key)}">${parts.join("")}</section>`;
+}
+
+const ROLES = ["body", "fill", "hole", "line", "dot", "ignored"] as const;
+
+const STYLE = `
+:root { color-scheme: light; font: 13px/1.4 system-ui, sans-serif; color: #1d1d1b; background: #ffffff; }
+body { margin: 16px; }
+header h1 { font-size: 18px; margin: 0 0 4px; }
+header p { margin: 0 0 12px; color: #5c5c58; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid #e4e3dd; }
+.name { width: 180px; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+.src { width: 24px; height: 24px; }
+.band { display: flex; gap: 16px; padding: 8px 12px; border-radius: 6px; }
+.band.light { background: #fafaf7; color: #1d1d1b; }
+.band.dark { background: #1b1c1e; color: #ecebe6; }
+.set { display: flex; align-items: flex-end; gap: 10px; }
+.set.sized { padding-left: 16px; border-left: 1px dashed currentColor; }
+.idx { background: #fafaf7; border: 1px solid #e4e3dd; }
+.idx polyline { fill: none; stroke-width: 1; }
+.idx text { font: 9px ui-monospace, monospace; text-anchor: middle; dominant-baseline: central; stroke: #fafaf7; stroke-width: 2px; paint-order: stroke; }
+.error { flex-basis: 100%; margin: 0; color: #b3261e; white-space: pre-wrap; }
+.key { padding: 0 4px; }
+.r-body { stroke: #1f6feb; fill: #1f6feb; color: #1f6feb; }
+.r-fill { stroke: #8250df; fill: #8250df; color: #8250df; }
+.r-hole { stroke: #bf8700; fill: #bf8700; color: #bf8700; }
+.r-line { stroke: #1a7f37; fill: #1a7f37; color: #1a7f37; }
+.r-dot { stroke: #cf222e; fill: #cf222e; color: #cf222e; }
+.r-ignored { stroke: #8c8c86; fill: #8c8c86; color: #8c8c86; }
+`;
+
+/** One self-contained HTML document: no scripts, nothing loaded but `data:` images. */
+export function previewHtml(
+    items: readonly PreviewItem[],
+    opts: { title: string; indices: boolean },
+): string {
+    const sizes = PREVIEW_SIZES.join(", ");
+    const sized = items.some((i) => i.sized !== null);
+    const legend = opts.indices
+        ? ` Index roles: ${ROLES.map((r) => `<span class="key r-${r}">${r}</span>`).join("")}.`
+        : "";
+    const rows = items.map((item, i) => rowHtml(i, item, opts.indices)).join("\n");
+    return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(opts.title)}</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<header>
+<h1>${esc(opts.title)}</h1>
+<p>Drawn by <a href="${WEBSITE}">Pen Icons</a>. Each row: the source at 24 px, then the drawing at ${sizes} px${sized ? ", then the drawing made for each configured size (right of the dashed line)" : ""}, on a light and a dark band.${legend}</p>
+</header>
+${rows}
+</body>
+</html>
+`;
+}

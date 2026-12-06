@@ -2,6 +2,7 @@
 
 import { resolve } from "node:path";
 import { loadConfig } from "../config/load.js";
+import type { ResolvedConfig } from "../config/schema.js";
 import { type DrawnIcon, drawIcon } from "../draw.js";
 import { openPack, type Pack } from "../packs/index.js";
 import { PACK_IDS, type PackId } from "../packs/ids.js";
@@ -37,25 +38,30 @@ export interface GenerateOptions {
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/**
- * Draws every configured icon and writes the outputs. Any failure means nothing is written or removed; the
- * report lists every failure. A config that cannot be loaded throws its ConfigError.
- */
-export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
-    const loaded = await loadConfig(opts.cwd, opts.configPath);
-    const { config } = loaded;
+export interface ConfiguredIcons {
+    /** The packs that opened. */
+    packs: Map<PackId, Pack>;
+    /** Every icon asked for in a pack that opened, `"*"` expanded, in PACK_IDS order. */
+    wanted: { pack: PackId; name: string }[];
+    /** A `pack` failure for each pack that could not be opened or listed. */
+    failures: Failure[];
+}
+
+/** Opens each pack the config lists icons from, relative to the config's directory, and lists its icons. */
+export async function openConfiguredPacks(
+    config: ResolvedConfig,
+    baseDir: string,
+): Promise<ConfiguredIcons> {
     const failures: Failure[] = [];
     const packs = new Map<PackId, Pack>();
     const wanted: { pack: PackId; name: string }[] = [];
+    const packOpts =
+        config.customDir === undefined ? { baseDir } : { baseDir, customDir: config.customDir };
     for (const id of PACK_IDS) {
         const list = config.icons[id];
         if (list === undefined) continue;
         let pack: Pack;
         try {
-            const packOpts =
-                config.customDir === undefined
-                    ? { baseDir: loaded.baseDir }
-                    : { baseDir: loaded.baseDir, customDir: config.customDir };
             pack = await openPack(id, packOpts);
             const names = list === "*" ? await pack.list() : list;
             for (const name of names) wanted.push({ pack: id, name });
@@ -65,6 +71,17 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         }
         packs.set(id, pack);
     }
+    return { packs, wanted, failures };
+}
+
+/**
+ * Draws every configured icon and writes the outputs. Any failure means nothing is written or removed; the
+ * report lists every failure. A config that cannot be loaded throws its ConfigError.
+ */
+export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
+    const loaded = await loadConfig(opts.cwd, opts.configPath);
+    const { config } = loaded;
+    const { packs, wanted, failures } = await openConfiguredPacks(config, loaded.baseDir);
     // every icon asked for: the explicit lists (whether or not their pack opened) and expanded "*" lists
     const generated = new Set(wanted.map((w) => `${w.pack}/${w.name}`));
     for (const id of PACK_IDS) {

@@ -61,12 +61,17 @@ export function validateSizes(raw: unknown): number[] | undefined {
     return [...new Set(sizes)].sort((a, b) => a - b);
 }
 
-export function drawIcon(req: DrawRequest): DrawnIcon {
-    const sizes = validateSizes(req.sizes);
+/** The importer's options for a request: the style's line width, the hatch override, the thresholds. */
+export function importOptionsFor(req: DrawRequest): ImportOptions {
     const opts: ImportOptions = { lineWidth: req.style.lineWidth };
     if (req.hatch !== undefined) opts.hatch = req.hatch;
     if (req.thresholds !== undefined) opts.thresholds = req.thresholds;
-    const { art } = importSvg(req.svg, opts);
+    return opts;
+}
+
+export function drawIcon(req: DrawRequest): DrawnIcon {
+    const sizes = validateSizes(req.sizes);
+    const { art } = importSvg(req.svg, importOptionsFor(req));
     const list: (number | undefined)[] = sizes ?? [undefined];
     for (const size of list) {
         const work = req.style.work(art, size);

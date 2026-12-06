@@ -1,10 +1,11 @@
-// The `pen-icons` command line: `generate` and `tune` (Node). Importing this module runs nothing.
+// The `pen-icons` command line: `generate`, `preview` and `tune` (Node). Importing this module runs nothing.
 
 import { parseArgs } from "node:util";
 import { ConfigError } from "../config/errors.js";
 import { loadConfig } from "../config/load.js";
 import { encodeTuneUrl, TUNE_URL, tunePayload } from "../config/url.js";
 import { type Failure, generate } from "../generate/run.js";
+import { preview } from "../preview/run.js";
 import { PACKAGE_VERSION } from "../version.js";
 import { openUrl } from "./open-url.js";
 
@@ -19,6 +20,9 @@ const USAGE = `Usage:
   pen-icons generate [--config <file>] [--check]
       Draw the configured icons into out.dir. --check writes nothing and exits 1 when
       anything differs.
+  pen-icons preview [--config <file>] [--out <file>] [--indices]
+      Write an HTML sheet of the configured icons at 16, 20, 24 and 32 px, light and dark
+      (default pen-icons-preview.html beside the config). --indices shows each subpath's index.
   pen-icons tune [--config <file>] [--url <base>] [--no-open]
       Open the web configurator with this config's style, settings, seed and icons.
   pen-icons --help | --version`;
@@ -26,6 +30,8 @@ const USAGE = `Usage:
 const OPTIONS = {
     config: { type: "string" },
     check: { type: "boolean" },
+    out: { type: "string" },
+    indices: { type: "boolean" },
     url: { type: "string" },
     "no-open": { type: "boolean" },
     help: { type: "boolean", short: "h" },
@@ -35,6 +41,7 @@ const OPTIONS = {
 /** Which options each command accepts. */
 const ALLOWED: Record<string, readonly string[]> = {
     generate: ["config", "check"],
+    preview: ["config", "out", "indices"],
     tune: ["config", "url", "no-open"],
 };
 
@@ -71,6 +78,27 @@ async function runGenerate(cwd: string, config: string | undefined, check: boole
         return 1;
     }
     return 0;
+}
+
+async function runPreview(
+    cwd: string,
+    config: string | undefined,
+    out: string | undefined,
+    indices: boolean,
+    io: Io,
+) {
+    const opts: Parameters<typeof preview>[0] = { cwd, indices };
+    if (config !== undefined) opts.configPath = config;
+    if (out !== undefined) opts.outPath = out;
+    const report = await preview(opts);
+    const failed = report.items.filter((i) => i.error !== null);
+    for (const item of failed)
+        io.err(`${item.name === "" ? item.pack : `${item.pack}/${item.name}`}: ${item.error}`);
+    io.out(
+        `${plural(report.items.length - failed.length, "icon")} drawn${failed.length > 0 ? `, ${plural(failed.length, "failure")}` : ""}`,
+    );
+    io.out(report.path);
+    return failed.length > 0 ? 1 : 0;
 }
 
 async function runTune(
@@ -138,6 +166,8 @@ export async function main(argv: string[], io: Io, opts: MainOptions = {}): Prom
     try {
         if (command === "generate")
             return await runGenerate(cwd, values.config, values.check === true, io);
+        if (command === "preview")
+            return await runPreview(cwd, values.config, values.out, values.indices === true, io);
         const open = values["no-open"] === true ? undefined : (opts.open ?? openUrl);
         return await runTune(cwd, values.config, values.url, open, io);
     } catch (e) {
