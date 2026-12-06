@@ -80,6 +80,18 @@ describe("previewHtml", () => {
         }
     });
 
+    test("a bad hatch index fails the row but still shows the indices to pick from", () => {
+        const req = { ...request("sq", SQUARE_AND_LINE), hatch: [7] };
+        const item = previewItem(req);
+        expect(item.error).toContain("hatch index 7");
+        expect(item.base).toBeNull();
+        expect(item.subpaths.map((s) => [s.index, s.role])).toEqual([
+            [0, "body"],
+            [1, "line"],
+        ]);
+        expect(rows(previewHtml([item], { title: "t", indices: true }))[0]).toContain("<polyline");
+    });
+
     test("indices: labels of shapes sharing a centroid do not overlap", () => {
         const rings =
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2">' +

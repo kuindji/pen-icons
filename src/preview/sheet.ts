@@ -12,6 +12,7 @@ import {
     reprefixIds,
 } from "../draw.js";
 import type { P } from "../geom/types.js";
+import { SvgError } from "../svg/errors.js";
 import { importSvg, type SubpathInfo } from "../svg/import.js";
 
 export interface PreviewItem {
@@ -77,6 +78,15 @@ export function previewItem(req: DrawRequest): PreviewItem {
         item.subpaths = importSvg(req.svg, importOptionsFor(req)).subpaths;
     } catch (e) {
         item.error = describe(e);
+        // a bad override index: show the indices without the override, so the right one can be picked
+        if (e instanceof SvgError && e.code === "bad-override" && req.hatch !== undefined) {
+            const { hatch: _, ...plain } = req;
+            try {
+                item.subpaths = importSvg(req.svg, importOptionsFor(plain)).subpaths;
+            } catch {
+                // the error above stands
+            }
+        }
         return item;
     }
     const { sizes, ...unsized } = req;
