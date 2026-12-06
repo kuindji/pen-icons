@@ -1,0 +1,43 @@
+// Settings validation shared by styles: a nested object of numbers merged over defaults, each within a range.
+
+import { ConfigError } from "../config/errors.js";
+
+/** A settings shape (numbers, or nested groups of them) with `[min, max]` (inclusive) in place of each number. */
+export type RangeTree<T> = {
+    readonly [K in keyof T]: T[K] extends number ? readonly [number, number] : RangeTree<T[K]>;
+};
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** `raw` (an object, or undefined for none) merged over `defaults`. Unknown keys, non-numbers and numbers out of range throw. */
+export function mergeNumbers<T extends object>(
+    raw: unknown,
+    defaults: T,
+    ranges: RangeTree<T>,
+    path: string,
+): T {
+    if (raw === undefined) return structuredClone(defaults);
+    if (!isRecord(raw)) throw new ConfigError(path, "must be an object");
+    const defs = defaults as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(raw))
+        if (!Object.hasOwn(defs, key))
+            throw new ConfigError(`${path}.${key}`, "is not a known setting");
+    for (const key of Object.keys(defs)) {
+        const def = defs[key];
+        const range = (ranges as Record<string, unknown>)[key];
+        const value = raw[key];
+        const at = `${path}.${key}`;
+        if (typeof def === "number") {
+            const [min, max] = range as readonly [number, number];
+            if (value === undefined) out[key] = def;
+            else if (typeof value !== "number" || !Number.isFinite(value))
+                throw new ConfigError(at, "must be a number");
+            else if (value < min || value > max)
+                throw new ConfigError(at, `must be between ${min} and ${max}`);
+            else out[key] = value;
+        } else out[key] = mergeNumbers(value, def as object, range as RangeTree<object>, at);
+    }
+    return out as T;
+}
