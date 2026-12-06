@@ -152,7 +152,7 @@ Everything left of the targets is the core and is pure.
 Keep BearingKind's `Art` shape (`geom.ts`): `bodies` (outlined twice and
 hatched), `fills` (solid ink), `lines` (open or closed strokes, optional
 width), `dots`, `clear` and `over` (masked layering), `wk` (line-width
-factor). All coordinates in a 24-unit box. The importer is the only new
+factor), `hatch` (the fraction of each body hatched, in place of the pen's). All coordinates in a 24-unit box. The importer is the only new
 producer; the renderer port consumes it unchanged.
 
 ### Pen style
@@ -175,10 +175,12 @@ clipped to each body and to the shaded fraction of its bounding box. Its
 | `hatch.opacity` | 0.7 |
 | `hatch.coverage` (`frac`) | 0.55 |
 
-Parity: the port follows `render.ts` as of BearingKind commit `471ce1ab4`
-(its last change: `second: 0` and `hatch.frac: 0` skip the second pass and
-the hatching, `lineScale` scales lines that set their own width, and an
-optional pen `name` joins the ids). The port replaces `Math.hypot`,
+Parity: the port follows `render.ts` as of BearingKind commit `5fe4dc210`
+(moved from `471ce1ab4` when the port landed; since `471ce1ab4`, `second: 0`
+and `hatch.frac: 0` skip the second pass and the hatching, `lineScale` scales
+lines that set their own width, an optional pen `name` joins the ids, an
+`Art`'s own `hatch` replaces the pen's fraction, and `iconBody` takes a seed
+apart from the id). The port replaces `Math.hypot`,
 `Math.cos` and `Math.sin` with the portable math below, so its output can
 differ from `render.ts` in the last digit of a coordinate or, rarely, in the
 number of resampled segments. The parity test compares the two on fixture
