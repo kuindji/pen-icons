@@ -1,0 +1,292 @@
+// SVG text to the renderer's geometry: each subpath becomes a hatched body, a solid fill, a line, a dot or nothing.
+
+import { centroid, insideRing, ringsCross, signedArea } from "../geom/polygon.js";
+import type { Art, Dot, Line, P, Shape } from "../geom/types.js";
+import { SvgError } from "./errors.js";
+import { type FilledRegion, MAX_FILL_VERTICES, resolveFill } from "./fill.js";
+import type { Subpath } from "./path.js";
+import { collectShapes, type SourceShape } from "./shapes.js";
+
+/** Which subpaths are hatched bodies: none, every eligible one, or those listed by index. */
+export type HatchOverride = "none" | "all" | readonly number[];
+
+export interface ImportThresholds {
+    /** Smallest area (box units²) of a closed ring or filled region drawn as a body. */
+    bodyArea: number;
+    /** Largest radius of a circle drawn as a dot. */
+    dotRadius: number;
+}
+
+/** Provisional: tuned on the preview sheet. */
+export const DEFAULT_THRESHOLDS: ImportThresholds = { bodyArea: 12, dotRadius: 1.25 };
+
+export interface ImportOptions {
+    /** The style's width for a source stroke of 2. */
+    lineWidth: number;
+    hatch?: HatchOverride;
+    thresholds?: ImportThresholds;
+}
+
+export interface SubpathInfo {
+    /** Counts every subpath of every shape in document order, from 0. */
+    index: number;
+    element: string;
+    closed: boolean;
+    role: "body" | "line" | "fill" | "dot" | "hole" | "ignored";
+    centroid: P;
+    /** In the 24 box; a closed ring does not repeat its first point. */
+    pts: P[];
+}
+
+export interface ImportResult {
+    art: Art;
+    subpaths: SubpathInfo[];
+}
+
+/** Points closer than this are the same point. */
+const SAME_POINT = 1e-9;
+/** An open subpath whose end is this close to its start is closed. */
+const RETURNS = 1e-6;
+/** Filled area below this is none. */
+const NO_AREA = 1e-6;
+
+/** A filled region, with source indices counted over the whole icon. */
+interface RegionItem {
+    key: number;
+    shape: Shape;
+    outer: P[];
+    holes: P[][];
+    area: number;
+    sources: number[];
+}
+
+/** A stroked closed subpath: a body or a closed line. */
+interface Candidate {
+    index: number;
+    ring: P[];
+    area: number;
+    w: number;
+}
+
+const near = (a: P, b: P, eps: number): boolean =>
+    Math.abs(a[0] - b[0]) <= eps && Math.abs(a[1] - b[1]) <= eps;
+
+/** The subpath's points as a closed ring: without a final point repeating the first. */
+function ringOf(pts: readonly P[]): P[] {
+    const first = pts[0],
+        last = pts[pts.length - 1];
+    return pts.length > 1 && first && last && near(first, last, RETURNS)
+        ? pts.slice(0, -1)
+        : [...pts];
+}
+
+/** True when an open subpath ends where it starts: drawn, it is a closed loop. */
+function returnsToStart(sp: Subpath): boolean {
+    const first = sp.pts[0],
+        last = sp.pts[sp.pts.length - 1];
+    return (
+        sp.pts.length > 2 && first !== undefined && last !== undefined && near(first, last, RETURNS)
+    );
+}
+
+const regionArea = (g: FilledRegion): number =>
+    Math.abs(signedArea(g.outer)) - g.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0);
+
+/** True when `ring` lies wholly inside the ink of the body with contour `outer` and `holes`. */
+function insideInk(ring: readonly P[], outer: readonly P[], holes: readonly P[][]): boolean {
+    for (const v of ring) {
+        if (!insideRing(v, outer)) return false;
+        if (holes.some((h) => insideRing(v, h))) return false;
+    }
+    return !ringsCross(ring, outer) && !holes.some((h) => ringsCross(ring, h));
+}
+
+export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
+    const thresholds = opts.thresholds ?? DEFAULT_THRESHOLDS;
+    const shapes = collectShapes(svgText);
+    const infos: SubpathInfo[] = [];
+    const dots: { key: number; dot: Dot }[] = [];
+    const lines: { key: number; line: Line }[] = [];
+    const regions: RegionItem[] = [];
+    const candidates: Candidate[] = [];
+    let fillVertices = 0;
+
+    const info = (i: number): SubpathInfo => infos[i]!;
+
+    /** One stroked subpath: a line, a dot, a body candidate or nothing. */
+    const stroke = (i: number, sp: Subpath, shape: SourceShape, w: number): void => {
+        const si = info(i);
+        if (!sp.drawn) return;
+        const first = sp.pts[0];
+        if (first === undefined) return;
+        if (sp.pts.every((p) => near(p, first, SAME_POINT))) {
+            if (shape.paint.lineCap !== "butt") {
+                dots.push({ key: i, dot: [first[0], first[1], w / 2] });
+                si.role = "dot";
+            }
+            return;
+        }
+        const closed = sp.closed || returnsToStart(sp);
+        si.closed = closed;
+        if (!closed) {
+            lines.push({ key: i, line: { pts: sp.pts.map((p): P => [p[0], p[1]]), w } });
+            si.role = "line";
+            return;
+        }
+        candidates.push({ index: i, ring: si.pts, area: Math.abs(signedArea(si.pts)), w });
+    };
+
+    for (const shape of shapes) {
+        const base = infos.length;
+        const { paint } = shape;
+        const w = (paint.strokeWidth / 2) * opts.lineWidth;
+        shape.subpaths.forEach((sp, k) => {
+            const closed = sp.closed || returnsToStart(sp);
+            const pts = closed ? ringOf(sp.pts) : sp.pts.map((p): P => [p[0], p[1]]);
+            infos.push({
+                index: base + k,
+                element: shape.element,
+                closed: sp.closed,
+                role: "ignored",
+                centroid: centroid(pts),
+                pts,
+            });
+        });
+
+        if (shape.circle && shape.circle.r <= thresholds.dotRadius) {
+            const { cx, cy, r } = shape.circle;
+            dots.push({ key: base, dot: [cx, cy, paint.fill ? r : r + w / 2] });
+            for (let k = 0; k < shape.subpaths.length; k++) info(base + k).role = "dot";
+            continue;
+        }
+
+        const strokeAll = (): void => {
+            if (paint.stroke) shape.subpaths.forEach((sp, k) => stroke(base + k, sp, shape, w));
+        };
+        if (!paint.fill) {
+            strokeAll();
+            continue;
+        }
+
+        const rings = shape.subpaths.map((sp) => ringOf(sp.pts));
+        const filled = resolveFill(rings, paint.fillRule, MAX_FILL_VERTICES - fillVertices);
+        for (const g of filled)
+            fillVertices += g.outer.length + g.holes.reduce((s, h) => s + h.length, 0);
+        const areas = filled.map(regionArea);
+        if (areas.reduce((s, a) => s + a, 0) < NO_AREA) {
+            strokeAll();
+            continue;
+        }
+
+        filled.forEach((g, n) => {
+            const sources = g.outerSources.map((s) => base + s);
+            regions.push({
+                key: sources[0] ?? base,
+                shape: g.holes.length ? [g.outer, ...g.holes] : g.outer,
+                outer: g.outer,
+                holes: g.holes,
+                area: areas[n]!,
+                sources,
+            });
+        });
+        for (let k = 0; k < rings.length; k++) {
+            const si = info(base + k);
+            si.closed = true;
+            si.pts = rings[k]!;
+            si.centroid = centroid(si.pts);
+            if (filled.some((g) => g.outerSources.includes(k))) si.role = "fill";
+            else if (filled.some((g) => g.holeSources.includes(k))) si.role = "hole";
+        }
+        // a stroked subpath that adds no filled area of its own is drawn by its stroke
+        if (paint.stroke)
+            shape.subpaths.forEach((sp, k) => {
+                const alone = resolveFill(
+                    [rings[k]!],
+                    paint.fillRule,
+                    MAX_FILL_VERTICES - fillVertices,
+                );
+                if (alone.some((g) => regionArea(g) >= NO_AREA)) return;
+                const si = info(base + k);
+                si.role = "ignored";
+                si.closed = sp.closed;
+                si.pts = sp.closed || returnsToStart(sp) ? ringOf(sp.pts) : sp.pts;
+                si.centroid = centroid(si.pts);
+                stroke(base + k, sp, shape, w);
+            });
+    }
+
+    // which regions and candidates are bodies
+    const hatch = opts.hatch;
+    const regionBody: boolean[] = [];
+    const candidateBody: boolean[] = [];
+    if (hatch === "none") {
+        regions.forEach(() => regionBody.push(false));
+        candidates.forEach(() => candidateBody.push(false));
+    } else if (hatch === "all") {
+        regions.forEach(() => regionBody.push(true));
+        candidates.forEach(() => candidateBody.push(true));
+    } else if (hatch !== undefined) {
+        const eligible = new Set<number>(candidates.map((c) => c.index));
+        for (const g of regions) for (const s of g.sources) eligible.add(s);
+        for (const i of hatch)
+            if (!eligible.has(i))
+                throw new SvgError(
+                    "bad-override",
+                    i >= 0 && i < infos.length && Number.isInteger(i)
+                        ? `hatch index ${i} is not a closed ring or filled region`
+                        : `hatch index ${i} is out of range (0…${infos.length - 1})`,
+                );
+        const listed = new Set(hatch);
+        for (const g of regions) regionBody.push(g.sources.some((s) => listed.has(s)));
+        for (const c of candidates) candidateBody.push(listed.has(c.index));
+    } else {
+        const accepted: { outer: P[]; holes: P[][] }[] = [];
+        for (const g of regions) {
+            const body = g.area >= thresholds.bodyArea;
+            regionBody.push(body);
+            if (body) accepted.push({ outer: g.outer, holes: g.holes });
+        }
+        const order = candidates
+            .map((_, n) => n)
+            .sort((a, b) => {
+                const d = candidates[b]!.area - candidates[a]!.area;
+                return d !== 0 ? d : candidates[a]!.index - candidates[b]!.index;
+            });
+        for (const n of order) candidateBody[n] = false;
+        for (const n of order) {
+            const c = candidates[n]!;
+            if (c.area < thresholds.bodyArea) continue;
+            if (accepted.some((b) => insideInk(c.ring, b.outer, b.holes))) continue;
+            candidateBody[n] = true;
+            accepted.push({ outer: c.ring, holes: [] });
+        }
+    }
+
+    const bodies: { key: number; shape: Shape }[] = [];
+    const fills: { key: number; shape: Shape }[] = [];
+    regions.forEach((g, n) => {
+        if (regionBody[n]) {
+            bodies.push({ key: g.key, shape: g.shape });
+            for (const s of g.sources) info(s).role = "body";
+        } else fills.push({ key: g.key, shape: g.shape });
+    });
+    candidates.forEach((c, n) => {
+        const si = info(c.index);
+        if (candidateBody[n]) {
+            bodies.push({ key: c.index, shape: c.ring });
+            si.role = "body";
+        } else {
+            lines.push({ key: c.index, line: { pts: c.ring, w: c.w, closed: true } });
+            si.role = "line";
+        }
+    });
+
+    const sorted = <T extends { key: number }>(items: T[]): T[] =>
+        [...items].sort((a, b) => a.key - b.key);
+    const art: Art = {};
+    if (bodies.length) art.bodies = sorted(bodies).map((b) => b.shape);
+    if (fills.length) art.fills = sorted(fills).map((f) => f.shape);
+    if (lines.length) art.lines = sorted(lines).map((l) => l.line);
+    if (dots.length) art.dots = sorted(dots).map((d) => d.dot);
+    return { art, subpaths: infos };
+}

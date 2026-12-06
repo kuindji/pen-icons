@@ -1,0 +1,197 @@
+import { describe, expect, test } from "bun:test";
+import type { P } from "../../src/geom/types.js";
+import { SvgError } from "../../src/svg/errors.js";
+import { type FilledRegion, resolveFill } from "../../src/svg/fill.js";
+
+/** An axis-aligned rectangle, clockwise in SVG's y-down coordinates (positive shoelace area). */
+const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+];
+const reversed = (r: P[]): P[] => [...r].reverse();
+
+const shoelace = (r: readonly P[]): number => {
+    let a = 0;
+    for (let i = 0; i < r.length; i++) {
+        const p = r[i]!,
+            q = r[(i + 1) % r.length]!;
+        a += p[0] * q[1] - q[0] * p[1];
+    }
+    return a / 2;
+};
+const filledArea = (g: FilledRegion): number =>
+    Math.abs(shoelace(g.outer)) - g.holes.reduce((s, h) => s + Math.abs(shoelace(h)), 0);
+const totalArea = (gs: FilledRegion[]): number => gs.reduce((s, g) => s + filledArea(g), 0);
+const near = (a: number, b: number): void => expect(Math.abs(a - b)).toBeLessThan(1e-6);
+const minX = (g: FilledRegion): number => Math.min(...g.outer.map((p) => p[0]));
+
+describe("resolveFill", () => {
+    test("evenodd square with a square hole", () => {
+        const gs = resolveFill([rect(2, 2, 22, 22), rect(8, 8, 16, 16)], "evenodd");
+        expect(gs.length).toBe(1);
+        expect(gs[0]!.holes.length).toBe(1);
+        near(totalArea(gs), 400 - 64);
+        expect(gs[0]!.outerSources).toEqual([0]);
+        expect(gs[0]!.holeSources).toEqual([1]);
+    });
+
+    test("nonzero, same direction: no hole", () => {
+        const gs = resolveFill([rect(2, 2, 22, 22), rect(8, 8, 16, 16)], "nonzero");
+        expect(gs.length).toBe(1);
+        expect(gs[0]!.holes.length).toBe(0);
+        near(totalArea(gs), 400);
+    });
+
+    test("nonzero, opposite direction: a hole", () => {
+        const gs = resolveFill([rect(2, 2, 22, 22), reversed(rect(8, 8, 16, 16))], "nonzero");
+        expect(gs.length).toBe(1);
+        expect(gs[0]!.holes.length).toBe(1);
+        near(totalArea(gs), 336);
+    });
+
+    test("three concentric rings +, +, − under nonzero: all filled", () => {
+        const gs = resolveFill(
+            [rect(2, 2, 22, 22), rect(5, 5, 19, 19), reversed(rect(8, 8, 16, 16))],
+            "nonzero",
+        );
+        expect(gs.length).toBe(1);
+        expect(gs[0]!.holes.length).toBe(0);
+        near(totalArea(gs), 400);
+    });
+
+    test("square, hole, island under evenodd: two regions", () => {
+        const gs = resolveFill(
+            [rect(2, 2, 22, 22), rect(6, 6, 18, 18), rect(10, 10, 14, 14)],
+            "evenodd",
+        );
+        expect(gs.length).toBe(2);
+        near(totalArea(gs), 400 - 144 + 16);
+        const island = gs.find((g) => g.holes.length === 0)!;
+        expect(island.outerSources).toEqual([2]);
+    });
+
+    test("overlapping squares of opposite orientation under nonzero: the overlap is empty", () => {
+        const gs = resolveFill([rect(2, 2, 14, 14), reversed(rect(10, 10, 22, 22))], "nonzero");
+        near(totalArea(gs), 2 * (144 - 16));
+        expect(gs.length).toBeGreaterThan(0);
+        for (const g of gs) expect(g.outerSources).toEqual([0, 1]);
+    });
+
+    test("overlapping squares of the same orientation: their union", () => {
+        const gs = resolveFill([rect(2, 2, 14, 14), rect(10, 10, 22, 22)], "nonzero");
+        expect(gs.length).toBe(1);
+        near(totalArea(gs), 144 + 144 - 16);
+        expect(gs[0]!.outerSources).toEqual([0, 1]);
+    });
+
+    test("a ring traced twice under evenodd: nothing", () => {
+        const r = rect(2, 2, 22, 22);
+        expect(resolveFill([r, r], "evenodd")).toEqual([]);
+        expect(resolveFill([[...r, ...r]], "evenodd")).toEqual([]);
+    });
+
+    for (const rule of ["nonzero", "evenodd"] as const)
+        test(`a figure-eight under ${rule}: two simple regions`, () => {
+            const gs = resolveFill(
+                [
+                    [
+                        [2, 2],
+                        [22, 22],
+                        [2, 22],
+                        [22, 2],
+                    ],
+                ],
+                rule,
+            );
+            expect(gs.length).toBe(2);
+            for (const g of gs) {
+                near(filledArea(g), 100);
+                const keys = g.outer.map((p) => `${p[0]},${p[1]}`);
+                expect(new Set(keys).size).toBe(keys.length);
+                expect(g.outerSources).toEqual([0]);
+            }
+        });
+
+    test("a cross of opposite winding under nonzero: four arms, the horizontal ring in all", () => {
+        const gs = resolveFill([rect(2, 9, 22, 15), reversed(rect(9, 2, 15, 22))], "nonzero");
+        expect(gs.length).toBe(4);
+        near(totalArea(gs), 4 * 7 * 6);
+        for (const g of gs) {
+            expect(g.holes.length).toBe(0);
+            expect(g.outerSources).toEqual([0, 1]);
+        }
+    });
+
+    test("squares touching only at a corner are not each other's sources", () => {
+        const gs = resolveFill([rect(2, 2, 10, 10), rect(10, 10, 18, 18)], "nonzero");
+        const a = gs.find((g) => minX(g) === 2)!;
+        expect(a.outerSources).toEqual([0]);
+        const b = gs.find((g) => minX(g) === 10)!;
+        expect(b.outerSources).toEqual([1]);
+    });
+
+    test("a sliver cut off a triangle keeps the triangle as its source", () => {
+        const e = 2 ** -20;
+        const tri: P[] = [
+            [0, 12],
+            [20, 5 + e],
+            [20, 19 - e],
+        ];
+        const gs = resolveFill([tri, rect(1, 0, 2, 24)], "evenodd");
+        const left = gs.find((g) => minX(g) === 0)!;
+        expect(left.outerSources).toContain(0);
+    });
+
+    test("a ring contributing only the middle of a merged edge is a source", () => {
+        const gs = resolveFill([rect(2, 2, 12, 12), rect(4, 2, 8, 7)], "nonzero");
+        expect(gs.length).toBe(1);
+        near(totalArea(gs), 100);
+        expect(gs[0]!.outerSources).toEqual([0, 1]);
+    });
+
+    const tooComplex = (f: () => unknown): void => {
+        let err: unknown;
+        try {
+            f();
+        } catch (e) {
+            err = e;
+        }
+        expect(err).toBeInstanceOf(SvgError);
+        expect((err as SvgError).code).toBe("too-complex");
+    };
+
+    /** k thin horizontal and k thin vertical strips under evenodd: a lattice touching itself at every corner. */
+    const lattice = (k: number): P[][] => {
+        const rings: P[][] = [];
+        for (let i = 0; i < k; i++) {
+            const t = 2 + (i * 20) / k;
+            rings.push(rect(2, t, 22, t + 0.1), rect(t, 2, t + 0.1, 22));
+        }
+        return rings;
+    };
+
+    test("more than 20 000 output vertices is too complex", () => {
+        // 80 × 80 strips: about 51 000 vertices, refused before the slow self-touch split
+        tooComplex(() => resolveFill(lattice(80), "evenodd"));
+        const star: P[] = [];
+        for (let i = 0; i < 400; i++) {
+            const a = (2 * Math.PI * i) / 400,
+                r = i % 2 ? 9 : 10;
+            star.push([12 + r * Math.cos(a), 12 + r * Math.sin(a)]);
+        }
+        tooComplex(() => resolveFill([star], "nonzero", 399));
+        expect(resolveFill([star], "nonzero", 400).length).toBe(1);
+    });
+
+    test("a contour touching itself is split into simple ones, up to a limit", () => {
+        const gs = resolveFill(lattice(16), "evenodd");
+        for (const g of gs)
+            for (const c of [g.outer, ...g.holes]) {
+                const keys = c.map((p) => `${p[0]},${p[1]}`);
+                expect(new Set(keys).size).toBe(keys.length);
+            }
+        tooComplex(() => resolveFill(lattice(24), "evenodd"));
+    });
+});
