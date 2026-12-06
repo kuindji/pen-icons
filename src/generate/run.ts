@@ -74,14 +74,20 @@ export async function openConfiguredPacks(
     return { packs, wanted, failures };
 }
 
-/**
- * Draws every configured icon and writes the outputs. Any failure means nothing is written or removed; the
- * report lists every failure. A config that cannot be loaded throws its ConfigError.
- */
-export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
-    const loaded = await loadConfig(opts.cwd, opts.configPath);
-    const { config } = loaded;
-    const { packs, wanted, failures } = await openConfiguredPacks(config, loaded.baseDir);
+export interface IconChecks {
+    /** An `icon` failure for each override of an icon that is not among the generated icons. */
+    stray: Failure[];
+    /** Per icon (`<pack>/<name>`): why its outputs cannot be written (names that clash or are too long). */
+    byIcon: Map<string, string>;
+}
+
+/** The failures `generate` finds before reading any icon. */
+export function checkConfiguredIcons(
+    config: ResolvedConfig,
+    icons: Pick<ConfiguredIcons, "packs" | "wanted">,
+): IconChecks {
+    const { packs, wanted } = icons;
+    const stray: Failure[] = [];
     // every icon asked for: the explicit lists (whether or not their pack opened) and expanded "*" lists
     const generated = new Set(wanted.map((w) => `${w.pack}/${w.name}`));
     for (const id of PACK_IDS) {
@@ -94,7 +100,7 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         const pack = PACK_IDS.find((p) => p === key.slice(0, slash));
         // a whole pack that failed to open cannot be checked; its failure is already reported
         if (pack === undefined || (config.icons[pack] === "*" && !packs.has(pack))) continue;
-        failures.push({
+        stray.push({
             kind: "icon",
             pack,
             name: key.slice(slash + 1),
@@ -125,7 +131,7 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
     const suffixes: string[] = config.out.targets.map((t) => (t === "svg" ? ".svg" : ".tsx"));
     if (config.out.targets.includes("svg") && config.sizes !== undefined)
         suffixes.push(...config.sizes.slice(0, -1).map((size) => `.${size}.svg`));
-    const icons: DrawnIcon[] = [];
+    const byIcon = new Map<string, string>();
     for (const w of wanted) {
         const key = `${w.pack}/${w.name}`;
         const tooLong = suffixes.find(
@@ -137,13 +143,26 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
                 `its file name ${w.name}${tooLong} is longer than ${MAX_NAME_BYTES} bytes`,
             ]);
         const clashes = clashing.get(key);
-        if (clashes !== undefined) {
-            failures.push({
-                kind: "icon",
-                pack: w.pack,
-                name: w.name,
-                message: clashes.join("; "),
-            });
+        if (clashes !== undefined) byIcon.set(key, clashes.join("; "));
+    }
+    return { stray, byIcon };
+}
+
+/**
+ * Draws every configured icon and writes the outputs. Any failure means nothing is written or removed; the
+ * report lists every failure. A config that cannot be loaded throws its ConfigError.
+ */
+export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
+    const loaded = await loadConfig(opts.cwd, opts.configPath);
+    const { config } = loaded;
+    const { packs, wanted, failures } = await openConfiguredPacks(config, loaded.baseDir);
+    const checked = checkConfiguredIcons(config, { packs, wanted });
+    failures.push(...checked.stray);
+    const icons: DrawnIcon[] = [];
+    for (const w of wanted) {
+        const problem = checked.byIcon.get(`${w.pack}/${w.name}`);
+        if (problem !== undefined) {
+            failures.push({ kind: "icon", pack: w.pack, name: w.name, message: problem });
             continue;
         }
         const pack = packs.get(w.pack);

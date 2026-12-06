@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+    chmodSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -372,6 +374,61 @@ describe("pen-icons preview", () => {
             expect(readFileSync(join(dir, "icons/svg/lucide", file), "utf8")).not.toContain(
                 "<clipPath",
             );
+    });
+
+    test("names generate refuses (colliding components, an override of an unlisted icon) fail the preview too", async () => {
+        const config = JSON.stringify({
+            icons: { lucide: ["calendar"], custom: ["arrow-up", "arrow_up"] },
+            custom: { dir: "src-icons" },
+            overrides: { "lucide/clock": { hatch: "none" } },
+            out: { dir: "icons", targets: ["svg", "react"] },
+        });
+        const dir = project({
+            "pen-icons.config.json": config,
+            "src-icons/arrow-up.svg": SQUARE_AND_LINE,
+            "src-icons/arrow_up.svg": SQUARE_AND_LINE,
+        });
+        const r = await run(["preview"], dir);
+        expect(r.code).toBe(1);
+        const html = readFileSync(join(dir, "pen-icons-preview.html"), "utf8");
+        for (const key of ["custom/arrow-up", "custom/arrow_up"]) {
+            const row = rowFor(html, key)!;
+            expect(row).toContain("component name collides");
+            // still drawn, so the sheet shows both
+            expect(row).toContain('data-drawing="light-base-16"');
+        }
+        expect(rowFor(html, "lucide/clock")).toContain("not among the generated icons");
+        expect(rowFor(html, "lucide/calendar")).not.toContain('class="error"');
+        expect(r.err.filter((l) => l.startsWith("custom/arrow")).length).toBe(2);
+        // generate reports the same three icons
+        const g = await run(["generate", "--check"], dir);
+        expect(g.code).toBe(1);
+        expect(g.err.filter((l) => /^(custom\/arrow|lucide\/clock)/.test(l)).length).toBe(3);
+    });
+
+    test("the sheet is written in place: through a link, never over a read-only file, any name length", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({
+                icons: { lucide: ["calendar"] },
+                out: { dir: "icons", targets: ["svg"] },
+            }),
+        });
+        mkdirSync(join(dir, "real"));
+        writeFileSync(join(dir, "real/sheet.html"), "old");
+        symlinkSync("real/sheet.html", join(dir, "link.html"));
+        expect((await run(["preview", "--out", "link.html"], dir)).code).toBe(0);
+        expect(lstatSync(join(dir, "link.html")).isSymbolicLink()).toBe(true);
+        expect(rows(readFileSync(join(dir, "real/sheet.html"), "utf8"))).toHaveLength(1);
+
+        writeFileSync(join(dir, "locked.html"), "mine");
+        chmodSync(join(dir, "locked.html"), 0o444);
+        const locked = await run(["preview", "--out", "locked.html"], dir);
+        expect(locked.code).toBe(1);
+        expect(readFileSync(join(dir, "locked.html"), "utf8")).toBe("mine");
+
+        const long = `${"p".repeat(250)}.html`;
+        expect((await run(["preview", "--out", long], dir)).code).toBe(0);
+        expect(rows(readFileSync(join(dir, long), "utf8"))).toHaveLength(1);
     });
 
     test("a config error exits 2", async () => {

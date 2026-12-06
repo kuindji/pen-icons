@@ -17,11 +17,13 @@ export {
     loadConfig,
 } from "./config/load.js";
 export {
+    checkConfiguredIcons,
     type ConfiguredIcons,
     type Failure,
     generate,
     type GenerateOptions,
     type GenerateReport,
+    type IconChecks,
     openConfiguredPacks,
 } from "./generate/run.js";
 export {

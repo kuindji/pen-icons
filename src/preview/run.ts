@@ -4,7 +4,7 @@ import { mkdir, open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { loadConfig } from "../config/load.js";
 import type { ResolvedConfig } from "../config/schema.js";
-import { openConfiguredPacks } from "../generate/run.js";
+import { checkConfiguredIcons, openConfiguredPacks } from "../generate/run.js";
 import { drawRequestFor } from "../generate/request.js";
 import { PACK_IDS } from "../packs/ids.js";
 import {
@@ -21,30 +21,39 @@ export const PREVIEW_FILE = "pen-icons-preview.html";
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * One item per configured icon, in pack order, drawn as it is yielded; a pack that cannot be opened or listed is one
- * item with an empty name and its error.
+ * One item per configured icon, in pack order, drawn as it is yielded, with every failure `generate` would report: a
+ * pack that cannot be opened or listed is one item with an empty name; an icon whose outputs clash keeps its drawings
+ * beside the error; an override of an icon that is not generated is a row of its own.
  */
 export async function* previewItemsOf(
     config: ResolvedConfig,
     baseDir: string,
 ): AsyncGenerator<PreviewItem> {
-    const { packs, wanted, failures } = await openConfiguredPacks(config, baseDir);
+    const configured = await openConfiguredPacks(config, baseDir);
+    const { packs, wanted, failures } = configured;
+    const checked = checkConfiguredIcons(config, configured);
     for (const id of PACK_IDS) {
         for (const f of failures)
             if (f.kind === "pack" && f.pack === id) yield failedPreviewItem(id, "", f.message);
         const pack = packs.get(id);
-        if (pack === undefined) continue;
-        for (const w of wanted) {
-            if (w.pack !== id) continue;
-            let svg: string;
-            try {
-                svg = await pack.read(w.name);
-            } catch (e) {
-                yield failedPreviewItem(id, w.name, describe(e));
-                continue;
+        if (pack !== undefined)
+            for (const w of wanted) {
+                if (w.pack !== id) continue;
+                let svg: string;
+                try {
+                    svg = await pack.read(w.name);
+                } catch (e) {
+                    yield failedPreviewItem(id, w.name, describe(e));
+                    continue;
+                }
+                const item = previewItem(drawRequestFor(config, id, w.name, svg));
+                const problem = checked.byIcon.get(`${id}/${w.name}`);
+                if (problem !== undefined)
+                    item.error = item.error === null ? problem : `${problem}; ${item.error}`;
+                yield item;
             }
-            yield previewItem(drawRequestFor(config, id, w.name, svg));
-        }
+        for (const f of checked.stray)
+            if (f.kind === "icon" && f.pack === id) yield failedPreviewItem(id, f.name, f.message);
     }
 }
 
