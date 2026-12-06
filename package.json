@@ -43,5 +43,8 @@
         "@types/node": "20.19.43",
         "lucide-static": "1.86.0",
         "typescript": "6.0.3"
+    },
+    "dependencies": {
+        "fast-xml-parser": "5.12.1"
     }
 }
