@@ -133,6 +133,17 @@ Owner's decision (2026-12-02): A first, C as its own plan before any release.
   and dark, and signs it off before plan 1 is done. Icons outside the sample
   must generate without errors; the owner spot-checks them. Later styles are
   judged against the same sample.
+- Legibility sign-off (owner, 2026-12-06): the sample (`samples/*.json`,
+  141 icons) at default settings, seed `samples`, sizes 16 and 24, signed off
+  at 16 px, light and dark, base and sized ("everything looks really well"),
+  with a spot-check of 100 seeded-random non-sample icons per pack. It covers
+  the drawings as of commit `044fb60` (the tuned defaults of `bfd14df`); later
+  commits of plan 1 do not change drawings.
+- Preview sheet format (owner, 2026-12-06): each row defines each distinct
+  drawing once (`<g id>` in a hidden `<svg>`) and shows it at every size and
+  band with `<use href="#…">`, so a whole pack's sheet opens in a browser
+  (Lucide `"*"` with sizes: about 70 MB, was about 570 MB). In-page `#`
+  references are the only links besides `data:` images and the website.
 
 ## Design
 
@@ -354,7 +365,8 @@ Icon names, from a list or from a pack's files, must match
   never overwritten.
 - `pen-icons preview`: writes a static HTML contact sheet of the configured
   icons at 16, 20, 24 and 32 px, light and dark, with subpath indices on
-  demand. Needed to tune the importer, and useful to users.
+  demand. Needed to tune the importer, and useful to users. It reports the
+  same icon failures as `generate` and exits 1 on any.
 - `pen-icons tune`: opens the web configurator with the current style,
   settings, seed and icon list encoded in the URL. The page offers the
   config back for copying. Default base URL `https://pen-icons.bearingkind.com`

@@ -3,11 +3,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
-    closeSync,
     existsSync,
     mkdtempSync,
-    openSync,
-    readSync,
     readdirSync,
     readFileSync,
     rmSync,
@@ -142,7 +139,7 @@ describe.skipIf(!ALL)("every icon", () => {
     );
 
     test(
-        "the built CLI under Node previews a whole pack with sizes (longer than one string may be)",
+        "the built CLI under Node previews a whole pack with sizes: every icon, small enough to open",
         () => {
             const dir = mkdtempSync(join(tmpdir(), "pen-icons-all-preview-"));
             temps.push(dir);
@@ -163,15 +160,14 @@ describe.skipIf(!ALL)("every icon", () => {
             expect(r.stderr).toBe("");
             expect(r.status).toBe(0);
             const path = join(dir, "pen-icons-preview.html");
-            const size = statSync(path).size;
-            expect(size).toBeGreaterThan(2 ** 29);
-            // the tail is in place: the whole sheet was written
-            const fd = openSync(path, "r");
-            const tail = Buffer.alloc(16);
-            readSync(fd, tail, 0, 16, size - 16);
-            closeSync(fd);
-            expect(tail.toString("utf8")).toEndWith("</body>\n</html>\n");
-            expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+            // each drawing defined once per row: Lucide with sizes stays well under what a browser opens
+            expect(statSync(path).size).toBeLessThan(2 ** 27);
+            const html = readFileSync(path, "utf8");
+            const keys = [
+                ...html.matchAll(/<section class="row" data-icon="lucide\/([^"]+)"/g),
+            ].map((m) => m[1]!);
+            expect(keys.sort()).toEqual(packNames("lucide"));
+            expect(html).toEndWith("</body>\n</html>\n");
             rmSync(path);
         },
         30 * 60_000,

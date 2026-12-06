@@ -18,6 +18,10 @@ all-icons check, tuned thresholds and size factors, and the owner's sign-off.
 
 ### Task 17: Preview sheet and `preview` command
 
+> Changed after review (owner, 2026-12-06): each row defines each distinct drawing once and shows it with
+> `<use href="#…">` instead of inlining a reprefixed copy per size and band; in-page `#` references are allowed
+> beside `data:` images and the website link. See the spec's "Decided by the owner".
+
 **Files:**
 - Create: `src/preview/sheet.ts` (core)
 - Modify: `src/cli/main.ts` (add `preview`), `src/index.ts` (export `previewHtml`), `.gitignore` (`pen-icons-preview.html`, `sample-sheet.html`)

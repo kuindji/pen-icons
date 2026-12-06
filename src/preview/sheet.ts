@@ -3,6 +3,7 @@
 
 import { utf8ToBase64 } from "../base64.js";
 import {
+    type Drawing,
     type DrawnIcon,
     type DrawRequest,
     drawIcon,
@@ -110,20 +111,52 @@ const f = (n: number): string => (Math.round(n * 100) / 100).toString();
 type Band = "light" | "dark";
 type Kind = "base" | "sized";
 
-function drawingsHtml(row: number, band: Band, kind: Kind, icon: DrawnIcon): string {
+/**
+ * A row's drawings, each distinct body defined once (`<g id="r<row>-d<n>">`, its ids moved under that prefix) and
+ * shown by `<use>` wherever it appears: a whole pack's sheet stays small enough for a browser (owner, 2026-12-06).
+ */
+class RowDrawings {
+    readonly defs: string[] = [];
+    private readonly ids = new Map<string, string>();
+
+    constructor(private readonly row: number) {}
+
+    /** The id of the group holding `d`'s body, defined on first use; equal bodies share one. */
+    ref(d: Drawing): string {
+        // the same body under any prefix is the same drawing ("#" never occurs in a prefix)
+        const key = reprefixIds(d.body, d.idPrefix, "#");
+        let id = this.ids.get(key);
+        if (id === undefined) {
+            id = `r${this.row}-d${this.ids.size}`;
+            this.ids.set(key, id);
+            this.defs.push(`<g id="${id}">${reprefixIds(d.body, d.idPrefix, id)}</g>`);
+        }
+        return id;
+    }
+
+    /** The hidden `<svg>` defining every group used; empty when none is. */
+    html(): string {
+        return this.defs.length === 0
+            ? ""
+            : `<svg class="defs" width="0" height="0" aria-hidden="true"><defs>${this.defs.join("")}</defs></svg>`;
+    }
+}
+
+function drawingsHtml(drawings: RowDrawings, band: Band, kind: Kind, icon: DrawnIcon): string {
     return PREVIEW_SIZES.map((size) => {
-        const d = pickDrawing(icon, size);
-        const body = reprefixIds(d.body, d.idPrefix, `r${row}-${band}-${kind}-${size}`);
-        return `<svg data-drawing="${band}-${kind}-${size}" width="${size}" height="${size}" viewBox="0 0 24 24">${body}</svg>`;
+        const id = drawings.ref(pickDrawing(icon, size));
+        return `<svg data-drawing="${band}-${kind}-${size}" width="${size}" height="${size}" viewBox="0 0 24 24"><use href="#${id}"/></svg>`;
     }).join("");
 }
 
-function bandHtml(row: number, band: Band, item: PreviewItem): string {
+function bandHtml(drawings: RowDrawings, band: Band, item: PreviewItem): string {
     const groups: string[] = [];
     if (item.base)
-        groups.push(`<div class="set">${drawingsHtml(row, band, "base", item.base)}</div>`);
+        groups.push(`<div class="set">${drawingsHtml(drawings, band, "base", item.base)}</div>`);
     if (item.sized)
-        groups.push(`<div class="set sized">${drawingsHtml(row, band, "sized", item.sized)}</div>`);
+        groups.push(
+            `<div class="set sized">${drawingsHtml(drawings, band, "sized", item.sized)}</div>`,
+        );
     return `<div class="band ${band}">${groups.join("")}</div>`;
 }
 
@@ -148,8 +181,11 @@ function rowHtml(row: number, item: PreviewItem, indices: boolean): string {
             ? `<div class="src"></div>`
             : `<div class="src"><img alt="" width="24" height="24" src="data:image/svg+xml;base64,${utf8ToBase64(item.source)}"></div>`;
     const parts = [`<div class="name">${esc(key)}</div>`, source];
-    if (item.base || item.sized)
-        parts.push(bandHtml(row, "light", item), bandHtml(row, "dark", item));
+    if (item.base || item.sized) {
+        const drawings = new RowDrawings(row);
+        const bands = [bandHtml(drawings, "light", item), bandHtml(drawings, "dark", item)];
+        parts.push(drawings.html(), ...bands);
+    }
     if (indices && item.subpaths.length > 0) parts.push(indicesHtml(item.subpaths));
     if (item.error !== null) parts.push(`<p class="error">${esc(item.error)}</p>`);
     if (typeof item.baseError === "string")
@@ -172,6 +208,7 @@ header p { margin: 0 0 12px; color: #5c5c58; }
 .band.dark { background: #1b1c1e; color: #ecebe6; }
 .set { display: flex; align-items: flex-end; gap: 10px; }
 .set.sized { padding-left: 16px; border-left: 1px dashed currentColor; }
+.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .idx { background: #fafaf7; border: 1px solid #e4e3dd; }
 .idx polyline { fill: none; stroke-width: 1; }
 .idx text { font: 9px ui-monospace, monospace; text-anchor: middle; dominant-baseline: central; stroke: #fafaf7; stroke-width: 2px; paint-order: stroke; }

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { base64ToUtf8 } from "../src/base64.js";
 import { main } from "../src/cli/main.js";
-import type { DrawRequest } from "../src/draw.js";
+import { type DrawRequest, reprefixIds } from "../src/draw.js";
 import {
     PREVIEW_SIZES,
     PREVIEW_TAIL,
@@ -105,6 +105,29 @@ describe("previewHtml", () => {
         expect(previewHtml([item], { title: "t", indices: false })).not.toContain("<polyline");
     });
 
+    test("each distinct drawing is defined once per row and shown by reference", () => {
+        // with sizes [16, 24]: the unsized drawing, the 16 px one, and the 24 px one (the same body as the unsized)
+        const item = previewItem(request("cal", lucide("calendar"), [16, 24]));
+        const row = rows(previewHtml([item], { title: "t", indices: false }))[0]!;
+        const defined = [...row.matchAll(/<g id="(r0-d\d+)">/g)].map((m) => m[1]!);
+        expect(defined).toEqual(["r0-d0", "r0-d1"]);
+        const used = (drawing: string) =>
+            row.match(
+                new RegExp(`data-drawing="${drawing}"[^>]*><use href="#([^"]+)"/></svg>`),
+            )?.[1];
+        for (const band of ["light", "dark"]) {
+            for (const size of PREVIEW_SIZES) expect(used(`${band}-base-${size}`)).toBe("r0-d0");
+            expect(used(`${band}-sized-16`)).toBe("r0-d1");
+            for (const size of [20, 24, 32]) expect(used(`${band}-sized-${size}`)).toBe("r0-d0");
+        }
+        // the definitions hold the drawings' bodies, ids moved under the group's own prefix
+        const base = item.base!.drawings[0]!;
+        expect(row).toContain(
+            `<g id="r0-d0">${reprefixIds(base.body, base.idPrefix, "r0-d0")}</g>`,
+        );
+        expect(base.body).toContain("<clipPath");
+    });
+
     test("ids are unique and every url(#…) resolves inside its own svg", () => {
         const item = previewItem(request("cal", lucide("calendar"), [16, 24]));
         const html = previewHtml([item, previewItem(request("ring", lucide("lock"), [16]))], {
@@ -185,12 +208,16 @@ describe("previewHtml", () => {
         );
         expect(urls.length).toBe(count(html, /\s(?:src|href)\s*=/gi));
         expect(urls.length).toBeGreaterThan(0);
+        const ids = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]));
         for (const quoted of urls) {
             expect(quoted.startsWith('"')).toBe(true);
             const url = quoted.slice(1, -1);
-            expect(url.startsWith("data:") || url === "https://pen-icons.bearingkind.com").toBe(
-                true,
-            );
+            // a reference within the page must name an element of it
+            if (url.startsWith("#")) expect(ids.has(url.slice(1))).toBe(true);
+            else
+                expect(url.startsWith("data:") || url === "https://pen-icons.bearingkind.com").toBe(
+                    true,
+                );
         }
         expect(html.match(/url\((?!#)/g)).toBeNull();
         expect(html).not.toMatch(/@import|<script|<link|<iframe|<object|<embed/i);
