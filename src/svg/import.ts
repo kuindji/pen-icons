@@ -3,7 +3,7 @@
 import { centroid, ringInsideRegion, signedArea } from "../geom/polygon.js";
 import type { Art, Dot, Line, P, Shape } from "../geom/types.js";
 import { SvgError } from "./errors.js";
-import { type FilledRegion, MAX_FILL_VERTICES, resolveFill } from "./fill.js";
+import { type FilledRegion, filledArea, MAX_FILL_VERTICES, resolveFill } from "./fill.js";
 import type { Subpath } from "./path.js";
 import { collectShapes, type SourceShape } from "./shapes.js";
 
@@ -183,7 +183,8 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
             continue;
         }
 
-        const rings = shape.subpaths.map((sp) => ringOf(sp.pts, SAME_POINT));
+        // exact: any distinct vertex can carry filled area
+        const rings = shape.subpaths.map((sp) => ringOf(sp.pts, 0));
         const filled = resolveFill(rings, paint.fillRule, MAX_FILL_VERTICES - fillVertices);
         for (const g of filled)
             fillVertices += g.outer.length + g.holes.reduce((s, h) => s + h.length, 0);
@@ -212,13 +213,12 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
             if (filled.some((g) => g.outerSources.includes(k))) si.role = "fill";
             else if (filled.some((g) => g.holeSources.includes(k))) si.role = "hole";
         }
-        // a stroked subpath that adds no filled area of its own is drawn by its stroke, as a line (the probe has
-        // its own vertex budget: its output is not drawn)
+        // a stroked subpath that adds no filled area of its own is drawn by its stroke, as a line (the probe only
+        // measures area: its regions are not drawn, so they spend no vertex budget)
         if (paint.stroke) {
             const strokeOnly = new Set<number>();
             shape.subpaths.forEach((sp, k) => {
-                const alone = resolveFill([rings[k]!], paint.fillRule);
-                if (alone.some((g) => regionArea(g) >= NO_AREA)) return;
+                if (filledArea([rings[k]!], paint.fillRule) >= NO_AREA) return;
                 info(base + k).role = "ignored";
                 stroke(base + k, sp, shape, w, true);
                 strokeOnly.add(base + k);

@@ -282,4 +282,42 @@ describe("importSvg", () => {
         const r = run(svg(`<path d="M2 2L22 22L2 22L22 2Z M0 23H1V24H0Z" fill="#000"/>`), [0]);
         expect(count(r.art)).toEqual({ bodies: 2, fills: 1, lines: 0, dots: 0 });
     });
+
+    // review findings, section 3, round 2
+
+    test("a ring sharing a hole's edge stays in the ink, on either side", () => {
+        const hole = `<path fill-rule="evenodd" d="M1 1H23V23H1Z M8 8H16V16H8Z" fill="#000"/>`;
+        for (const tri of ["M8 4V20H4Z", "M16 4V20H20Z"])
+            expect(roles(run(svg(`${hole}<path d="${tri}" fill="none" stroke="#000"/>`)))).toEqual([
+                "body",
+                "hole",
+                "line",
+            ]);
+    });
+
+    test("the area probe has no vertex limit", () => {
+        let d = "M1 1H23V23H1Z M2 2";
+        for (let i = 0; i < 73; i++) d += `V${2 + i / 4}H22v.125H2v-.125`;
+        d += "V2";
+        for (let i = 0; i < 73; i++) d += `H${2 + i / 4}h.125V22h-.125V2`;
+        d += "H2Z";
+        const r = run(svg(`<path d="${d}" fill="#000" stroke="#000"/>`));
+        expect(count(r.art).bodies).toBe(1);
+    });
+
+    test("a ring crossing a hair-thin slit is not inside", () => {
+        const r = run(
+            svg(
+                `<path d="M2 2H12V17H12.00000001V2H22V22H2Z" fill="none" stroke="#000"/><path d="M4 5H20L12 20Z" fill="none" stroke="#000"/>`,
+            ),
+        );
+        expect(roles(r)).toEqual(["body", "body"]);
+    });
+
+    test("filled ring endpoints are compared exactly", () => {
+        const r = run(
+            svg(`<path d="M2.000000476637158 2L2 22L2.000000477037158 2Z" fill="#000"/>`),
+        );
+        expect(count(r.art).fills).toBe(1);
+    });
 });

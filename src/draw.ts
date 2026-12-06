@@ -50,7 +50,7 @@ export function validateSizes(raw: unknown): number[] | undefined {
     const sizes: number[] = [];
     // by index, so a hole in a sparse array is caught
     for (let i = 0; i < raw.length; i++) {
-        const v: unknown = raw[i];
+        const v: unknown = Object.hasOwn(raw, i) ? raw[i] : undefined;
         if (typeof v !== "number" || !Number.isInteger(v) || v < MIN_SIZE || v > MAX_SIZE)
             throw new ConfigError(
                 `sizes.${i}`,

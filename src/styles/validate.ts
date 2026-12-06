@@ -30,7 +30,7 @@ export function mergeNumbers<T extends object>(
         const at = `${path}.${key}`;
         // own keys only: an inherited value is not a setting; a key given as undefined is a mistake
         const given = Object.hasOwn(raw, key);
-        const value = raw[key];
+        const value = given ? raw[key] : undefined;
         if (given && value === undefined) throw new ConfigError(at, "is undefined");
         if (typeof def === "number") {
             const [min, max] = range as readonly [number, number];

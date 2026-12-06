@@ -132,6 +132,33 @@ describe("resolveFill", () => {
         }
     });
 
+    test("a vertex on its own closing edge, which StrictlySimple alone leaves: split", () => {
+        for (const rule of ["nonzero", "evenodd"] as const) {
+            const gs = resolveFill(
+                [
+                    [
+                        [11, 9],
+                        [1, 4],
+                        [4, 12],
+                        [3, 5],
+                        [8, 12],
+                    ],
+                ],
+                rule,
+            );
+            expect(gs.map(filledArea).sort((a, b) => a - b)).toEqual([6.5, 18]);
+        }
+    });
+
+    test("a dense simple contour in one box unit has no self-contacts", () => {
+        const ring: P[] = [];
+        for (let i = 0; i < 2000; i++) ring.push([0.1 + (0.8 * i) / 2000, 0.2 + 0.45 * (i % 2)]);
+        ring.push([0.9, 0.85], [0.1, 0.85]);
+        const gs = resolveFill([ring], "nonzero");
+        expect(gs.length).toBe(1);
+        expect(gs[0]!.outer.length).toBe(ring.length);
+    });
+
     test("a cross of opposite winding under nonzero: four arms, the horizontal ring in all", () => {
         const gs = resolveFill([rect(2, 9, 22, 15), reversed(rect(9, 2, 15, 22))], "nonzero");
         expect(gs.length).toBe(4);

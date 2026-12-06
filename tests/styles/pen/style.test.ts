@@ -80,6 +80,12 @@ describe("penStyle.validate", () => {
     test("inherited values are not settings", () => {
         const raw: unknown = Object.create({ wobble: 0.9 });
         expect(penStyle.validate(raw, "settings")).toEqual(PEN_DEFAULTS);
+        const getter: unknown = Object.create({
+            get wobble(): number {
+                throw new Error("getter ran");
+            },
+        });
+        expect(penStyle.validate(getter, "settings")).toEqual(PEN_DEFAULTS);
     });
 });
 

@@ -228,9 +228,14 @@ function hatchWork(s: Shape, pen: Pen): number {
         hi = Math.max(...proj),
         len = Math.max(...along) + 1 - (Math.min(...along) - 1);
     const perLine = Math.max(1, Math.round(len / 1.4)) + 1;
-    // the count of t = lo + sp/2 + i·sp below hi, without looping (a pen with no spacing never ends)
-    if (!(h.sp > 0)) return Infinity;
-    return Math.max(0, Math.ceil((hi - lo - h.sp * 0.5) / h.sp)) * perLine;
+    if (!(h.sp > 0)) return Infinity; // the renderer's loop would never end
+    // past this many lines the estimate is over any budget anyway: no need to count them one by one
+    const approx = Math.ceil((hi - lo - h.sp * 0.5) / h.sp);
+    if (approx > 1_000_000) return approx * perLine;
+    // the renderer's own accumulated loop, so the count matches it exactly
+    let n = 0;
+    for (let t = lo + h.sp * 0.5; t < hi; t += h.sp) n += perLine;
+    return n;
 }
 
 /**

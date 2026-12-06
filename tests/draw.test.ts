@@ -127,6 +127,19 @@ test("penWork of a hatched body with no spacing is unbounded, without looping", 
     expect(penWork(art, { ...pen, hatch: { ...pen.hatch, sp: 0 } })).toBe(Infinity);
 });
 
+test("penWork counts hatch lines as the renderer's loop does", () => {
+    // angle 0, spacing 0.6 over a 7.5 box: closed-form counting gives 12 lines, the accumulated loop draws 13
+    const pen = penForSize(PEN_DEFAULTS, undefined);
+    const hatchPen = { ...pen, second: 0, hatch: { ...pen.hatch, angle: 0, sp: 0.6 } };
+    const { art } = importSvg(
+        `<svg viewBox="0 0 24 24"><rect x="2" y="1" width="20" height="7.5"/></svg>`,
+        { lineWidth: 1.75 },
+    );
+    const outline = penWork(art, { ...hatchPen, hatch: { ...hatchPen.hatch, frac: 0 } });
+    const lines = (penWork(art, hatchPen) - outline) / (Math.round(22 / 1.4) + 1);
+    expect(lines).toBe(13);
+});
+
 describe("validateSizes", () => {
     test("normalises and checks", () => {
         expect(validateSizes(undefined)).toBeUndefined();
@@ -141,6 +154,9 @@ describe("validateSizes", () => {
         expect(path(["16"])).toBe("sizes.0");
         // eslint-disable-next-line no-sparse-arrays
         expect(path([, 16])).toBe("sizes.0");
+        const inherited: unknown[] = [, 16];
+        Object.setPrototypeOf(inherited, Object.assign(Object.create(Array.prototype), { 0: 24 }));
+        expect(path(inherited)).toBe("sizes.0");
     });
 });
 
