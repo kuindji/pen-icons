@@ -264,11 +264,30 @@ describe("applyOutputs", () => {
         const cs = caseSensitiveDir();
         if (cs === undefined) return;
         const out = mkdtempSync(join(cs, "icons-"));
+        const dir = join(out, "svg/custom");
         await applyOutputs(out, customOutputs("logo"), { check: false });
         const checked = await applyOutputs(out, customOutputs("Logo"), { check: true });
         expect(checked.changed).toContain("svg/custom/Logo.svg");
         expect(checked.removed).toEqual(["svg/custom/logo.svg"]);
-        expect(readdirSync(join(out, "svg/custom"))).toEqual(["logo.svg"]);
+        expect(readdirSync(dir)).toEqual(["logo.svg"]);
+        // what the directory holds just before each unlink
+        const beforeUnlink: string[][] = [];
+        const realUnlink = fsp.unlink;
+        const unlinks = spyOn(fsp, "unlink").mockImplementation(async (path) => {
+            beforeUnlink.push(
+                readdirSync(dir)
+                    .filter((n) => !n.startsWith("."))
+                    .sort(),
+            );
+            await realUnlink(path);
+        });
+        try {
+            await applyOutputs(out, customOutputs("Logo"), { check: false });
+        } finally {
+            unlinks.mockRestore();
+        }
+        expect(beforeUnlink).toEqual([["Logo.svg", "logo.svg"]]);
+        expect(readdirSync(dir)).toEqual(["Logo.svg"]);
     }, 60_000);
 
     test("a stale path spelled differently from the kept one removes nothing", async () => {
@@ -368,7 +387,7 @@ describe("applyOutputs on awkward trees", () => {
 
     test("the longest icon file name a volume holds is written (temp names stay short)", async () => {
         const out = join(temp(), "icons");
-        const name = "a".repeat(240);
+        const name = "a".repeat(251); // `<name>.svg` is exactly 255 bytes
         const r = await applyOutputs(out, customOutputs(name), { check: false });
         expect(r.changed).toContain(`svg/custom/${name}.svg`);
         expect(readdirSync(join(out, "svg/custom"))).toEqual([`${name}.svg`]);

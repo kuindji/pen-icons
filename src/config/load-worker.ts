@@ -1,6 +1,6 @@
 // Runs in a fresh worker per config load: evaluates one config module and posts back its default export.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
@@ -19,11 +19,12 @@ const describe = (e: unknown): string => (e instanceof Error ? e.message : Strin
  * Under Node, jiti loads a CommonJS dependency (`.cjs`, or `.js` outside a `"type": "module"` package) with a
  * native `import()`, whose default is the whole `module.exports`; Bun, and TypeScript's and Babel's interop, give
  * `exports.default` when `module.exports` is marked `__esModule` (compiled TypeScript, Babel, esbuild, tsup). So
- * that a config means the same on both, each transpiled module's `jitiImport` hands such a module's
- * `module.exports` to the generated interop helpers, which then pick `exports.default`. ES modules, and jiti's own
- * transpiled modules (not native namespaces), are untouched.
+ * that a `.ts` config means the same on both, each module jiti transpiles gets a `jitiImport` that turns such a
+ * module into a namespace like Bun's: `default` is `exports.default`, the other keys are read from
+ * `module.exports`, and it is frozen. ES modules, and modules jiti transpiles itself, are untouched. (A config
+ * that Node loads natively, `.mjs` or ESM `.js`, keeps Node's own semantics: jiti does not transform it.)
  */
-const INTEROP = Symbol.for("pen-icons.cjs-interop");
+const INTEROP_MODULE = "pen-icons:cjs-interop";
 
 const isObjectLike = (v: unknown): v is object =>
     (typeof v === "object" && v !== null) || typeof v === "function";
@@ -43,11 +44,12 @@ function packageType(file: string): string | undefined {
     }
 }
 
+/** Whether the module at a resolved URL is CommonJS, judged by the file Node loads (symlinks resolved). */
 function isCommonJs(resolved: unknown): boolean {
     let file: string;
     try {
-        file = fileURLToPath(
-            resolved instanceof URL || typeof resolved === "string" ? resolved : "",
+        file = realpathSync(
+            fileURLToPath(resolved instanceof URL || typeof resolved === "string" ? resolved : ""),
         );
     } catch {
         return false;
@@ -57,41 +59,62 @@ function isCommonJs(resolved: unknown): boolean {
     return ext === ".js" && packageType(file) !== "module";
 }
 
+/** A frozen namespace over `module.exports` whose `default` is `exports.default`, as Bun builds it. */
+function esModuleNamespace(exports: object): object {
+    const ns: Record<PropertyKey, unknown> = Object.create(null) as Record<PropertyKey, unknown>;
+    for (const key of Object.keys(exports))
+        if (key !== "default" && key !== "__esModule")
+            Object.defineProperty(ns, key, {
+                enumerable: true,
+                get: () => Reflect.get(exports, key),
+            });
+    Object.defineProperty(ns, "default", {
+        enumerable: true,
+        value: Reflect.get(exports, "default"),
+    });
+    // read by the generated interop helpers: the namespace is used as it is
+    Object.defineProperty(ns, "__esModule", { value: true });
+    Object.defineProperty(ns, Symbol.toStringTag, { value: "Module" });
+    return Object.freeze(ns);
+}
+
 type Importer = (id: string, opts?: unknown) => Promise<unknown>;
 
-Object.defineProperty(globalThis, INTEROP, {
-    value:
-        (load: Importer, resolve: (id: string) => unknown): Importer =>
-        async (id, opts) => {
-            const m = await load(id, opts);
-            if (!isObjectLike(m) || Reflect.get(m, Symbol.toStringTag) !== "Module") return m;
-            let commonJs = false;
-            try {
-                commonJs = isCommonJs(resolve(id));
-            } catch {
-                // unresolvable here: leave it as loaded
-            }
-            const exported: unknown = commonJs ? Reflect.get(m, "default") : undefined;
-            return isObjectLike(exported) && Reflect.get(exported, "__esModule") === true
-                ? exported
-                : m;
-        },
-});
+/** `load` (a module's jitiImport) with CommonJS marked `__esModule` seen as Bun sees it. */
+const interop =
+    (load: Importer, resolve: (id: string) => unknown): Importer =>
+    async (id, opts) => {
+        const m = await load(id, opts);
+        if (!isObjectLike(m) || Reflect.get(m, Symbol.toStringTag) !== "Module") return m;
+        let commonJs = false;
+        try {
+            commonJs = isCommonJs(resolve(id));
+        } catch {
+            // unresolvable here: leave it as loaded
+        }
+        const exported: unknown = commonJs ? Reflect.get(m, "default") : undefined;
+        return isObjectLike(exported) && Reflect.get(exported, "__esModule") === true
+            ? esModuleNamespace(exported)
+            : m;
+    };
 
 const COMMENT_OR_SPACE = String.raw`(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*`;
-/** An optional `#!` line, then directives (the transform prints each with its `;`) amid comments. */
+const STRING = String.raw`(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')`;
+/** An optional `#!` line, then directives (each ended by `;`, as the transform prints them) amid comments. */
 const PROLOGUE = new RegExp(
     String.raw`^(?:#![^\n]*\n)?` +
         COMMENT_OR_SPACE +
-        String.raw`(?:(["'])[^"'\\\n]*\1;` +
-        COMMENT_OR_SPACE +
-        ")*",
+        `(?:${STRING}${COMMENT_OR_SPACE};${COMMENT_OR_SPACE})*`,
 );
 
-/** The transpiled module with `jitiImport` rebound right after its directive prologue (so it stays strict). */
+/**
+ * The transpiled module with `jitiImport` rebound right after its directive prologue, so the module stays strict.
+ * The statement names only the wrapper's own parameters (`require`, `jitiImport`, `jitiESMResolve`), which a
+ * module's top-level `let`/`const`/`class` cannot redeclare, so no binding of the module is read early.
+ */
 function withCjsInterop(code: string): string {
     const end = PROLOGUE.exec(code)?.[0].length ?? 0;
-    return `${code.slice(0, end)}jitiImport=globalThis[Symbol.for("pen-icons.cjs-interop")](jitiImport,jitiESMResolve);${code.slice(end)}`;
+    return `${code.slice(0, end)}jitiImport=require(${JSON.stringify(INTEROP_MODULE)})(jitiImport,jitiESMResolve);${code.slice(end)}`;
 }
 
 async function run(file: string): Promise<WorkerReply> {
@@ -99,11 +122,12 @@ async function run(file: string): Promise<WorkerReply> {
     try {
         const options = { fsCache: false, moduleCache: false };
         // jiti's own transform, with each transpiled module's imports unwrapped the way Bun and
-        // TypeScript do it (see INTEROP)
+        // TypeScript do it (see interop)
         const base = createJiti(import.meta.url, options);
         const jiti = createJiti(import.meta.url, {
             ...options,
             transform: (opts) => ({ code: withCjsInterop(base.transform(opts)) }),
+            virtualModules: { [INTEROP_MODULE]: interop },
         });
         mod = await jiti.import(file);
     } catch (e) {

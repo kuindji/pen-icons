@@ -213,19 +213,22 @@ process.stdout.write(JSON.stringify([a.config.seed, b.config.seed]));
             join(dir, "pen-icons.config.ts"),
             `#!/usr/bin/env node
 /* a banner */
+"a'b" /* a comment before the semicolon */;
 'use strict';
 import shared, { extra } from "./shared.cjs";
 import * as ns from "./shared.cjs";
 import plain from "./plain.cjs";
 import bundled from "./bundled.cjs";
 import weird, { named } from "./weird.mjs";
+// a module binding named like a global: nothing may read it before it is initialised
+const globalThis = { tag: "local" };
 function mode(this: unknown): string {
     return this === undefined ? "strict" : "sloppy";
 }
 const dyn = await import("./weird.mjs");
 const dynCjs = await import("./shared.cjs");
 export default {
-    seed: [shared.seed, extra, ns.default.seed, plain.seed, bundled.seed, weird.seed, named, mode(), dyn.default.seed, dyn.named, dynCjs.default.seed].join("|"),
+    seed: [shared.seed, extra, ns.default.seed, plain.seed, bundled.seed, weird.seed, named, mode(), dyn.default.seed, dyn.named, dynCjs.default.seed, globalThis.tag, Object.isExtensible(ns), Object.isExtensible(dynCjs)].join("|"),
     icons: { lucide: ["calendar"] },
     out: { dir: "x", targets: ["svg"] },
 };
@@ -238,7 +241,8 @@ const c = await loadConfig(${JSON.stringify(dir)});
 process.stdout.write(c.config.seed);
 `,
         );
-        const expected = "golden|x|golden|plain|bundled|release|n|strict|release|n|golden";
+        const expected =
+            "golden|x|golden|plain|bundled|release|n|strict|release|n|golden|local|false|false";
         const viaNode = runNode(["interop.mjs"]);
         expect(viaNode.stderr).toBe("");
         expect(viaNode.stdout).toBe(expected);
