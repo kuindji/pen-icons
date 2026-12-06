@@ -182,3 +182,8 @@ describe("flattenPath", () => {
 test("an arc whose arithmetic overflows is bad-path, never a RangeError", () => {
     expect(codeOf(() => flattenPath("M1e300 -1A1 1e308 -1 1 1 1e-160 1e154"))).toBe("bad-path");
 });
+
+test("a point budget stops expansion", () => {
+    expect(flattenPath("M0 0C1 1 2 1 3 0", 11)[0]?.pts.length).toBe(11);
+    expect(codeOf(() => flattenPath("M0 0C1 1 2 1 3 0", 10))).toBe("too-complex");
+});

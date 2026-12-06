@@ -38,7 +38,13 @@ class Builder {
     sx = 0;
     sy = 0;
 
-    constructor(readonly d: string) {}
+    /** Points kept so far, across subpaths. */
+    count = 0;
+
+    constructor(
+        readonly d: string,
+        readonly maxPoints: number,
+    ) {}
 
     bad(why: string): SvgError {
         const shown = this.d.length > 60 ? `${this.d.slice(0, 60)}…` : this.d;
@@ -64,7 +70,11 @@ class Builder {
         if (!Number.isFinite(x) || !Number.isFinite(y)) throw this.bad("non-finite coordinate");
         const pts = this.open().pts;
         const last = pts[pts.length - 1];
-        if (!last || last[0] !== x || last[1] !== y) pts.push([x, y]);
+        if (!last || last[0] !== x || last[1] !== y) {
+            if (++this.count > this.maxPoints)
+                throw new SvgError("too-complex", `more than ${this.maxPoints} points`);
+            pts.push([x, y]);
+        }
         this.x = x;
         this.y = y;
     }
@@ -182,8 +192,9 @@ class Builder {
     }
 }
 
-export function flattenPath(d: string): Subpath[] {
-    const b = new Builder(d);
+/** `d` as polylines. Expanding more than `maxPoints` points throws `too-complex` as soon as it happens. */
+export function flattenPath(d: string, maxPoints = Infinity): Subpath[] {
+    const b = new Builder(d, maxPoints);
     const sc = new Scanner(d);
     const num = (): number => {
         const n = sc.number();
