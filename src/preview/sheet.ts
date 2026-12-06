@@ -23,7 +23,13 @@ export interface PreviewItem {
     /** Drawn with the config's sizes; null when the config has none. */
     sized: DrawnIcon | null;
     subpaths: SubpathInfo[];
+    /** Why the icon fails as configured (what `generate` would report); null when it draws. */
     error: string | null;
+    /**
+     * Why the drawing without sizes failed when the configured sizes drew: shown in the row, not a failure, since
+     * `generate` never draws it.
+     */
+    baseError: string | null;
 }
 
 export const PREVIEW_SIZES: readonly number[] = [16, 20, 24, 32];
@@ -36,7 +42,24 @@ const PANEL_SCALE = PANEL / 24;
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** The preview item for one icon: its subpaths, and its drawings without and (when `req` has sizes) with sizes. */
+/** A row with no drawings: a source that could not be read, or a whole pack's failure (empty `name`). */
+export function failedPreviewItem(pack: string, name: string, error: string): PreviewItem {
+    return {
+        pack,
+        name,
+        source: null,
+        base: null,
+        sized: null,
+        subpaths: [],
+        error,
+        baseError: null,
+    };
+}
+
+/**
+ * The preview item for one icon: its subpaths, and its drawings without and (when `req` has sizes) with sizes, each
+ * drawn on its own so one failing does not hide the other.
+ */
 export function previewItem(req: DrawRequest): PreviewItem {
     const item: PreviewItem = {
         pack: req.pack,
@@ -46,16 +69,30 @@ export function previewItem(req: DrawRequest): PreviewItem {
         sized: null,
         subpaths: [],
         error: null,
+        baseError: null,
     };
     try {
         item.subpaths = importSvg(req.svg, importOptionsFor(req)).subpaths;
-        const { sizes, ...unsized } = req;
-        item.base = drawIcon(unsized);
-        if (sizes !== undefined) item.sized = drawIcon(req);
     } catch (e) {
-        item.base = null;
-        item.sized = null;
         item.error = describe(e);
+        return item;
+    }
+    const { sizes, ...unsized } = req;
+    let baseError: string | null = null;
+    try {
+        item.base = drawIcon(unsized);
+    } catch (e) {
+        baseError = describe(e);
+    }
+    if (sizes === undefined) item.error = baseError;
+    else {
+        try {
+            item.sized = drawIcon(req);
+            item.baseError = baseError;
+        } catch (e) {
+            item.error = describe(e);
+            if (baseError !== null) item.baseError = baseError;
+        }
     }
     return item;
 }
@@ -116,6 +153,8 @@ function rowHtml(row: number, item: PreviewItem, indices: boolean): string {
         parts.push(bandHtml(row, "light", item), bandHtml(row, "dark", item));
     if (indices && item.subpaths.length > 0) parts.push(indicesHtml(item.subpaths));
     if (item.error !== null) parts.push(`<p class="error">${esc(item.error)}</p>`);
+    if (item.baseError !== null)
+        parts.push(`<p class="note">Without sizes: ${esc(item.baseError)}</p>`);
     return `<section class="row" data-icon="${esc(key)}">${parts.join("")}</section>`;
 }
 
@@ -137,7 +176,9 @@ header p { margin: 0 0 12px; color: #5c5c58; }
 .idx { background: #fafaf7; border: 1px solid #e4e3dd; }
 .idx polyline { fill: none; stroke-width: 1; }
 .idx text { font: 9px ui-monospace, monospace; text-anchor: middle; dominant-baseline: central; stroke: #fafaf7; stroke-width: 2px; paint-order: stroke; }
-.error { flex-basis: 100%; margin: 0; color: #b3261e; white-space: pre-wrap; }
+.error, .note { flex-basis: 100%; margin: 0; white-space: pre-wrap; }
+.error { color: #b3261e; }
+.note { color: #8a5a00; }
 .key { padding: 0 4px; }
 .r-body { stroke: #1f6feb; fill: #1f6feb; color: #1f6feb; }
 .r-fill { stroke: #8250df; fill: #8250df; color: #8250df; }
@@ -147,17 +188,12 @@ header p { margin: 0 0 12px; color: #5c5c58; }
 .r-ignored { stroke: #8c8c86; fill: #8c8c86; color: #8c8c86; }
 `;
 
-/** One self-contained HTML document: no scripts, nothing loaded but `data:` images. */
-export function previewHtml(
-    items: readonly PreviewItem[],
-    opts: { title: string; indices: boolean },
-): string {
+/** The sheet's opening, up to the first row. `sized`: rows carry drawings made for configured sizes. */
+export function previewHead(opts: { title: string; indices: boolean; sized: boolean }): string {
     const sizes = PREVIEW_SIZES.join(", ");
-    const sized = items.some((i) => i.sized !== null);
     const legend = opts.indices
         ? ` Index roles: ${ROLES.map((r) => `<span class="key r-${r}">${r}</span>`).join("")}.`
         : "";
-    const rows = items.map((item, i) => rowHtml(i, item, opts.indices)).join("\n");
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -169,10 +205,30 @@ export function previewHtml(
 <body>
 <header>
 <h1>${esc(opts.title)}</h1>
-<p>Drawn by <a href="${WEBSITE}">Pen Icons</a>. Each row: the source at 24 px, then the drawing at ${sizes} px${sized ? ", then the drawing made for each configured size (right of the dashed line)" : ""}, on a light and a dark band.${legend}</p>
+<p>Drawn by <a href="${WEBSITE}">Pen Icons</a>. Each row: the source at 24 px, then the drawing at ${sizes} px${opts.sized ? ", then the drawing made for each configured size (right of the dashed line)" : ""}, on a light and a dark band.${legend}</p>
 </header>
-${rows}
-</body>
-</html>
 `;
+}
+
+/** Row `row` of the sheet (rows are numbered from 0, so each copy of a drawing gets its own ids), with a newline. */
+export function previewRow(row: number, item: PreviewItem, indices: boolean): string {
+    return `${rowHtml(row, item, indices)}\n`;
+}
+
+export const PREVIEW_TAIL = "</body>\n</html>\n";
+
+/**
+ * One self-contained HTML document: no scripts, nothing loaded but `data:` images. A sheet of whole packs can be too
+ * long for one string: write `previewHead`, each `previewRow` and `PREVIEW_TAIL` in turn instead.
+ */
+export function previewHtml(
+    items: readonly PreviewItem[],
+    opts: { title: string; indices: boolean },
+): string {
+    const sized = items.some((i) => i.sized !== null);
+    return (
+        previewHead({ ...opts, sized }) +
+        items.map((item, i) => previewRow(i, item, opts.indices)).join("") +
+        PREVIEW_TAIL
+    );
 }

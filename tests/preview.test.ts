@@ -1,11 +1,28 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { base64ToUtf8 } from "../src/base64.js";
 import { main } from "../src/cli/main.js";
 import type { DrawRequest } from "../src/draw.js";
-import { PREVIEW_SIZES, type PreviewItem, previewHtml, previewItem } from "../src/preview/sheet.js";
+import {
+    PREVIEW_SIZES,
+    PREVIEW_TAIL,
+    previewHead,
+    type PreviewItem,
+    previewHtml,
+    previewItem,
+    previewRow,
+} from "../src/preview/sheet.js";
 import { bindStyle } from "../src/styles/index.js";
 
 const repo = resolve(import.meta.dir, "..");
@@ -66,10 +83,14 @@ describe("previewHtml", () => {
         expect(item.subpaths.map((s) => s.closed)).toEqual([true, false]);
         const html = previewHtml([item], { title: "t", indices: true });
         const row = rows(html)[0]!;
-        expect(row).toContain('<text x="48" y="48"');
-        expect(row).toContain('<text x="48" y="88"');
-        const labels = [...row.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-        expect(labels).toEqual(["0", "1"]);
+        // each label at its own subpath's centroid: the square's (12, 12) and the line's (12, 22), ×4
+        const labels = [...row.matchAll(/<text x="([^"]*)" y="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(
+            (m) => [m[3], m[1], m[2]],
+        );
+        expect(labels).toEqual([
+            ["0", "48", "48"],
+            ["1", "48", "88"],
+        ]);
         const lines = [...row.matchAll(/<polyline [^>]*points="([^"]*)"/g)].map((m) =>
             m[1]!.split(" "),
         );
@@ -116,6 +137,7 @@ describe("previewHtml", () => {
             sized: null,
             subpaths: [],
             error: "refused",
+            baseError: null,
         };
         const html = previewHtml([item], { title: "t", indices: true });
         const m = html.match(/src="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]*)"/);
@@ -135,12 +157,14 @@ describe("previewHtml", () => {
             sized: null,
             subpaths: [],
             error: "a & b",
+            baseError: "c < d",
         };
         const html = previewHtml([item], { title: "<i>x</i>", indices: false });
         expect(html).not.toContain("<b>");
         expect(html).not.toContain("<i>");
         expect(html).toContain("&lt;b&gt;");
         expect(html).toContain("a &amp; b");
+        expect(html).toContain("c &lt; d");
         expect(html).toContain("&lt;i&gt;x&lt;/i&gt;");
     });
 
@@ -154,12 +178,57 @@ describe("previewHtml", () => {
         );
         expect(html).toContain("https://pen-icons.bearingkind.com");
         expect(html).toContain("Pen Icons");
-        for (const m of html.matchAll(/\s(src|href)="([^"]*)"/g))
-            expect(m[2]!.startsWith("data:") || m[2] === "https://pen-icons.bearingkind.com").toBe(
+        // any quoting: every src or href attribute, and none in a form the scan cannot read
+        const urls = [...html.matchAll(/\s(?:src|href)\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/gi)].map(
+            (m) => m[1]!,
+        );
+        expect(urls.length).toBe(count(html, /\s(?:src|href)\s*=/gi));
+        expect(urls.length).toBeGreaterThan(0);
+        for (const quoted of urls) {
+            expect(quoted.startsWith('"')).toBe(true);
+            const url = quoted.slice(1, -1);
+            expect(url.startsWith("data:") || url === "https://pen-icons.bearingkind.com").toBe(
                 true,
             );
+        }
         expect(html.match(/url\((?!#)/g)).toBeNull();
         expect(html).not.toMatch(/@import|<script|<link|<iframe|<object|<embed/i);
+    });
+
+    test("an unsized drawing over the work budget does not hide the configured sizes' drawings", () => {
+        // 240 overlapping filled squares: about 207 000 points without sizes, 147 000 at 16 px
+        const squares = Array.from(
+            { length: 240 },
+            (_, i) =>
+                `<rect x="${(i % 16) * 0.05}" y="${Math.floor(i / 16) * 0.05}" width="23" height="23" fill="#000"/>`,
+        ).join("");
+        const req = request("big", `<svg viewBox="0 0 24 24">${squares}</svg>`, [16]);
+        const item = previewItem(req);
+        expect(item.error).toBeNull();
+        expect(item.base).toBeNull();
+        expect(item.baseError).toContain("budget");
+        expect(item.sized?.drawings.map((d) => d.size)).toEqual([16]);
+        const row = rows(previewHtml([item], { title: "t", indices: false }))[0]!;
+        expect(count(row, /data-drawing="light-sized-\d+"/g)).toBe(4);
+        expect(row).toContain('class="note"');
+        // without sizes the same failure is the icon's error
+        const { sizes: _, ...unsized } = req;
+        const plain = previewItem(unsized);
+        expect(plain.error).toContain("budget");
+        expect(plain.baseError).toBeNull();
+    });
+
+    test("head, rows and tail written in turn are the whole document", () => {
+        const items = [
+            previewItem(request("cal", lucide("calendar"), [16])),
+            previewItem(request("sq", SQUARE_AND_LINE, [16])),
+        ];
+        const opts = { title: "t", indices: true };
+        expect(
+            previewHead({ ...opts, sized: true }) +
+                items.map((item, i) => previewRow(i, item, true)).join("") +
+                PREVIEW_TAIL,
+        ).toBe(previewHtml(items, opts));
     });
 });
 
@@ -191,25 +260,33 @@ const rowFor = (html: string, key: string): string | undefined =>
     rows(html).find((r) => r.startsWith(` data-icon="${key}"`));
 
 describe("pen-icons preview", () => {
-    test("writes the sheet beside the config and exits 0", async () => {
+    test("writes the sheet beside the config (--out: relative to the working directory); exit 0", async () => {
+        // Task 16's project, its config one folder down from the working directory
         const dir = project({
-            "pen-icons.config.json": JSON.stringify({
-                icons: { lucide: ["calendar", "settings"] },
-                out: { dir: "icons", targets: ["svg"] },
+            "app/pen-icons.config.json": JSON.stringify({
+                icons: { lucide: ["calendar"], "tabler-filled": ["heart"] },
+                out: { dir: "icons", targets: ["svg", "react", "react-native"] },
             }),
         });
-        const r = await run(["preview"], dir);
+        const r = await run(["preview", "--config", "app/pen-icons.config.json"], dir);
         expect(r.code).toBe(0);
-        const path = join(dir, "pen-icons-preview.html");
+        const path = join(dir, "app/pen-icons-preview.html");
         expect(r.out).toContain(path);
+        expect(existsSync(join(dir, "pen-icons-preview.html"))).toBe(false);
         const html = readFileSync(path, "utf8");
         expect(rows(html)).toHaveLength(2);
-        expect(rowFor(html, "lucide/calendar")).toBeDefined();
-        expect(rowFor(html, "lucide/settings")).toBeDefined();
-        // --out is relative to the working directory
-        const custom = await run(["preview", "--out", "sheet/p.html"], dir);
+        expect(rowFor(html, "lucide/calendar")).toContain('data-drawing="light-base-16"');
+        expect(rowFor(html, "tabler-filled/heart")).toContain('data-drawing="dark-base-32"');
+        expect(html.endsWith("</html>\n")).toBe(true);
+        const custom = await run(
+            ["preview", "--config", "app/pen-icons.config.json", "--out", "sheet/p.html"],
+            dir,
+        );
         expect(custom.code).toBe(0);
         expect(rows(readFileSync(join(dir, "sheet/p.html"), "utf8"))).toHaveLength(2);
+        expect(existsSync(join(dir, "app/sheet"))).toBe(false);
+        // no temporary file is left behind
+        expect(readdirSync(join(dir, "sheet"))).toEqual(["p.html"]);
     });
 
     test("a failed icon gets a row with its error beside the good one; exit 1", async () => {
@@ -258,6 +335,7 @@ describe("pen-icons preview", () => {
         const config = (overrides: object) =>
             JSON.stringify({
                 icons: { lucide: ["calendar"] },
+                sizes: [16, 24],
                 overrides,
                 out: { dir: "icons", targets: ["svg"] },
             });
@@ -278,14 +356,16 @@ describe("pen-icons preview", () => {
             readFileSync(join(dir, "pen-icons-preview.html"), "utf8"),
             "lucide/calendar",
         )!;
-        expect(row).toContain("data-drawing=");
+        expect(count(row, /data-drawing="light-base-\d+"/g)).toBe(4);
+        expect(count(row, /data-drawing="light-sized-\d+"/g)).toBe(4);
         expect(row).not.toContain("<clipPath");
         expect(row).not.toContain('class="r-body"');
         expect(row).toContain("<polyline");
         expect((await run(["generate"], dir)).code).toBe(0);
-        expect(readFileSync(join(dir, "icons/svg/lucide/calendar.svg"), "utf8")).not.toContain(
-            "<clipPath",
-        );
+        for (const file of ["calendar.svg", "calendar.16.svg"])
+            expect(readFileSync(join(dir, "icons/svg/lucide", file), "utf8")).not.toContain(
+                "<clipPath",
+            );
     });
 
     test("a config error exits 2", async () => {

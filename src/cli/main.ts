@@ -91,14 +91,14 @@ async function runPreview(
     if (config !== undefined) opts.configPath = config;
     if (out !== undefined) opts.outPath = out;
     const report = await preview(opts);
-    const failed = report.items.filter((i) => i.error !== null);
-    for (const item of failed)
-        io.err(`${item.name === "" ? item.pack : `${item.pack}/${item.name}`}: ${item.error}`);
+    for (const f of report.failures)
+        io.err(`${f.name === "" ? f.pack : `${f.pack}/${f.name}`}: ${f.error}`);
+    const failed = report.failures.length;
     io.out(
-        `${plural(report.items.length - failed.length, "icon")} drawn${failed.length > 0 ? `, ${plural(failed.length, "failure")}` : ""}`,
+        `${plural(report.drawn, "icon")} drawn${failed > 0 ? `, ${plural(failed, "failure")}` : ""}`,
     );
     io.out(report.path);
-    return failed.length > 0 ? 1 : 0;
+    return failed > 0 ? 1 : 0;
 }
 
 async function runTune(

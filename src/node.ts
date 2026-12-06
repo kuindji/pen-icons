@@ -34,6 +34,7 @@ export {
     preview,
     PREVIEW_FILE,
     previewItems,
+    previewItemsOf,
     type PreviewOptions,
     type PreviewReport,
 } from "./preview/run.js";

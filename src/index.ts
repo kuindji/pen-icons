@@ -58,7 +58,16 @@ export {
 } from "./generate/targets.js";
 export type { Art, Dot, Line, P, Shape } from "./geom/types.js";
 export { mathBits } from "./math.js";
-export { PREVIEW_SIZES, type PreviewItem, previewHtml, previewItem } from "./preview/sheet.js";
+export {
+    failedPreviewItem,
+    PREVIEW_SIZES,
+    PREVIEW_TAIL,
+    previewHead,
+    type PreviewItem,
+    previewHtml,
+    previewItem,
+    previewRow,
+} from "./preview/sheet.js";
 export { ICON_NAME, PACK_IDS, type PackId } from "./packs/ids.js";
 export { SvgError, type SvgErrorCode } from "./svg/errors.js";
 export {
