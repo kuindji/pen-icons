@@ -419,8 +419,15 @@ describe("pen-icons preview", () => {
             ].sort(),
         );
         const html = readFileSync(join(dir, "pen-icons-preview.html"), "utf8");
-        // a clashing icon that draws is still shown
-        expect(rowFor(html, "custom/arrow-up")).toContain('data-drawing="light-base-16"');
+        // the rows carry the errors too; a clashing icon that draws is still shown
+        for (const key of ["custom/arrow-up", "custom/arrow_up"]) {
+            const row = rowFor(html, key)!;
+            expect(row).toContain("component name collides");
+            expect(row).toContain('data-drawing="light-base-16"');
+        }
+        expect(rowFor(html, "lucide/Calendar")).toContain("differing only in case");
+        expect(rowFor(html, `custom/${long}`)).toContain("longer than 255 bytes");
+        expect(rowFor(html, "lucide/house")).toContain("not among the generated icons");
         expect(rowFor(html, "lucide/clock")).not.toContain('class="error"');
     });
 
