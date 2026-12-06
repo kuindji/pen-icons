@@ -92,25 +92,51 @@ describe("previewHtml", () => {
         expect(rows(previewHtml([item], { title: "t", indices: true }))[0]).toContain("<polyline");
     });
 
-    test("indices: labels of shapes sharing a centroid do not overlap", () => {
-        const rings =
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2">' +
-            '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>';
-        const row = rows(
-            previewHtml([previewItem(request("target", rings))], { title: "t", indices: true }),
-        )[0]!;
-        const labels = [...row.matchAll(/<text x="([^"]*)" y="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(
-            (m) => ({ label: m[3], x: Number(m[1]), y: Number(m[2]) }),
-        );
-        expect(labels.map((l) => l.label)).toEqual(["0", "1", "2"]);
-        // the first keeps its centroid; every pair is a line height (10 px) apart, all inside the 96 px panel
-        expect(labels[0]).toMatchObject({ x: 48, y: 48 });
-        for (const [i, a] of labels.entries()) {
-            expect(a.y).toBeGreaterThanOrEqual(5);
-            expect(a.y).toBeLessThanOrEqual(91);
-            for (const b of labels.slice(i + 1))
-                expect(Math.abs(a.x - b.x) >= 12 || Math.abs(a.y - b.y) >= 10).toBe(true);
-        }
+    describe("indices: labels of shapes sharing a centroid", () => {
+        const labelsOf = (shapes: string): { label: string; x: number; y: number }[] => {
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2">${shapes}</svg>`;
+            const row = rows(
+                previewHtml([previewItem(request("t", svg))], { title: "t", indices: true }),
+            )[0]!;
+            return [...row.matchAll(/<text x="([^"]*)" y="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(
+                (m) => ({ label: m[3]!, x: Number(m[1]), y: Number(m[2]) }),
+            );
+        };
+        const circles = (cx: number, cy: number, radii: number[]): string =>
+            radii.map((r) => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`).join("");
+        // a label is 12 × 10 px; each must sit whole inside the 96 px panel and clear of every other
+        const expectApart = (labels: { x: number; y: number }[]): void => {
+            for (const [i, a] of labels.entries()) {
+                expect(a.x).toBeGreaterThanOrEqual(6);
+                expect(a.x).toBeLessThanOrEqual(90);
+                expect(a.y).toBeGreaterThanOrEqual(5);
+                expect(a.y).toBeLessThanOrEqual(91);
+                for (const b of labels.slice(i + 1))
+                    expect(Math.abs(a.x - b.x) >= 12 || Math.abs(a.y - b.y) >= 10).toBe(true);
+            }
+        };
+
+        test("three: the first at the centroid, the others on the free lines just above and below", () => {
+            const labels = labelsOf(circles(12, 12, [10, 6, 2]));
+            expect(labels.map((l) => l.label)).toEqual(["0", "1", "2"]);
+            expect(labels[0]).toMatchObject({ x: 48, y: 48 });
+            expectApart(labels);
+            for (const l of labels) expect(Math.abs(l.y - 48)).toBeLessThanOrEqual(10.5);
+        });
+
+        test("nine: every label has a place of its own", () => {
+            const labels = labelsOf(circles(12, 10.75, [9, 8, 7, 6, 5, 4, 3, 2, 1]));
+            expect(labels).toHaveLength(9);
+            expectApart(labels);
+        });
+
+        test("at the panel's edge: labels stay inside it", () => {
+            const labels = labelsOf(
+                '<circle cx="0.3" cy="12" r="0.3" fill="black"/><circle cx="0.3" cy="12" r="0.15" fill="black"/>',
+            );
+            expect(labels).toHaveLength(2);
+            expectApart(labels);
+        });
     });
 
     test("indices: a label per subpath at its centroid ×4, closed rings closed, open lines open", () => {

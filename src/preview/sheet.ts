@@ -176,22 +176,40 @@ const LABEL_W = 12;
 const LABEL_H = 10;
 
 /**
- * Where the label for a point at (x, y) goes: there, or the nearest line above or below it inside the panel that no
- * earlier label takes (concentric shapes share a centroid). Records the place in `placed`.
+ * Where the label for a point at (x, y) goes, kept whole inside the panel: there when no earlier label is in the way,
+ * else the free place nearest to it among those right beside an earlier label (above, below, left or right of it), so
+ * labels of concentric shapes, whose centroids differ by a hair, stack without gaps. Records the place in `placed`.
  */
 function labelAt(x: number, y: number, placed: P[]): P {
-    const free = (ty: number): boolean =>
-        placed.every((p) => Math.abs(p[0] - x) >= LABEL_W || Math.abs(p[1] - ty) >= LABEL_H);
-    const top = LABEL_H / 2,
-        bottom = PANEL - LABEL_H / 2;
-    const start = Math.min(bottom, Math.max(top, y));
-    let at: P = [x, start];
-    for (let k = 0; k <= 2 * (PANEL / LABEL_H); k++) {
-        const ty = start + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * LABEL_H;
-        if (ty >= top && ty <= bottom && free(ty)) {
-            at = [x, ty];
-            break;
-        }
+    const clampX = (v: number): number => Math.min(PANEL - LABEL_W / 2, Math.max(LABEL_W / 2, v));
+    const clampY = (v: number): number => Math.min(PANEL - LABEL_H / 2, Math.max(LABEL_H / 2, v));
+    const inside = (p: P): boolean =>
+        p[0] >= LABEL_W / 2 &&
+        p[0] <= PANEL - LABEL_W / 2 &&
+        p[1] >= LABEL_H / 2 &&
+        p[1] <= PANEL - LABEL_H / 2;
+    const free = (p: P): boolean =>
+        placed.every((q) => Math.abs(q[0] - p[0]) >= LABEL_W || Math.abs(q[1] - p[1]) >= LABEL_H);
+    const want: P = [clampX(x), clampY(y)];
+    let at = want;
+    if (!free(want)) {
+        let best = Infinity;
+        for (const q of placed)
+            for (const c of [
+                [want[0], q[1] - LABEL_H],
+                [want[0], q[1] + LABEL_H],
+                [q[0] - LABEL_W, q[1]],
+                [q[0] + LABEL_W, q[1]],
+            ] satisfies P[]) {
+                if (!inside(c) || !free(c)) continue;
+                const dx = c[0] - want[0],
+                    dy = c[1] - want[1];
+                // strictly nearer: ties keep the earlier candidate
+                if (dx * dx + dy * dy < best) {
+                    best = dx * dx + dy * dy;
+                    at = c;
+                }
+            }
     }
     placed.push(at);
     return at;
