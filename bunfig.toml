@@ -1,0 +1,7 @@
+[install]
+exact = true
+
+[fmt]
+printWidth = 100
+tabWidth = 4
+ignorePatterns = ["**/*.md", "tests/fixtures/**"]
