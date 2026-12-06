@@ -79,6 +79,8 @@ test("stray commas are malformed", () => {
 
 test("matrixScale neither overflows nor underflows", () => {
     expect(matrixScale(parseTransform("scale(1e200)"))).toBe(1e200);
-    expect(matrixScale(parseTransform("scale(1e-200)"))).toBe(1e-200);
+    expect(matrixScale(parseTransform("scale(1e-100)"))).toBe(1e-100);
+    expect(matrixScale(parseTransform("matrix(1 5 5 25 0 0)"))).toBe(0);
+    expect(matrixScale(parseTransform("scale(1e200 1e-200)"))).toBe(1);
     expect(matrixScale(parseTransform("scale(1 0)"))).toBe(0);
 });

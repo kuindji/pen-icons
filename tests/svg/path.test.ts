@@ -223,3 +223,11 @@ describe("review regressions", () => {
         expect(flattenPath("M0 0H1H0Z", 2)[0]?.pts.length).toBe(2);
     });
 });
+
+test("arcs with very large or very small radii (review round 2)", () => {
+    const big = only(flattenPath("M0 0A1e90 1e90 0 0 1 1e90 0")).pts;
+    expect(big.length).toBe(7); // 60°
+    expect((big[3]?.[1] ?? 0) * 1e-89).toBeCloseTo(-1.3397459621556, 9);
+    expect(only(flattenPath("M0 0A1e-310 1e-310 0 0 1 10 0")).pts.length).toBe(19);
+    expect(only(flattenPath("M0 0A9.999999999 9.999999999 0 0 1 10 0")).pts.length).toBe(8);
+});

@@ -116,7 +116,7 @@ class Props {
         readonly element: string,
     ) {
         const css = (node.attrs.style ?? "").replace(/\/\*[\s\S]*?\*\//g, "");
-        for (const decl of css.split(";")) {
+        for (const decl of declarations(css)) {
             const colon = decl.indexOf(":");
             if (colon < 0) continue;
             const name = decl.slice(0, colon).trim().toLowerCase();
@@ -162,6 +162,29 @@ class Props {
         if (lower === "initial") return initial;
         return parse(v, lower);
     }
+}
+
+/** A declaration list split at top-level semicolons: not inside quotes or parentheses (`url(data:…;base64,…)`). */
+function declarations(css: string): string[] {
+    const out: string[] = [];
+    let start = 0,
+        quote = "",
+        parens = 0;
+    for (let i = 0; i < css.length; i++) {
+        const c = css.charAt(i);
+        if (c === "\\") i++;
+        else if (quote) {
+            if (c === quote) quote = "";
+        } else if (c === '"' || c === "'") quote = c;
+        else if (c === "(") parens++;
+        else if (c === ")") parens = Math.max(0, parens - 1);
+        else if (c === ";" && parens === 0) {
+            out.push(css.slice(start, i));
+            start = i + 1;
+        }
+    }
+    out.push(css.slice(start));
+    return out;
 }
 
 /** True when the colour is fully transparent: `transparent`, `#rgba`/`#rrggbbaa` with alpha 0, or a colour function with alpha 0. */
@@ -239,15 +262,16 @@ function attrLength(
     return length(props, name, v, axis, vp, signed);
 }
 
-/** A dash list of zeros only (each a complete number, optionally px or %), which draws a solid stroke. */
+/** A non-empty dash list of zeros only (each a complete number, optionally px or %): a solid stroke. */
 function isZeroDashes(lower: string): boolean {
-    return lower
-        .split(/[\s,]+/)
-        .filter((t) => t !== "")
-        .every((t) => {
+    const tokens = lower.split(/[\s,]+/).filter((t) => t !== "");
+    return (
+        tokens.length > 0 &&
+        tokens.every((t) => {
             const m = LENGTH.exec(t);
             return m !== null && Number(m[1]) === 0;
-        });
+        })
+    );
 }
 
 function resolveInherited(props: Props, parent: Inherited, vp: Viewport): Inherited {

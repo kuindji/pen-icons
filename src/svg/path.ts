@@ -162,25 +162,23 @@ class Builder {
             dy = (y1 - y) / 2;
         const xp = cp * dx + sp * dy,
             yp = -sp * dx + cp * dy;
-        // sqrt(lambda), scaled so that radii far smaller than the chord do not overflow
-        const ax = Math.abs(xp / rx),
-            ay = Math.abs(yp / ry);
-        const big = Math.max(ax, ay);
-        const nx = ax / big,
-            ny = ay / big;
-        const rootLambda = big * Math.sqrt(nx * nx + ny * ny);
-        let coef = 0; // radii scaled up: the centre is the chord's midpoint
-        if (rootLambda > 1) {
-            rx *= rootLambda;
-            ry *= rootLambda;
+        // the implementation notes' formulas divided through by rx²·ry², so large radii do not overflow
+        const nx = xp / rx,
+            ny = yp / ry;
+        const lambda = nx * nx + ny * ny;
+        let cxp = 0,
+            cyp = 0;
+        if (!(lambda <= 1)) {
+            // radii too small (or so small the ratios overflow): scale them up, keeping rx:ry; the centre is
+            // then the chord's midpoint
+            const q = rx / ry;
+            rx = Math.sqrt(xp * xp + q * q * yp * yp);
+            ry = rx / q;
         } else {
-            const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp,
-                den = rx * rx * yp * yp + ry * ry * xp * xp;
-            const ratio = num / den; // NaN only when the arithmetic overflows: treat as the minimum radii
-            coef = (large !== sweep ? 1 : -1) * Math.sqrt(ratio > 0 ? ratio : 0);
+            const coef = (large !== sweep ? 1 : -1) * Math.sqrt((1 - lambda) / lambda);
+            cxp = coef * rx * ny;
+            cyp = -coef * ry * nx;
         }
-        const cxp = (coef * rx * yp) / ry,
-            cyp = (-coef * ry * xp) / rx;
         const cx = cp * cxp - sp * cyp + (x1 + x) / 2,
             cy = sp * cxp + cp * cyp + (y1 + y) / 2;
         const ux = (xp - cxp) / rx,
@@ -199,7 +197,7 @@ class Builder {
         if (!sweep && delta > 0) delta -= 2 * PI;
         else if (sweep && delta < 0) delta += 2 * PI;
         // the tolerance keeps exact multiples of 10° (60°, a semicircle) from gaining a segment to rounding
-        const n = Math.max(2, Math.ceil(Math.abs(delta) / ARC_STEP - 1e-9));
+        const n = Math.max(2, Math.ceil(Math.abs(delta) / ARC_STEP - 1e-12));
         for (let i = 1; i < n; i++) {
             const t = theta1 + (delta * i) / n;
             const ex = rx * cos(t),

@@ -62,55 +62,61 @@ function decodeValue(raw: string): string {
 }
 
 /**
- * Checks what lies outside the root element, which the parser drops unseen: the prolog may hold only whitespace,
- * the XML declaration, processing instructions, comments and a DOCTYPE without an internal subset; the epilog
- * only whitespace, comments and processing instructions. Runs after validation, in one pass each way.
+ * Checks the document's markup structure, which the parser does not report: outside the root only whitespace,
+ * comments and processing instructions (and, in the prolog, one DOCTYPE without an internal subset). Runs after
+ * validation, as one forward pass that tracks element depth.
  */
-function checkOutsideRoot(text: string): void {
-    let i = 0;
-    for (;;) {
-        while (i < text.length && /[\s\uFEFF]/.test(text.charAt(i))) i++;
-        if (text.startsWith("<?", i)) {
-            const end = text.indexOf("?>", i + 2);
-            if (end < 0) break;
-            i = end + 2;
-        } else if (text.startsWith("<!--", i)) {
-            const end = text.indexOf("-->", i + 4);
-            if (end < 0) break;
-            i = end + 3;
-        } else if (text.slice(i, i + 9).toUpperCase() === "<!DOCTYPE") {
-            let j = i + 9,
-                quote = "";
-            for (; j < text.length; j++) {
-                const c = text.charAt(j);
-                if (quote) {
-                    if (c === quote) quote = "";
-                } else if (c === '"' || c === "'") quote = c;
-                else if (c === "[")
-                    throw new SvgError(
-                        "malformed",
-                        "a DOCTYPE with an internal subset is not supported",
-                    );
-                else if (c === ">") break;
-            }
-            i = j + 1;
+function checkStructure(text: string): void {
+    const bad = (why: string): SvgError => new SvgError("malformed", why);
+    const past = (marker: string, from: number): number => {
+        const end = text.indexOf(marker, from);
+        if (end < 0) throw bad(`"${marker}" missing`);
+        return end + marker.length;
+    };
+    let i = 0,
+        depth = 0,
+        seenRoot = false;
+    while (i < text.length) {
+        if (text.charAt(i) !== "<") {
+            const next = text.indexOf("<", i);
+            const end = next < 0 ? text.length : next;
+            if (depth === 0 && !/^[\s\uFEFF]*$/.test(text.slice(i, end)))
+                throw bad(`text ${seenRoot ? "after" : "before"} the root element`);
+            i = end;
+        } else if (text.startsWith("<!--", i)) i = past("-->", i + 4);
+        else if (text.startsWith("<?", i)) i = past("?>", i + 2);
+        else if (text.startsWith("<![CDATA[", i)) {
+            if (depth === 0) throw bad("CDATA outside the root element");
+            i = past("]]>", i + 9);
+        } else if (text.startsWith("<!", i)) {
+            if (depth > 0 || seenRoot) throw bad("a DOCTYPE outside the prolog");
+            i = tagEnd(text, i + 2, true);
         } else {
-            if (text.charAt(i) !== "<")
-                throw new SvgError("malformed", "text before the root element");
-            break;
+            const closing = text.charAt(i + 1) === "/";
+            const end = tagEnd(text, i + 1, false);
+            if (closing) depth--;
+            else {
+                if (depth === 0) seenRoot = true;
+                if (text.charAt(end - 2) !== "/") depth++;
+            }
+            i = end;
         }
     }
-    let end = text.length;
-    for (;;) {
-        while (end > 0 && /\s/.test(text.charAt(end - 1))) end--;
-        const tail = text.slice(0, end);
-        if (tail.endsWith("-->")) end = tail.lastIndexOf("<!--");
-        else if (tail.endsWith("?>")) end = tail.lastIndexOf("<?");
-        else break;
-        if (end < 0) throw new SvgError("malformed", "text after the root element");
+}
+
+/** The index after the `>` that ends the markup starting before `from`, skipping quoted values. */
+function tagEnd(text: string, from: number, doctype: boolean): number {
+    let quote = "";
+    for (let j = from; j < text.length; j++) {
+        const c = text.charAt(j);
+        if (quote) {
+            if (c === quote) quote = "";
+        } else if (c === '"' || c === "'") quote = c;
+        else if (c === ">") return j + 1;
+        else if (doctype && c === "[")
+            throw new SvgError("malformed", "a DOCTYPE with an internal subset is not supported");
     }
-    if (text.charAt(end - 1) !== ">")
-        throw new SvgError("malformed", "text after the root element");
+    throw new SvgError("malformed", "unterminated markup");
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -156,7 +162,7 @@ function toNodes(list: unknown): SvgNode[] {
 export function parseSvg(text: string): SvgNode {
     const valid = XMLValidator.validate(text);
     if (valid !== true) throw new SvgError("malformed", `not well-formed XML: ${valid.err.msg}`);
-    checkOutsideRoot(text);
+    checkStructure(text);
     let top: unknown;
     try {
         top = parser.parse(text);

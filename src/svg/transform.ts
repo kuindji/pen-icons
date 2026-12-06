@@ -29,9 +29,11 @@ export function applyMatrix(m: Matrix, p: P): P {
 
 /** `sqrt(|det|)`: the factor stroke widths scale by (exact under uniform scale, an approximation otherwise). */
 export function matrixScale(m: Matrix): number {
-    // scaled to the largest entry, so huge or tiny scales neither overflow nor underflow to 0
+    // 0 exactly when the determinant is 0 (or underflows to it): a singular transform
+    const det = m[0] * m[3] - m[1] * m[2];
+    if (Number.isFinite(det)) return Math.sqrt(Math.abs(det));
+    // the products overflowed: scale to the largest entry first
     const k = Math.max(Math.abs(m[0]), Math.abs(m[1]), Math.abs(m[2]), Math.abs(m[3]));
-    if (k === 0) return 0;
     const a = m[0] / k,
         b = m[1] / k,
         c = m[2] / k,

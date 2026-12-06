@@ -585,3 +585,54 @@ test("an infinite stroke width is out of range", () => {
         ).code,
     ).toBe("out-of-range");
 });
+
+describe("review round 2", () => {
+    test("singular and extreme invertible transforms", () => {
+        expect(
+            collectShapes(
+                svg(`<line x2="3" y2="3" stroke="#000" transform="matrix(1 5 5 25 0 0)"/>`),
+            ),
+        ).toEqual([]);
+        const s = one(
+            collectShapes(
+                svg(`<line x2="1e-199" y2="1e201" stroke="#000" transform="scale(1e200 1e-200)"/>`),
+            ),
+        );
+        expect(s.subpaths[0]?.pts).toEqual([
+            [0, 0],
+            [10, 10],
+        ]);
+        expect(s.paint.strokeWidth).toBe(1);
+    });
+
+    test("style splits only at top-level semicolons", () => {
+        one(
+            collectShapes(
+                svg(
+                    `<rect width="10" height="10" style="--label:'a;opacity:0 !important;x';opacity:1"/>`,
+                ),
+            ),
+        );
+        expect(
+            failure(() =>
+                collectShapes(
+                    svg(
+                        `<rect width="10" height="10" style="fill:url(data:image/png;base64,AA)"/>`,
+                    ),
+                ),
+            ).code,
+        ).toBe("unsupported-attribute");
+    });
+
+    test("an empty dash list does not cancel an inherited dash", () => {
+        expect(
+            failure(() =>
+                collectShapes(
+                    svg(
+                        `<g stroke-dasharray="2"><rect width="10" height="10" stroke="red" stroke-dasharray=","/></g>`,
+                    ),
+                ),
+            ).code,
+        ).toBe("unsupported-attribute");
+    });
+});

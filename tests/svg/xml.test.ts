@@ -98,3 +98,15 @@ describe("review regressions", () => {
         expect(performance.now() - t).toBeLessThan(200);
     });
 });
+
+test("structure outside the root (review round 2)", () => {
+    expect(parseSvg(`<svg/><?pi unrelated <?inner more?>`).name).toBe("svg");
+    expect(parseSvg(`<svg a="x>y"><g b='/>'/></svg><!-- c -->`).children.length).toBe(1);
+    for (const t of [
+        `<svg/>x>`,
+        `<svg/><![CDATA[x]]>`,
+        `<svg/><!DOCTYPE svg>`,
+        `<svg><!DOCTYPE svg [<!ENTITY a "b">]></svg>`,
+    ])
+        expect(codeOf(() => parseSvg(t))).toBe("malformed");
+});
