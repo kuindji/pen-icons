@@ -155,11 +155,24 @@ function folderPack(
             .map((e) => e.name.slice(0, -".svg".length));
     };
     const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+    // the folder's modification time: a rename, add or remove in it changes it
+    const stamp = async (): Promise<bigint | undefined> => {
+        try {
+            return (await stat(dir, { bigint: true })).mtimeNs;
+        } catch {
+            return undefined;
+        }
+    };
     // `read` checks names against the last listing (a whole pack is thousands of reads); `list()`
-    // takes a new one, so after it the two agree on every name and its spelling
-    let snapshot: Promise<Set<string>> | undefined;
-    const refresh = (): Promise<Set<string>> => {
-        const next = files().then((names) => new Set(names));
+    // takes a new one, so after it the two agree on every name and its spelling. A custom folder is
+    // the user's and may change under a long-lived pack: its listing is taken again whenever the
+    // folder's modification time differs from the one taken before that listing
+    let snapshot: Promise<{ stamp: bigint | undefined; names: Set<string> }> | undefined;
+    const refresh = (): Promise<{ stamp: bigint | undefined; names: Set<string> }> => {
+        const next = (async () => {
+            const before = await stamp();
+            return { stamp: before, names: new Set(await files()) };
+        })();
         snapshot = next;
         // a failed listing is not kept: the next call lists again
         next.catch(() => {
@@ -172,7 +185,7 @@ function folderPack(
         version,
         license,
         async list() {
-            const names = [...(await refresh())].sort(byCodeUnit);
+            const names = [...(await refresh()).names].sort(byCodeUnit);
             if (strict) {
                 const bad = names.find((n) => !ICON_NAME.test(n));
                 if (bad !== undefined)
@@ -195,10 +208,12 @@ function folderPack(
                 );
             const absent = (): PackError =>
                 new PackError("missing-icon", id, `the ${id} pack has no icon "${name}"`, name);
-            // a custom folder is the user's and small: always its current names; an installed
-            // package does not change under a run, so its last listing serves
-            const names = strict ? await refresh() : await (snapshot ?? refresh());
-            if (!names.has(name)) throw absent();
+            let listing = await (snapshot ?? refresh());
+            if (strict) {
+                const now = await stamp();
+                if (now === undefined || now !== listing.stamp) listing = await refresh();
+            }
+            if (!listing.names.has(name)) throw absent();
             try {
                 return await readFile(join(dir, `${name}.svg`), "utf8");
             } catch (e) {

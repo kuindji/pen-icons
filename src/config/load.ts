@@ -102,9 +102,14 @@ export async function loadConfig(
     file?: string,
     opts: LoadOptions = {},
 ): Promise<LoadedConfig> {
-    const timeoutMs = opts.timeoutMs ?? CONFIG_TIMEOUT_MS;
+    const timeoutMs: unknown = opts.timeoutMs === undefined ? CONFIG_TIMEOUT_MS : opts.timeoutMs;
     // setTimeout runs anything outside 1..2^31-1 ms after 1 ms
-    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS)
+    if (
+        typeof timeoutMs !== "number" ||
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs < 1 ||
+        timeoutMs > MAX_TIMEOUT_MS
+    )
         throw new RangeError(`timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
     let path: string | undefined;
     if (file !== undefined) {

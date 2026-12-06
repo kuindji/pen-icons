@@ -406,3 +406,54 @@ describe("review repros, round 2", () => {
             await expect(loadConfig(dir, undefined, { timeoutMs })).rejects.toThrow(RangeError);
     });
 });
+
+describe("review repros, round 3", () => {
+    test("a then getter on the export is refused, not followed", async () => {
+        const dir = temp();
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            `export default { ...${JSON.stringify(minimal)}, get then() { return (done) => done({ default: {} }); } };`,
+        );
+        expect((await configErrorAsync(loadConfig(dir))).path).toBe("then");
+    });
+
+    test("a CommonJS .js config still loads", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "package.json"), '{ "type": "commonjs" }');
+        writeFileSync(
+            join(dir, "pen-icons.config.js"),
+            `module.exports = { ...${JSON.stringify(minimal)}, seed: "cjs" };`,
+        );
+        expect((await loadConfig(dir)).config.seed).toBe("cjs");
+    });
+
+    test("arrays from another realm are lists", () => {
+        const { runInNewContext } = require("node:vm") as typeof import("node:vm");
+        const foreign: unknown = runInNewContext("[24]");
+        expect(resolveConfig({ ...minimal, sizes: foreign }).sizes).toEqual([24]);
+        class Sizes extends Array<number> {}
+        expect(pathOf({ ...minimal, sizes: Sizes.of(24) })).toBe("sizes");
+    });
+
+    test("a revoked proxy is a ConfigError at its path", () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        expect(pathOf({ ...minimal, settings: proxy })).toBe("settings");
+        const sizes = new Proxy([24], {
+            get(t, k) {
+                if (k === "length") throw new Error("no length");
+                return Reflect.get(t, k);
+            },
+        });
+        // length comes from its own descriptor, so a throwing get trap is never reached
+        expect(resolveConfig({ ...minimal, sizes }).sizes).toEqual([24]);
+    });
+
+    test("a null deadline is refused", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), JSON.stringify(minimal));
+        await expect(
+            loadConfig(dir, undefined, { timeoutMs: null as unknown as number }),
+        ).rejects.toThrow(RangeError);
+    });
+});

@@ -12,15 +12,23 @@ export function isPlainRecord(v: unknown): v is Record<string, unknown> {
 /** Deeper than any config needs (settings nest two levels). */
 export const MAX_DEPTH = 16;
 
-const describe = (v: unknown): string => {
-    if (typeof v !== "object" || v === null) return typeof v;
+/** "a Map", "a Date"…: from the prototype's own `constructor` value, so no getter runs. */
+const describe = (v: object): string => {
     const proto: unknown = Object.getPrototypeOf(v);
     const ctor =
-        typeof proto === "object" && proto !== null && "constructor" in proto
-            ? proto.constructor
+        typeof proto === "object" && proto !== null
+            ? Object.getOwnPropertyDescriptor(proto, "constructor")?.value
             : undefined;
-    return typeof ctor === "function" && ctor.name !== "" ? `a ${ctor.name}` : "an object";
+    const name =
+        typeof ctor === "function"
+            ? Object.getOwnPropertyDescriptor(ctor, "name")?.value
+            : undefined;
+    return typeof name === "string" && name !== "" ? `a ${name}` : "an object";
 };
+
+/** A list from any realm (`Array.prototype` is itself an array; a subclass's prototype is not). */
+const isPlainArray = (v: object): v is unknown[] =>
+    Array.isArray(v) && Array.isArray(Object.getPrototypeOf(v));
 
 const at = (path: string, key: string | number): string =>
     path === "" ? String(key) : `${path}.${key}`;
@@ -59,43 +67,50 @@ function copy(v: unknown, path: string, depth: number, ancestors: Set<object>): 
     if (ancestors.has(obj)) throw new ConfigError(path, "must be plain data, not a cycle");
     ancestors.add(obj);
     try {
-        if (Array.isArray(obj)) {
-            if (Object.getPrototypeOf(obj) !== Array.prototype)
-                throw new ConfigError(path, `must be plain data, not ${describe(obj)}`);
-            const length = obj.length;
-            for (const key of Reflect.ownKeys(obj))
-                if (
-                    key !== "length" &&
-                    (typeof key === "symbol" || !INDEX.test(key) || Number(key) >= length)
-                ) {
-                    if (typeof key === "symbol") ownValue(obj, key, path);
-                    throw new ConfigError(at(path, String(key)), "is not a list item");
-                }
-            const out: unknown[] = [];
-            for (let i = 0; i < length; i++)
-                out.push(copy(ownValue(obj, String(i), path), at(path, i), depth + 1, ancestors));
-            return out;
-        }
-        if (!isPlainRecord(obj))
-            throw new ConfigError(path, `must be plain data, not ${describe(obj)}`);
-        const out: Record<string, unknown> = {};
-        for (const key of Reflect.ownKeys(obj)) {
-            const value = copy(
-                ownValue(obj, key, path),
-                at(path, String(key)),
-                depth + 1,
-                ancestors,
-            );
-            // defined, not assigned, so a `__proto__` key stays an own property
-            Object.defineProperty(out, key, {
-                value,
-                enumerable: true,
-                writable: true,
-                configurable: true,
-            });
-        }
-        return out;
+        return copyObject(obj, path, depth, ancestors);
+    } catch (e) {
+        // a revoked or throwing Proxy: located here, not a raw TypeError
+        if (e instanceof ConfigError) throw e;
+        throw new ConfigError(
+            path,
+            `cannot be read: ${e instanceof Error ? e.message : String(e)}`,
+        );
     } finally {
         ancestors.delete(obj);
     }
+}
+
+function copyObject(obj: object, path: string, depth: number, ancestors: Set<object>): unknown {
+    if (Array.isArray(obj)) {
+        if (!isPlainArray(obj))
+            throw new ConfigError(path, `must be plain data, not ${describe(obj)}`);
+        const length: unknown = Object.getOwnPropertyDescriptor(obj, "length")?.value;
+        if (typeof length !== "number") throw new ConfigError(path, "has no length");
+        for (const key of Reflect.ownKeys(obj))
+            if (
+                key !== "length" &&
+                (typeof key === "symbol" || !INDEX.test(key) || Number(key) >= length)
+            ) {
+                if (typeof key === "symbol") ownValue(obj, key, path);
+                throw new ConfigError(at(path, String(key)), "is not a list item");
+            }
+        const out: unknown[] = [];
+        for (let i = 0; i < length; i++)
+            out.push(copy(ownValue(obj, String(i), path), at(path, i), depth + 1, ancestors));
+        return out;
+    }
+    if (!isPlainRecord(obj))
+        throw new ConfigError(path, `must be plain data, not ${describe(obj)}`);
+    const out: Record<string, unknown> = {};
+    for (const key of Reflect.ownKeys(obj)) {
+        const value = copy(ownValue(obj, key, path), at(path, String(key)), depth + 1, ancestors);
+        // defined, not assigned, so a `__proto__` key stays an own property
+        Object.defineProperty(out, key, {
+            value,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        });
+    }
+    return out;
 }

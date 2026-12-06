@@ -15,7 +15,12 @@ const describe = (e: unknown): string => (e instanceof Error ? e.message : Strin
 async function run(file: string): Promise<WorkerReply> {
     let mod: unknown;
     try {
-        const jiti = createJiti(import.meta.url, { fsCache: false, moduleCache: false });
+        const jiti = createJiti(import.meta.url, {
+            fsCache: false,
+            moduleCache: false,
+            // the namespace as it is: interop would read the export's `then` (a getter could run)
+            interopDefault: false,
+        });
         mod = await jiti.import(file);
     } catch (e) {
         return { ok: false, error: describe(e) };
