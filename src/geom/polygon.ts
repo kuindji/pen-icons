@@ -51,15 +51,18 @@ function meetings(p: P, q: P, a: P, b: P, out: number[]): void {
     }
 }
 
-/** How far either side of a boundary stretch `ringInsideRegion` looks for ink. */
-const SIDE = 1e-6;
+/**
+ * How far either side of a boundary stretch `ringInsideRegion` looks for ink: far above rounding at 24 units
+ * (about 4e-15), below any gap a drawing could mean.
+ */
+const SIDE = 1e-9;
 
 /** True when `pt` is inside `ring` (even-odd) or on one of its edges. */
 export function pointInOrOnRing(pt: P, ring: readonly P[]): boolean {
     return onRing(pt, ring) || insideRing(pt, ring);
 }
 
-/** True when `pt` lies on an edge of `ring`, within 1e-9. */
+/** True when `pt` lies on an edge of `ring`, within 1e-12. */
 function onRing(pt: P, ring: readonly P[]): boolean {
     for (let i = 0; i < ring.length; i++) {
         const a = ring[i]!,
@@ -73,7 +76,7 @@ function onRing(pt: P, ring: readonly P[]): boolean {
                 : Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / len2));
         const ex = a[0] + dx * t - pt[0],
             ey = a[1] + dy * t - pt[1];
-        if (ex * ex + ey * ey <= 1e-18) return true;
+        if (ex * ex + ey * ey <= 1e-24) return true;
     }
     return false;
 }

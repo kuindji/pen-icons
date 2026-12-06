@@ -292,4 +292,64 @@ describe("resolveFill", () => {
                 expect(turnsBack(c)).toBe(false);
             }
     });
+
+    // review findings, section 3, round 4
+
+    test("a cutout sharing an edge with its outer stays a hole", () => {
+        const gs = resolveFill(
+            [rect(0, 0, 2, 1), rect(1, 0, 2, 3), rect(0, 0, 4, 2), rect(0, 1, 3, 2)],
+            "evenodd",
+        );
+        near(totalArea(gs), 6);
+    });
+
+    test("overlapping collinear rings: the split matches SVG's fill", () => {
+        // the even-odd fill of these three rings covers 17 unit cells
+        const rings: P[][] = [
+            [
+                [2, 6],
+                [2, 4],
+                [5, 4],
+                [5, 0],
+                [3, 0],
+                [3, 3],
+                [5, 3],
+                [5, 0],
+                [0, 0],
+                [0, 7],
+                [1, 7],
+                [1, 1],
+                [4, 1],
+                [4, 6],
+            ],
+            [
+                [3, 4],
+                [1, 4],
+                [1, 1],
+                [5, 1],
+                [5, 5],
+                [1, 5],
+                [1, 2],
+                [3, 2],
+            ],
+            [
+                [4, 1],
+                [4, 6],
+                [1, 6],
+                [1, 3],
+                [5, 3],
+                [5, 1],
+            ],
+        ];
+        near(totalArea(resolveFill(rings, "evenodd")), 17);
+    });
+
+    test("a lattice far past the crossing limit is refused before Clipper builds it", () => {
+        const rings: P[][] = [];
+        for (let i = 0; i < 500; i++) {
+            const t = 2 + 0.04 * i;
+            rings.push(rect(1, t, 23, t + 0.02), rect(t, 1, t + 0.02, 23));
+        }
+        tooComplex(() => resolveFill(rings, "evenodd"));
+    });
 });

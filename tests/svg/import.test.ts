@@ -345,4 +345,33 @@ describe("importSvg", () => {
         );
         expect(roles(r)).toEqual(["body", "line"]);
     });
+
+    // review findings, section 3, round 4
+
+    test("a boundary stretch is judged right beside it, not a hair away", () => {
+        const y1 = 12 + 2 ** -20;
+        const thin = run(
+            svg(
+                `<path d="M12 2H22V22H12V${y1}H2V12H12Z" fill="#000"/><path d="M13 4H21V20H13V${y1}H4V12H13Z" fill="none" stroke="#000"/>`,
+            ),
+        );
+        expect(roles(thin)).toEqual(["body", "line"]);
+        const y2 = 17 - 2 ** -21;
+        const spur = run(
+            svg(
+                `<path d="M2 2H7V${y2}H17H7V17H17V2H22V22H2Z" fill="none" stroke="#000"/><path d="M4 ${y2}H20V20H4Z" fill="none" stroke="#000"/>`,
+            ),
+        );
+        expect(roles(spur)).toEqual(["body", "body"]);
+    });
+
+    test("the no-area probe divides regions as resolveFill does", () => {
+        const d = 1800 * 2 ** -20;
+        const r = run(
+            svg(
+                `<path fill-rule="evenodd" fill="#000" stroke="#000" d="M1 1H15V15H1Z M18 18L${18 + d} ${18 + d}L18 ${18 + d}L${18 + d} 18Z"/>`,
+            ),
+        );
+        expect(roles(r)).toEqual(["body", "line"]);
+    });
 });

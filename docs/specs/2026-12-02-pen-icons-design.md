@@ -267,10 +267,13 @@ Classification:
   Lucide draws its dots as stroked circles of radius 1).
 - **Limits:** a point outside [−48, 72] after normalisation, or more than
   20 000 flattened points in one icon, fails that icon. So do more than
-  20 000 vertices of filled regions. A filled contour that touches itself
+  20 000 vertices of filled regions, and a filled shape whose segments
+  cross more than 50 000 times (counted before Clipper runs). Region
+  nesting is rebuilt by containment, not read from Clipper's tree (which
+  misplaces holes that share an edge with their outer). A filled contour that touches itself
   (a figure-eight) is split into simple regions only when that is cheap (at
-  most 5 000 points and 1 000 contacts) and the split checks out (same area,
-  holes inside their outers); otherwise it stays one region of the same
+  most 5 000 points and 1 000 contacts) and the split checks out (the same
+  coverage as the plain union, no degenerate contours); otherwise it stays one region of the same
   area (builder's call, recorded here: Clipper's StrictlySimple grows much
   faster than linearly and misses some contacts).
 - **Stroke width:** the source width scales the style's line widths (Lucide
