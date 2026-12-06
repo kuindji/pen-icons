@@ -408,13 +408,19 @@ describe("review repros, round 2", () => {
 });
 
 describe("review repros, round 3", () => {
-    test("a then getter on the export is refused, not followed", async () => {
+    test("a .ts config default-importing compiled CommonJS loads", async () => {
         const dir = temp();
+        mkdirSync(join(dir, "helper"));
+        writeFileSync(join(dir, "helper/package.json"), '{ "type": "commonjs" }');
         writeFileSync(
-            join(dir, "pen-icons.config.mjs"),
-            `export default { ...${JSON.stringify(minimal)}, get then() { return (done) => done({ default: {} }); } };`,
+            join(dir, "helper/index.js"),
+            '"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\nexports.default = () => "from-cjs";',
         );
-        expect((await configErrorAsync(loadConfig(dir))).path).toBe("then");
+        writeFileSync(
+            join(dir, "pen-icons.config.ts"),
+            `import getSeed from "./helper/index.js";\nexport default { ...${JSON.stringify(minimal)}, seed: getSeed() };`,
+        );
+        expect((await loadConfig(dir)).config.seed).toBe("from-cjs");
     });
 
     test("a CommonJS .js config still loads", async () => {

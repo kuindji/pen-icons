@@ -155,10 +155,12 @@ function folderPack(
             .map((e) => e.name.slice(0, -".svg".length));
     };
     const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-    // the folder's modification time: a rename, add or remove in it changes it
-    const stamp = async (): Promise<bigint | undefined> => {
+    // which folder this is (device and inode, so a switched symlink counts) and when it last
+    // changed: a rename, add or remove in it changes the modification time
+    const stamp = async (): Promise<string | undefined> => {
         try {
-            return (await stat(dir, { bigint: true })).mtimeNs;
+            const s = await stat(dir, { bigint: true });
+            return `${s.dev}:${s.ino}:${s.mtimeNs}:${s.ctimeNs}`;
         } catch {
             return undefined;
         }
@@ -166,9 +168,9 @@ function folderPack(
     // `read` checks names against the last listing (a whole pack is thousands of reads); `list()`
     // takes a new one, so after it the two agree on every name and its spelling. A custom folder is
     // the user's and may change under a long-lived pack: its listing is taken again whenever the
-    // folder's modification time differs from the one taken before that listing
-    let snapshot: Promise<{ stamp: bigint | undefined; names: Set<string> }> | undefined;
-    const refresh = (): Promise<{ stamp: bigint | undefined; names: Set<string> }> => {
+    // folder's stamp differs from the one taken before that listing
+    let snapshot: Promise<{ stamp: string | undefined; names: Set<string> }> | undefined;
+    const refresh = (): Promise<{ stamp: string | undefined; names: Set<string> }> => {
         const next = (async () => {
             const before = await stamp();
             return { stamp: before, names: new Set(await files()) };

@@ -18,8 +18,8 @@ async function run(file: string): Promise<WorkerReply> {
         const jiti = createJiti(import.meta.url, {
             fsCache: false,
             moduleCache: false,
-            // the namespace as it is: interop would read the export's `then` (a getter could run)
-            interopDefault: false,
+            // default interop stays on: without it a .ts config cannot default-import compiled
+            // CommonJS (`exports.default` with `__esModule`)
         });
         mod = await jiti.import(file);
     } catch (e) {

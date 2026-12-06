@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ICON_NAME, PACK_IDS } from "../src/packs/ids.js";
@@ -151,6 +151,29 @@ describe("review repros, round 2", () => {
         rmSync(join(dir, "logo.svg"));
         writeFileSync(join(dir, "Logo.svg"), "<svg id='L'/>");
         expect(await pack.read("Logo")).toBe("<svg id='L'/>");
+        expect((await packError(pack.read("logo"))).code).toBe("missing-icon");
+    });
+});
+
+describe("review repros, round 4", () => {
+    test("a custom.dir symlink switched to a folder with the same mtime is listed again", async () => {
+        const root = temp();
+        const a = join(root, "a");
+        const b = join(root, "b");
+        mkdirSync(a);
+        mkdirSync(b);
+        writeFileSync(join(a, "logo.svg"), "<svg id='a'/>");
+        writeFileSync(join(b, "Logo.svg"), "<svg id='b'/>");
+        const when = new Date("2026-01-01T00:00:00Z");
+        utimesSync(a, when, when);
+        utimesSync(b, when, when);
+        const link = join(root, "current");
+        symlinkSync(a, link);
+        const pack = await openPack("custom", { baseDir: root, customDir: "current" });
+        expect(await pack.list()).toEqual(["logo"]);
+        rmSync(link);
+        symlinkSync(b, link);
+        expect(await pack.read("Logo")).toBe("<svg id='b'/>");
         expect((await packError(pack.read("logo"))).code).toBe("missing-icon");
     });
 });
