@@ -48,3 +48,10 @@ own file does not say.
 - Owner signed off the sample on 2026-12-06 (spec, "Decided by the owner"; covers drawings as of `044fb60`, unchanged since). Owner also decided the sheet defines each drawing once per row (`<g id>` + `<use href="#…">`): Lucide `"*"` with sizes is 73 MB.
 - Builder's calls: preview streams rows (`previewHead`/`previewRow`/`PREVIEW_TAIL`) and writes in place; `PreviewItem.baseError?` (unsized drawing failed, sized drew: a note, not a failure); preview reports generate's pre-draw failures via shared `checkConfiguredIcons`.
 - For the README (Task 20): no per-icon overrides were needed for the sample; `<use>` rendering was checked in Chrome and by the owner on iOS, not by an automated browser test.
+
+## Section 7 (done): plan 1 complete
+
+- Landed: README for developers (checked in a temp project from the `npm pack` tarball), `docs/images/` (four icons of our own, redrawn by `bun scripts/readme-images.ts`, seed `readme`); 377 tests. Last code commit `ef00619` (whole-plan Sol review plus two fix rounds).
+- Fixes: a loop closes within 0.05 by distance (per axis before; no Lucide/Tabler icon's geometry changed, so the 2026-12-06 sign-off stands); preview index labels never overlap and stay inside the panel; a bad hatch index still shows the indices; import errors name the source file (`custom/logo: icons-src/logo.svg: text#0: …`), in generate and preview alike.
+- Dropped after checking: whole-pack heap exhaustion (all three packs `"*"`, four sizes, three targets: 56,340 files pass `generate --check` at Node's default heap, ~1 GB RSS; Sol capped it at 512 MiB); a stale file under a case-differing parent directory is skipped, not removed (the conservative rule); RN `className`.
+- Next: plan 2, bundler plugins (Vite first; Metro and webpack as the plan decides). No plan file yet; it starts with the owner.

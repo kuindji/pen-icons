@@ -1,6 +1,6 @@
 # Pen Icons: design
 
-Date: 2026-12-02. Status: draft for owner approval.
+Date: 2026-12-02. Status: Plan 1 done (2026-12-06, ef00619).
 
 ## Intent
 
