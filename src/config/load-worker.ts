@@ -20,8 +20,9 @@ const describe = (e: unknown): string => (e instanceof Error ? e.message : Strin
  * native `import()`, whose default is the whole `module.exports`; Bun, and TypeScript's and Babel's interop, give
  * `exports.default` when `module.exports` is marked `__esModule` (compiled TypeScript, Babel, esbuild, tsup). So
  * that a `.ts` config means the same on both, each module jiti transpiles gets a `jitiImport` that turns such a
- * module into a namespace like Bun's: `default` is `exports.default`, the other keys are read from
- * `module.exports`, and it is frozen. ES modules, and modules jiti transpiles itself, are untouched. (A config
+ * module into a namespace like Bun's: `default` is `exports.default`, the other keys are copied from
+ * `module.exports`, and it is frozen. (Bun has further special cases, e.g. for some bundled packages in
+ * node_modules; those are not followed.) ES modules, and modules jiti transpiles itself, are untouched. (A config
  * that Node loads natively, `.mjs` or ESM `.js`, keeps Node's own semantics: jiti does not transform it.)
  */
 const INTEROP_MODULE = "pen-icons:cjs-interop";
@@ -59,15 +60,17 @@ function isCommonJs(resolved: unknown): boolean {
     return ext === ".js" && packageType(file) !== "module";
 }
 
-/** A frozen namespace over `module.exports` whose `default` is `exports.default`, as Bun builds it. */
+/** One namespace per `module.exports`, so repeated imports of a module give the same object (as Bun does). */
+const namespaces = new WeakMap<object, object>();
+
+/** A frozen namespace snapshot of `module.exports` whose `default` is `exports.default`, as Bun builds it. */
 function esModuleNamespace(exports: object): object {
+    const known = namespaces.get(exports);
+    if (known !== undefined) return known;
     const ns: Record<PropertyKey, unknown> = Object.create(null) as Record<PropertyKey, unknown>;
-    for (const key of Object.keys(exports))
+    for (const key of Object.getOwnPropertyNames(exports))
         if (key !== "default" && key !== "__esModule")
-            Object.defineProperty(ns, key, {
-                enumerable: true,
-                get: () => Reflect.get(exports, key),
-            });
+            Object.defineProperty(ns, key, { enumerable: true, value: Reflect.get(exports, key) });
     Object.defineProperty(ns, "default", {
         enumerable: true,
         value: Reflect.get(exports, "default"),
@@ -75,7 +78,9 @@ function esModuleNamespace(exports: object): object {
     // read by the generated interop helpers: the namespace is used as it is
     Object.defineProperty(ns, "__esModule", { value: true });
     Object.defineProperty(ns, Symbol.toStringTag, { value: "Module" });
-    return Object.freeze(ns);
+    Object.freeze(ns);
+    namespaces.set(exports, ns);
+    return ns;
 }
 
 type Importer = (id: string, opts?: unknown) => Promise<unknown>;
@@ -92,14 +97,19 @@ const interop =
         } catch {
             // unresolvable here: leave it as loaded
         }
-        const exported: unknown = commonJs ? Reflect.get(m, "default") : undefined;
+        // the namespace's own `default` (module.exports), not what jiti's proxy unwraps it to
+        const exported: unknown = commonJs
+            ? Object.getOwnPropertyDescriptor(m, "default")?.value
+            : undefined;
         return isObjectLike(exported) && Reflect.get(exported, "__esModule") === true
             ? esModuleNamespace(exported)
             : m;
     };
 
-const COMMENT_OR_SPACE = String.raw`(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*`;
-const STRING = String.raw`(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')`;
+// a block comment ends at its first `*/` (no backtracking past it)
+const COMMENT_OR_SPACE = String.raw`(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*`;
+// escapes include a line continuation (backslash, newline)
+const STRING = String.raw`(?:"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*')`;
 /** An optional `#!` line, then directives (each ended by `;`, as the transform prints them) amid comments. */
 const PROLOGUE = new RegExp(
     String.raw`^(?:#![^\n]*\n)?` +

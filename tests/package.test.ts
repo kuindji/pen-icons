@@ -214,7 +214,10 @@ process.stdout.write(JSON.stringify([a.config.seed, b.config.seed]));
             `#!/usr/bin/env node
 /* a banner */
 "a'b" /* a comment before the semicolon */;
+"a line \\
+continuation";
 'use strict';
+"left" /* a comment */ + "*/;right";
 import shared, { extra } from "./shared.cjs";
 import * as ns from "./shared.cjs";
 import plain from "./plain.cjs";
@@ -228,7 +231,7 @@ function mode(this: unknown): string {
 const dyn = await import("./weird.mjs");
 const dynCjs = await import("./shared.cjs");
 export default {
-    seed: [shared.seed, extra, ns.default.seed, plain.seed, bundled.seed, weird.seed, named, mode(), dyn.default.seed, dyn.named, dynCjs.default.seed, globalThis.tag, Object.isExtensible(ns), Object.isExtensible(dynCjs)].join("|"),
+    seed: [shared.seed, extra, ns.default.seed, plain.seed, bundled.seed, weird.seed, named, mode(), dyn.default.seed, dyn.named, dynCjs.default.seed, globalThis.tag, Object.isExtensible(ns), Object.isExtensible(dynCjs), dynCjs === (await import("./shared.cjs"))].join("|"),
     icons: { lucide: ["calendar"] },
     out: { dir: "x", targets: ["svg"] },
 };
@@ -242,7 +245,7 @@ process.stdout.write(c.config.seed);
 `,
         );
         const expected =
-            "golden|x|golden|plain|bundled|release|n|strict|release|n|golden|local|false|false";
+            "golden|x|golden|plain|bundled|release|n|strict|release|n|golden|local|false|false|true";
         const viaNode = runNode(["interop.mjs"]);
         expect(viaNode.stderr).toBe("");
         expect(viaNode.stdout).toBe(expected);
