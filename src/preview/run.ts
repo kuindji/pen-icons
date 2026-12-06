@@ -2,8 +2,8 @@
 
 import { mkdir, open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { loadConfig } from "../config/load.js";
-import type { ResolvedConfig } from "../config/schema.js";
+import { inConfigFile, loadConfig } from "../config/load.js";
+import { type ResolvedConfig, requireIcons } from "../config/schema.js";
 import { checkConfiguredIcons, inSource, openConfiguredPacks } from "../generate/run.js";
 import { drawRequestFor } from "../generate/request.js";
 import { PACK_IDS } from "../packs/ids.js";
@@ -29,9 +29,14 @@ export async function* previewItemsOf(
     config: ResolvedConfig,
     baseDir: string,
 ): AsyncGenerator<PreviewItem> {
-    const configured = await openConfiguredPacks(config, baseDir);
+    const configured = await openConfiguredPacks(config, requireIcons(config, "preview"), baseDir);
     const { packs, wanted, failures } = configured;
-    const checked = checkConfiguredIcons(config, configured);
+    // what generate would report: with out.targets, their file and component names
+    const checked = checkConfiguredIcons(config, configured, {
+        targets: config.out.targets,
+        components: false,
+        strayOverrides: true,
+    });
     for (const id of PACK_IDS) {
         for (const f of failures)
             if (f.kind === "pack" && f.pack === id) yield failedPreviewItem(id, "", f.message);
@@ -100,6 +105,7 @@ export interface PreviewReport {
  */
 export async function preview(opts: PreviewOptions): Promise<PreviewReport> {
     const loaded = await loadConfig(opts.cwd, opts.configPath);
+    inConfigFile(loaded.path, () => requireIcons(loaded.config, "preview"));
     const path =
         opts.outPath === undefined
             ? resolve(loaded.baseDir, PREVIEW_FILE)

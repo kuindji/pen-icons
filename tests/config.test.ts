@@ -1,10 +1,31 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { ConfigError } from "../src/config/errors.js";
-import { CONFIG_FILES, loadConfig } from "../src/config/load.js";
-import { defineConfig, resolveConfig } from "../src/config/schema.js";
+import {
+    CONFIG_FILES,
+    configHash,
+    declarationPath,
+    findConfigFile,
+    loadConfig,
+    loadPluginConfig,
+} from "../src/config/load.js";
+import {
+    defineConfig,
+    requireForGenerate,
+    requireIcons,
+    resolveConfig,
+} from "../src/config/schema.js";
+import { checkConfiguredIcons } from "../src/generate/run.js";
 import { PEN_DEFAULTS } from "../src/styles/pen/style.js";
 
 const repo = resolve(import.meta.dir, "..");
@@ -139,8 +160,6 @@ describe("resolveConfig", () => {
             "out.idPrefix",
         );
         expect(pathOf({ ...minimal, out: { dir: "", targets: ["svg"] } })).toBe("out.dir");
-        expect(pathOf({ out: minimal.out })).toBe("icons");
-        expect(pathOf({ icons: minimal.icons })).toBe("out");
         expect(pathOf({ ...minimal, seed: undefined })).toBe("seed");
         expect(pathOf([])).toBe("");
     });
@@ -461,5 +480,310 @@ describe("review repros, round 3", () => {
         await expect(
             loadConfig(dir, undefined, { timeoutMs: null as unknown as number }),
         ).rejects.toThrow(RangeError);
+    });
+});
+
+describe("plan 2: icons and out optional, the types key", () => {
+    test("an empty config takes every default", () => {
+        const c = resolveConfig({});
+        expect(c.style.name).toBe("pen");
+        expect(c.seed).toBe("pen-icons");
+        expect(c.icons).toBeUndefined();
+        expect(c.out).toEqual({ dir: undefined, targets: undefined, idPrefix: "pi" });
+        expect(c.types).toBe("pen-icons.d.ts");
+    });
+
+    test("types: false is null; other values name types", () => {
+        expect(resolveConfig({ types: false }).types).toBeNull();
+        expect(resolveConfig({ types: "src/x.d.ts" }).types).toBe("src/x.d.ts");
+        expect(pathOf({ types: "" })).toBe("types");
+        expect(pathOf({ types: 3 })).toBe("types");
+        expect(pathOf({ types: true })).toBe("types");
+        expect(resolveConfig({ out: { idPrefix: "x" } }).out).toEqual({
+            dir: undefined,
+            targets: undefined,
+            idPrefix: "x",
+        });
+        expect(resolveConfig({ out: {} }).out.idPrefix).toBe("pi");
+        expect(pathOf({ out: { targets: [] } })).toBe("out.targets");
+        const e = configError(() => resolveConfig({ tipes: "a" }));
+        expect(e.path).toBe("tipes");
+        expect(e.reason).toBe("is not a known key");
+    });
+
+    test("requireForGenerate and requireIcons name the first missing key", () => {
+        const noOut = configError(() =>
+            requireForGenerate(resolveConfig({ icons: { lucide: ["x"] } })),
+        );
+        expect(noOut.path).toBe("out.dir");
+        expect(noOut.reason).toBe("is required for generate");
+        expect(
+            configError(() =>
+                requireForGenerate(resolveConfig({ icons: { lucide: ["x"] }, out: { dir: "x" } })),
+            ).path,
+        ).toBe("out.targets");
+        expect(
+            configError(() => requireForGenerate(resolveConfig({ out: minimal.out }))).path,
+        ).toBe("icons");
+        const full = requireForGenerate(resolveConfig(minimal));
+        expect(full.out.targets).toEqual(["svg"]);
+        const e = configError(() => requireIcons(resolveConfig({}), "the barrel"));
+        expect(e.path).toBe("icons");
+        expect(e.reason).toBe("is required for the barrel");
+        expect(requireIcons(resolveConfig(minimal), "the barrel")).toEqual(minimal.icons);
+    });
+
+    test("types is not hashed; unset icons and targets hash", () => {
+        expect(configHash(resolveConfig({ ...minimal, types: "src/x.d.ts" }))).toBe(PINNED_HASH);
+        expect(configHash(resolveConfig({ ...minimal, types: false }))).toBe(PINNED_HASH);
+        expect(configHash(resolveConfig({}))).toMatch(/^[0-9a-f]{64}$/);
+        expect(configHash(resolveConfig({}))).not.toBe(configHash(resolveConfig({ icons: {} })));
+    });
+
+    test("checkConfiguredIcons without targets checks component names only", () => {
+        const wanted = ["a-b", "a_b", "cD", "cd", "z".repeat(300)].map((name) => ({
+            pack: "lucide" as const,
+            name,
+        }));
+        const checks = checkConfiguredIcons(
+            resolveConfig({}),
+            { packs: new Map(), wanted },
+            { targets: undefined, components: true, strayOverrides: false },
+        );
+        expect([...checks.byIcon.keys()].sort()).toEqual(["lucide/a-b", "lucide/a_b"]);
+        expect(checks.byIcon.get("lucide/a-b")).toContain(
+            "component name collides with lucide/a_b",
+        );
+        const none = checkConfiguredIcons(
+            resolveConfig({}),
+            { packs: new Map(), wanted },
+            { targets: undefined, components: false, strayOverrides: false },
+        );
+        expect(none.byIcon.size).toBe(0);
+    });
+
+    test("stray overrides are reported only when asked", () => {
+        const config = resolveConfig({ overrides: { "lucide/calendar": { hatch: "none" } } });
+        const icons = { packs: new Map(), wanted: [] };
+        const opts = { targets: undefined, components: false };
+        expect(
+            checkConfiguredIcons(config, icons, { ...opts, strayOverrides: false }).stray,
+        ).toEqual([]);
+        expect(
+            checkConfiguredIcons(config, icons, { ...opts, strayOverrides: true }).stray,
+        ).toHaveLength(1);
+    });
+});
+
+describe("findConfigFile", () => {
+    test("names the file it would load, without evaluating it", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.ts"), "export default {{{ not typescript");
+        writeFileSync(join(dir, "pen-icons.config.json"), "{}");
+        expect(await findConfigFile(dir)).toEqual({
+            selected: join(dir, "pen-icons.config.ts"),
+            missing: [],
+        });
+    });
+
+    test("an empty dir: nothing selected, every candidate missing", async () => {
+        const dir = temp();
+        expect(await findConfigFile(dir)).toEqual({
+            selected: undefined,
+            missing: CONFIG_FILES.map((f) => join(dir, f)),
+        });
+    });
+
+    test("only a .json: the three above it are missing", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), "{}");
+        expect(await findConfigFile(dir)).toEqual({
+            selected: join(dir, "pen-icons.config.json"),
+            missing: ["pen-icons.config.ts", "pen-icons.config.mjs", "pen-icons.config.js"].map(
+                (f) => join(dir, f),
+            ),
+        });
+    });
+
+    test("a named file is selected even when absent", async () => {
+        const dir = temp();
+        expect(await findConfigFile(dir, "conf/a.ts")).toEqual({
+            selected: join(dir, "conf/a.ts"),
+            missing: [],
+        });
+    });
+});
+
+describe("loadPluginConfig", () => {
+    test("no config file: the defaults, based in the root", async () => {
+        const dir = temp();
+        const p = await loadPluginConfig(dir);
+        expect(p.path).toBeUndefined();
+        expect(p.baseDir).toBe(dir);
+        expect(p.config.seed).toBe("pen-icons");
+        expect(p.hash).toBe(configHash(resolveConfig({})));
+        expect(p.dependencies).toEqual([]);
+    });
+
+    test("a named file that does not exist is the not-found error", async () => {
+        const dir = temp();
+        const e = await configErrorAsync(loadPluginConfig(dir, "missing.ts"));
+        expect(e.message).toContain("not found");
+        expect(e.message).toContain(join(dir, "missing.ts"));
+    });
+
+    test("a pen-icons.config.json is loaded", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), JSON.stringify({ seed: "j" }));
+        const p = await loadPluginConfig(dir);
+        expect(p.path).toBe(join(dir, "pen-icons.config.json"));
+        expect(p.config.seed).toBe("j");
+        expect(p.config.icons).toBeUndefined();
+    });
+
+    test("declarationPath: absolute beside the config, or none", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), JSON.stringify({ types: "src/i.d.ts" }));
+        expect(declarationPath(await loadPluginConfig(dir))).toBe(join(dir, "src/i.d.ts"));
+        writeFileSync(join(dir, "pen-icons.config.json"), JSON.stringify({ types: false }));
+        expect(declarationPath(await loadPluginConfig(dir))).toBeUndefined();
+        expect(declarationPath(await loadPluginConfig(temp()))).toBe(
+            join(temps.at(-1)!, "pen-icons.d.ts"),
+        );
+    });
+});
+
+describe("where the declaration may go", () => {
+    const load = async (config: unknown) => {
+        const dir = temp();
+        writeFileSync(join(dir, "pen-icons.config.json"), JSON.stringify(config));
+        return loadConfig(dir);
+    };
+    const typesError = async (config: unknown): Promise<ConfigError> => {
+        const e = await configErrorAsync(load(config));
+        expect(e.path).toBe("types");
+        return e;
+    };
+
+    test("outside the config's directory is an error", async () => {
+        await typesError({ types: "../x.d.ts" });
+        await typesError({ types: "/elsewhere/x.d.ts" });
+        await typesError({ types: "." });
+    });
+
+    test("overlapping out.dir either way, in any case, is an error", async () => {
+        await typesError({
+            ...minimal,
+            types: "src/icons/a.d.ts",
+            out: { dir: "./src/icons", targets: ["svg"] },
+        });
+        await typesError({
+            ...minimal,
+            types: "icons.d.ts",
+            out: { dir: "./icons.d.ts/generated", targets: ["svg"] },
+        });
+        await typesError({
+            ...minimal,
+            types: "Gen/x.d.ts",
+            out: { dir: "./gen", targets: ["svg"] },
+        });
+        await typesError({
+            ...minimal,
+            types: "pen-icons.d.ts",
+            out: { dir: ".", targets: ["svg"] },
+        });
+    });
+
+    test("a plan 1 config with out.dir . loads with no declaration", async () => {
+        const loaded = await load({ ...minimal, out: { dir: ".", targets: ["svg"] } });
+        expect(loaded.config.types).toBeNull();
+        expect(loaded.hash).toBe(
+            configHash(resolveConfig({ ...minimal, out: { dir: ".", targets: ["svg"] } })),
+        );
+        // set, it is inside "." like everything else
+        await typesError({
+            ...minimal,
+            types: "types/p.d.ts",
+            out: { dir: ".", targets: ["svg"] },
+        });
+    });
+});
+
+describe("the files a config imports", () => {
+    test("an .mjs config importing seed.mjs", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "seed.mjs"), 'export const seed = "one";\n');
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            'import { seed } from "./seed.mjs";\nexport default { seed };\n',
+        );
+        const p = await loadPluginConfig(dir);
+        expect(p.config.seed).toBe("one");
+        expect(p.dependencies).toEqual([join(realpathSync(dir), "seed.mjs")]);
+    });
+
+    test("a CommonJS .js config requiring seed.cjs", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "seed.cjs"), 'module.exports = "two";\n');
+        writeFileSync(
+            join(dir, "pen-icons.config.js"),
+            'module.exports = { seed: require("./seed.cjs") };\n',
+        );
+        const p = await loadPluginConfig(dir);
+        expect(p.config.seed).toBe("two");
+        expect(p.dependencies).toEqual([join(realpathSync(dir), "seed.cjs")]);
+    });
+
+    test("a .ts config importing .ts and .json files, and a package", async () => {
+        const dir = temp();
+        mkdirSync(join(dir, "lib"));
+        writeFileSync(join(dir, "lib/seed.ts"), 'export const seed: string = "three";\n');
+        writeFileSync(join(dir, "lib/sizes.json"), "[24]\n");
+        mkdirSync(join(dir, "node_modules/pkg"), { recursive: true });
+        writeFileSync(join(dir, "node_modules/pkg/index.js"), "module.exports = 1;\n");
+        writeFileSync(
+            join(dir, "pen-icons.config.ts"),
+            'import { seed } from "./lib/seed.ts";\nimport "./lib/sizes.json";\nimport one from "pkg";\nexport default { seed: seed + one };\n',
+        );
+        const p = await loadPluginConfig(dir);
+        expect(p.config.seed).toBe("three1");
+        const real = realpathSync(dir);
+        expect(p.dependencies).toEqual([join(real, "lib/seed.ts"), join(real, "lib/sizes.json")]);
+    });
+
+    test("a file that throws while loading is still a dependency of the error", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "seed.cjs"), 'throw new Error("broken seed");\n');
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nexport default { seed: require("./seed.cjs") };\n',
+        );
+        const e = await configErrorAsync(loadPluginConfig(dir));
+        expect(e.message).toContain("broken seed");
+        expect(e.dependencies).toContain(join(realpathSync(dir), "seed.cjs"));
+    });
+
+    test("a config that never settles keeps what it reached", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "seed.mjs"), 'export const seed = "s";\n');
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            'import { seed } from "./seed.mjs";\nawait new Promise(() => setInterval(() => {}, 1000));\nexport default { seed };\n',
+        );
+        const e = await configErrorAsync(loadPluginConfig(dir, undefined, { timeoutMs: 1500 }));
+        expect(e.message).toContain("did not finish");
+        expect(e.dependencies).toEqual([join(realpathSync(dir), "seed.mjs")]);
+    });
+
+    test("a value error after loading keeps the dependencies", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "seed.mjs"), "export const seed = 3;\n");
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            'import { seed } from "./seed.mjs";\nexport default { seed };\n',
+        );
+        const e = await configErrorAsync(loadPluginConfig(dir));
+        expect(e.path).toBe("seed");
+        expect(e.dependencies).toEqual([join(realpathSync(dir), "seed.mjs")]);
     });
 });

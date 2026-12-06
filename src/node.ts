@@ -11,12 +11,20 @@ export {
 export {
     CONFIG_FILES,
     CONFIG_TIMEOUT_MS,
+    type ConfigDiscovery,
     configHash,
+    DEFAULT_TYPES_INSIDE_OUT_NOTE,
+    declarationPath,
+    findConfigFile,
+    inConfigFile,
     type LoadedConfig,
     type LoadOptions,
     loadConfig,
+    loadPluginConfig,
+    type PluginConfig,
 } from "./config/load.js";
 export {
+    type CheckOptions,
     checkConfiguredIcons,
     type ConfiguredIcons,
     type Failure,

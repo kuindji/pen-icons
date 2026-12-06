@@ -196,6 +196,46 @@ describe("main", () => {
         expect(r.first).toBe(BRAND_LINE);
     });
 
+    test("generate without out, preview or tune without icons: exit 2 naming the key", async () => {
+        const noOut = project({
+            "pen-icons.config.json": JSON.stringify({ icons: { lucide: ["calendar"] } }),
+        });
+        const g = await run(["generate"], noOut);
+        expect(g.code).toBe(2);
+        expect(g.err.join("\n")).toContain("out.dir: is required for generate");
+        expect(g.err.join("\n")).toContain(join(noOut, "pen-icons.config.json"));
+        const noIcons = project({ "pen-icons.config.json": JSON.stringify({ seed: "s" }) });
+        const p = await run(["preview"], noIcons);
+        expect(p.code).toBe(2);
+        expect(p.err.join("\n")).toContain("icons: is required for preview");
+        expect(existsSync(join(noIcons, "pen-icons-preview.html"))).toBe(false);
+        const t = await run(["tune", "--no-open"], noIcons);
+        expect(t.code).toBe(2);
+        expect(t.err.join("\n")).toContain("icons: is required for tune");
+    });
+
+    test("preview with icons and no out draws the sheet", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({ icons: { lucide: ["calendar"] } }),
+        });
+        const r = await run(["preview"], dir);
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("1 icon drawn");
+        expect(existsSync(join(dir, "pen-icons-preview.html"))).toBe(true);
+    });
+
+    test("a plan 1 config with out.dir . still generates and previews", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({
+                icons: { lucide: ["calendar"] },
+                out: { dir: ".", targets: ["svg"] },
+            }),
+        });
+        expect((await run(["generate"], dir)).code).toBe(0);
+        expect(existsSync(join(dir, "svg/lucide/calendar.svg"))).toBe(true);
+        expect((await run(["preview"], dir)).code).toBe(0);
+    });
+
     test("an invalid config exits 2 and prints the key path", async () => {
         const dir = project({
             "pen-icons.config.json": JSON.stringify({

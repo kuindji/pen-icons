@@ -254,6 +254,69 @@ process.stdout.write(c.config.seed);
         expect(viaBun.stdout).toBe(expected);
     }, 60_000);
 
+    test("loadPluginConfig records the files a config imports, on Node 20.19 and this Node", () => {
+        const base = join(projectDir, "deps");
+        const write = (rel: string, text: string): void => {
+            mkdirSync(join(base, rel, ".."), { recursive: true });
+            writeFileSync(join(base, rel), text);
+        };
+        write("esm/seed.mjs", 'export const seed = "one";\n');
+        write(
+            "esm/pen-icons.config.mjs",
+            'import { seed } from "./seed.mjs";\nexport default { seed };\n',
+        );
+        write("cjs/seed.cjs", 'module.exports = "two";\n');
+        write("cjs/pen-icons.config.js", 'module.exports = { seed: require("./seed.cjs") };\n');
+        write("ts/lib/seed.ts", 'export const seed: string = "three";\n');
+        write("ts/lib/sizes.json", "[24]\n");
+        write("ts/node_modules/pkg/index.js", "module.exports = 1;\n");
+        write(
+            "ts/pen-icons.config.ts",
+            'import { seed } from "./lib/seed.ts";\nimport "./lib/sizes.json";\nimport one from "pkg";\nexport default { seed: seed + one };\n',
+        );
+        write("broken/seed.cjs", 'throw new Error("broken seed");\n');
+        write(
+            "broken/pen-icons.config.mjs",
+            'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nexport default { seed: require("./seed.cjs") };\n',
+        );
+        writeFileSync(
+            join(projectDir, "deps.mjs"),
+            `import { relative } from "node:path";
+import { realpathSync } from "node:fs";
+import { loadPluginConfig } from "pen-icons/node";
+const base = realpathSync(${JSON.stringify(base)});
+const rel = (list) => list.map((p) => relative(base, p));
+const out = {};
+for (const name of ["esm", "cjs", "ts", "broken"]) {
+    try {
+        const c = await loadPluginConfig(base + "/" + name);
+        out[name] = { seed: c.config.seed, dependencies: rel(c.dependencies) };
+    } catch (e) {
+        out[name] = { error: e.message.includes("broken seed"), dependencies: rel(e.dependencies) };
+    }
+}
+process.stdout.write(JSON.stringify(out));
+`,
+        );
+        const expected = {
+            esm: { seed: "one", dependencies: ["esm/seed.mjs"] },
+            cjs: { seed: "two", dependencies: ["cjs/seed.cjs"] },
+            ts: { seed: "three1", dependencies: ["ts/lib/seed.ts", "ts/lib/sizes.json"] },
+            broken: { error: true, dependencies: ["broken/seed.cjs"] },
+        };
+        for (const r of [
+            runNode(["deps.mjs"]),
+            spawnSync("npx", ["-y", "node@20.19.0", "deps.mjs"], {
+                cwd: projectDir,
+                encoding: "utf8",
+                timeout: 120_000,
+            }),
+        ]) {
+            expect(r.stderr).toBe("");
+            expect(JSON.parse(r.stdout)).toEqual(expected);
+        }
+    }, 180_000);
+
     test("the core bundles for the browser and runs in a bare sandbox", () => {
         const read = (path: string): string => readFileSync(join(repo, path), "utf8");
         const inputs = {

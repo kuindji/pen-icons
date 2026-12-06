@@ -26,11 +26,15 @@ export interface PenIconsConfig {
     settings?: DeepPartial<PenSettings>;
     seed?: string;
     sizes?: number[];
-    icons: IconLists;
+    /** Needed by `generate`, `preview`, `tune`, the barrel and mode B; per-icon imports draw any icon. */
+    icons?: IconLists;
     custom?: { dir: string };
     /** Keyed `<pack>/<name>`. */
     overrides?: Record<string, IconOverride>;
-    out: { dir: string; targets: Target[]; idPrefix?: string };
+    /** `dir` and `targets` are needed by `generate`. */
+    out?: { dir?: string; targets?: Target[]; idPrefix?: string };
+    /** The barrel's declaration file, relative to the config file; `false` writes none. Default `pen-icons.d.ts`. */
+    types?: string | false;
 }
 
 export interface ResolvedConfig {
@@ -38,17 +42,26 @@ export interface ResolvedConfig {
     style: BoundStyle;
     seed: string;
     sizes: number[] | undefined;
-    /** Names de-duplicated and sorted. */
-    icons: IconLists;
+    /** Names de-duplicated and sorted; undefined when the config lists none. */
+    icons: IconLists | undefined;
     /** As written: relative to the config file's directory, or absolute. */
     customDir: string | undefined;
     overrides: Record<string, IconOverride>;
-    out: { dir: string; targets: Target[]; idPrefix: string };
+    out: { dir: string | undefined; targets: Target[] | undefined; idPrefix: string };
+    /** The declaration file as written (relative to the config file); null for none. */
+    types: string | null;
 }
+
+/** A config with everything `generate` needs. */
+export type GenerateConfig = ResolvedConfig & {
+    icons: IconLists;
+    out: { dir: string; targets: Target[]; idPrefix: string };
+};
 
 export const DEFAULT_STYLE: StyleName = "pen";
 export const DEFAULT_SEED = "pen-icons";
 export const DEFAULT_ID_PREFIX = "pi";
+export const DEFAULT_TYPES = "pen-icons.d.ts";
 const ID_PREFIX = /^[a-z][a-z0-9-]*$/;
 
 /** Identity: gives a config file its types. */
@@ -185,18 +198,24 @@ function resolveOverrides(raw: unknown): Record<string, IconOverride> {
 
 function resolveOut(raw: unknown): ResolvedConfig["out"] {
     const obj = record(raw, "out", ["dir", "targets", "idPrefix"]);
-    const dir = nonEmptyString(field(obj, "dir", "out"), "out.dir");
+    const rawDir = field(obj, "dir", "out");
+    const dir = rawDir === undefined ? undefined : nonEmptyString(rawDir, "out.dir");
     const rawTargets = field(obj, "targets", "out");
-    const targets = list(rawTargets, "out.targets");
-    if (targets.length === 0) throw new ConfigError("out.targets", "must name at least one target");
-    const seen: Target[] = [];
-    targets.forEach((t, i) => {
-        const target = TARGETS.find((k) => k === t);
-        if (target === undefined)
-            throw new ConfigError(`out.targets.${i}`, `must be one of ${TARGETS.join(", ")}`);
-        if (seen.includes(target)) throw new ConfigError(`out.targets.${i}`, "is listed twice");
-        seen.push(target);
-    });
+    let targets: Target[] | undefined;
+    if (rawTargets !== undefined) {
+        const listed = list(rawTargets, "out.targets");
+        if (listed.length === 0)
+            throw new ConfigError("out.targets", "must name at least one target");
+        targets = [];
+        for (const [i, t] of listed.entries()) {
+            const target = TARGETS.find((k) => k === t);
+            if (target === undefined)
+                throw new ConfigError(`out.targets.${i}`, `must be one of ${TARGETS.join(", ")}`);
+            if (targets.includes(target))
+                throw new ConfigError(`out.targets.${i}`, "is listed twice");
+            targets.push(target);
+        }
+    }
     const rawPrefix = field(obj, "idPrefix", "out");
     let idPrefix = DEFAULT_ID_PREFIX;
     if (rawPrefix !== undefined) {
@@ -207,7 +226,15 @@ function resolveOut(raw: unknown): ResolvedConfig["out"] {
             );
         idPrefix = rawPrefix;
     }
-    return { dir, targets: seen, idPrefix };
+    return { dir, targets, idPrefix };
+}
+
+function resolveTypes(raw: unknown): string | null {
+    if (raw === undefined) return DEFAULT_TYPES;
+    if (raw === false) return null;
+    if (typeof raw !== "string" || raw === "")
+        throw new ConfigError("types", "must be a file path (a non-empty string) or false");
+    return raw;
 }
 
 const CONFIG_KEYS = [
@@ -220,6 +247,7 @@ const CONFIG_KEYS = [
     "custom",
     "overrides",
     "out",
+    "types",
 ] as const;
 
 /** A raw config (a config file's default export or parsed JSON), checked and with defaults applied. */
@@ -234,21 +262,39 @@ export function resolveConfig(raw: unknown): ResolvedConfig {
     const seed = resolveSeed(get("seed"));
     const sizes = resolveSizes(get("sizes"));
     const iconsRaw = get("icons");
-    if (iconsRaw === undefined) throw new ConfigError("icons", "is required");
-    const icons = resolveIcons(iconsRaw, { allowCustom: true });
+    const icons =
+        iconsRaw === undefined ? undefined : resolveIcons(iconsRaw, { allowCustom: true });
     const customRaw = get("custom");
     let customDir: string | undefined;
     if (customRaw !== undefined) {
         const custom = record(customRaw, "custom", ["dir"]);
         customDir = nonEmptyString(field(custom, "dir", "custom"), "custom.dir");
     }
-    if (icons.custom !== undefined && customDir === undefined)
+    if (icons?.custom !== undefined && customDir === undefined)
         throw new ConfigError("custom.dir", "is required when icons lists custom icons");
     const overrides = resolveOverrides(get("overrides"));
     const outRaw = get("out");
-    if (outRaw === undefined) throw new ConfigError("out", "is required");
-    const out = resolveOut(outRaw);
-    return { schema: 1, style, seed, sizes, icons, customDir, overrides, out };
+    const out =
+        outRaw === undefined
+            ? { dir: undefined, targets: undefined, idPrefix: DEFAULT_ID_PREFIX }
+            : resolveOut(outRaw);
+    const types = resolveTypes(get("types"));
+    return { schema: 1, style, seed, sizes, icons, customDir, overrides, out, types };
+}
+
+/** The config's icon lists; a ConfigError at `icons` saying `purpose` needs them. */
+export function requireIcons(c: ResolvedConfig, purpose: string): IconLists {
+    if (c.icons === undefined) throw new ConfigError("icons", `is required for ${purpose}`);
+    return c.icons;
+}
+
+/** The config, narrowed to what `generate` needs; a ConfigError at the first missing key. */
+export function requireForGenerate(c: ResolvedConfig): GenerateConfig {
+    const icons = requireIcons(c, "generate");
+    const { dir, targets, idPrefix } = c.out;
+    if (dir === undefined) throw new ConfigError("out.dir", "is required for generate");
+    if (targets === undefined) throw new ConfigError("out.targets", "is required for generate");
+    return { ...c, icons, out: { dir, targets, idPrefix } };
 }
 
 /** JSON with every object's keys sorted (by code unit), so equal values print equally. */

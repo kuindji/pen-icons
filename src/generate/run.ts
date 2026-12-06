@@ -1,8 +1,13 @@
 // `pen-icons generate`: load the config, draw every listed icon, write the outputs all or nothing (Node).
 
 import { relative, resolve, sep } from "node:path";
-import { loadConfig } from "../config/load.js";
-import type { ResolvedConfig } from "../config/schema.js";
+import { inConfigFile, loadConfig } from "../config/load.js";
+import {
+    type IconLists,
+    type ResolvedConfig,
+    requireForGenerate,
+    type Target,
+} from "../config/schema.js";
 import { type DrawnIcon, drawIcon } from "../draw.js";
 import { openPack, type Pack } from "../packs/index.js";
 import { PACK_IDS, type PackId } from "../packs/ids.js";
@@ -47,9 +52,10 @@ export interface ConfiguredIcons {
     failures: Failure[];
 }
 
-/** Opens each pack the config lists icons from, relative to the config's directory, and lists its icons. */
+/** Opens each pack `icons` lists icons from, relative to the config's directory, and lists its icons. */
 export async function openConfiguredPacks(
     config: ResolvedConfig,
+    icons: IconLists,
     baseDir: string,
 ): Promise<ConfiguredIcons> {
     const failures: Failure[] = [];
@@ -58,7 +64,7 @@ export async function openConfiguredPacks(
     const packOpts =
         config.customDir === undefined ? { baseDir } : { baseDir, customDir: config.customDir };
     for (const id of PACK_IDS) {
-        const list = config.icons[id];
+        const list = icons[id];
         if (list === undefined) continue;
         let pack: Pack;
         try {
@@ -81,25 +87,36 @@ export interface IconChecks {
     byIcon: Map<string, string>;
 }
 
+export interface CheckOptions {
+    /** The output targets: file names are checked only for these; undefined checks none. */
+    targets: readonly Target[] | undefined;
+    /** Check component names even when `targets` has no component target. */
+    components: boolean;
+    /** Report overrides of icons that are not wanted. */
+    strayOverrides: boolean;
+}
+
 /** The failures `generate` finds before reading any icon. */
 export function checkConfiguredIcons(
     config: ResolvedConfig,
     icons: Pick<ConfiguredIcons, "packs" | "wanted">,
+    opts: CheckOptions,
 ): IconChecks {
     const { packs, wanted } = icons;
+    const { targets } = opts;
     const stray: Failure[] = [];
     // every icon asked for: the explicit lists (whether or not their pack opened) and expanded "*" lists
     const generated = new Set(wanted.map((w) => `${w.pack}/${w.name}`));
     for (const id of PACK_IDS) {
-        const list = config.icons[id];
+        const list = config.icons?.[id];
         if (Array.isArray(list)) for (const name of list) generated.add(`${id}/${name}`);
     }
-    for (const key of Object.keys(config.overrides)) {
+    for (const key of opts.strayOverrides ? Object.keys(config.overrides) : []) {
         if (generated.has(key)) continue;
         const slash = key.indexOf("/");
         const pack = PACK_IDS.find((p) => p === key.slice(0, slash));
         // a whole pack that failed to open cannot be checked; its failure is already reported
-        if (pack === undefined || (config.icons[pack] === "*" && !packs.has(pack))) continue;
+        if (pack === undefined || (config.icons?.[pack] === "*" && !packs.has(pack))) continue;
         stray.push({
             kind: "icon",
             pack,
@@ -117,19 +134,20 @@ export function checkConfiguredIcons(
             ]);
     };
     const byFolded = new Map<string, string[]>();
-    for (const w of wanted) {
-        const key = `${w.pack}/${w.name}`;
-        const folded = key.toLowerCase();
-        byFolded.set(folded, [...(byFolded.get(folded) ?? []), key]);
-    }
+    if (targets !== undefined)
+        for (const w of wanted) {
+            const key = `${w.pack}/${w.name}`;
+            const folded = key.toLowerCase();
+            byFolded.set(folded, [...(byFolded.get(folded) ?? []), key]);
+        }
     for (const group of byFolded.values())
         if (group.length > 1) clash(group, "its file names collide (differing only in case) with");
-    if (config.out.targets.some((t) => t !== "svg"))
+    if (opts.components || targets?.some((t) => t !== "svg"))
         for (const group of findCollisions(wanted))
             clash(group, "its component name collides with");
     // the longest file name an icon gets: `<name>.<size>.svg` for a size below the largest
-    const suffixes: string[] = config.out.targets.map((t) => (t === "svg" ? ".svg" : ".tsx"));
-    if (config.out.targets.includes("svg") && config.sizes !== undefined)
+    const suffixes: string[] = (targets ?? []).map((t) => (t === "svg" ? ".svg" : ".tsx"));
+    if (targets?.includes("svg") === true && config.sizes !== undefined)
         suffixes.push(...config.sizes.slice(0, -1).map((size) => `.${size}.svg`));
     const byIcon = new Map<string, string>();
     for (const w of wanted) {
@@ -159,9 +177,17 @@ export function inSource(pack: Pack, name: string, baseDir: string, message: str
  */
 export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
     const loaded = await loadConfig(opts.cwd, opts.configPath);
-    const { config } = loaded;
-    const { packs, wanted, failures } = await openConfiguredPacks(config, loaded.baseDir);
-    const checked = checkConfiguredIcons(config, { packs, wanted });
+    const config = inConfigFile(loaded.path, () => requireForGenerate(loaded.config));
+    const { packs, wanted, failures } = await openConfiguredPacks(
+        config,
+        config.icons,
+        loaded.baseDir,
+    );
+    const checked = checkConfiguredIcons(
+        config,
+        { packs, wanted },
+        { targets: config.out.targets, components: false, strayOverrides: true },
+    );
     failures.push(...checked.stray);
     const icons: DrawnIcon[] = [];
     for (const w of wanted) {

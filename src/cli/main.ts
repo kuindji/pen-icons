@@ -2,7 +2,7 @@
 
 import { parseArgs } from "node:util";
 import { ConfigError } from "../config/errors.js";
-import { loadConfig } from "../config/load.js";
+import { inConfigFile, loadConfig } from "../config/load.js";
 import { encodeTuneUrl, TUNE_URL, tunePayload } from "../config/url.js";
 import { type Failure, generate } from "../generate/run.js";
 import { preview } from "../preview/run.js";
@@ -109,7 +109,8 @@ async function runTune(
     io: Io,
 ) {
     const loaded = await loadConfig(cwd, config);
-    const url = encodeTuneUrl(tunePayload(loaded.config), base ?? TUNE_URL);
+    const payload = inConfigFile(loaded.path, () => tunePayload(loaded.config));
+    const url = encodeTuneUrl(payload, base ?? TUNE_URL);
     io.out(url);
     if (open !== undefined && !(await open(url))) {
         io.err("Could not open a browser; open the URL above yourself.");

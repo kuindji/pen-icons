@@ -2,12 +2,13 @@
 
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { dirname, extname, resolve } from "node:path";
+import { dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { ConfigError } from "./errors.js";
-import type { WorkerReply } from "./load-worker.js";
-import { canonicalJson, type ResolvedConfig, resolveConfig } from "./schema.js";
+import type { WorkerMessage, WorkerReply } from "./load-worker.js";
+import { isPlainRecord } from "./plain.js";
+import { canonicalJson, DEFAULT_TYPES, type ResolvedConfig, resolveConfig } from "./schema.js";
 
 export const CONFIG_FILES = [
     "pen-icons.config.ts",
@@ -24,7 +25,33 @@ export interface LoadedConfig {
     baseDir: string;
     /** SHA-256 hex over every field that changes output. */
     hash: string;
+    /** The local files (absolute, outside node_modules) the config file imported, sorted. */
+    dependencies: string[];
+    /** One-line notes for whoever writes the declaration file (each printed once). */
+    notes: string[];
 }
+
+/** A config for the bundler plugins: a loaded config file, or the defaults when there is none. */
+export interface PluginConfig {
+    config: ResolvedConfig;
+    /** The config file's absolute path; undefined when there is none and the defaults apply. */
+    path: string | undefined;
+    baseDir: string;
+    hash: string;
+    dependencies: string[];
+    notes: string[];
+}
+
+/** Which config file a load would use, found without evaluating anything. */
+export interface ConfigDiscovery {
+    /** The file named, resolved (even when absent), or the first of CONFIG_FILES present. */
+    selected: string | undefined;
+    /** Every candidate ranked above `selected` (all of them when none is present): creating one changes the config. */
+    missing: string[];
+}
+
+/** The note when a config does not set `types` and the default declaration would sit inside `out.dir`. */
+export const DEFAULT_TYPES_INSIDE_OUT_NOTE = `no declaration: the default ${DEFAULT_TYPES} is inside out.dir; set types to write one`;
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -48,52 +75,123 @@ const WORKER = fileURLToPath(
 export const CONFIG_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
+type Evaluated = { dependencies: string[] } & (
+    | { ok: true; value: unknown }
+    /** `path` is set when the export loaded but is not plain data there. */
+    | { ok: false; error: string; path?: string }
+);
+
 /**
- * The default export of a config module, evaluated in a new worker (so its own module cache is new).
- * Rejects with a ConfigError at the key path when the export is not plain data there.
+ * The default export of a config module, evaluated in a new worker (so its own module cache is new), with the local
+ * files it reached, also when it fails.
  */
-function evaluate(file: string, timeoutMs: number): Promise<unknown> {
-    return new Promise((done, fail) => {
+function evaluate(file: string, timeoutMs: number): Promise<Evaluated> {
+    return new Promise((done) => {
         const worker = new Worker(WORKER, { workerData: file });
+        const dependencies = new Set<string>();
         let settled = false;
-        const finish = (f: () => void): void => {
+        const finish = (result: WorkerReply): void => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
             void worker.terminate();
-            f();
+            done({ ...result, dependencies: [...dependencies].sort(byCodeUnit) });
         };
         const timer = setTimeout(
             () =>
-                finish(() =>
-                    fail(new Error(`it did not finish evaluating within ${timeoutMs / 1000} s`)),
-                ),
+                finish({
+                    ok: false,
+                    error: `it did not finish evaluating within ${timeoutMs / 1000} s`,
+                }),
             timeoutMs,
         );
-        worker.once("message", (reply: WorkerReply) =>
-            finish(() => {
-                if (reply.ok) done(reply.value);
-                else if (reply.path !== undefined) fail(new ConfigError(reply.path, reply.error));
-                else fail(new Error(reply.error));
-            }),
-        );
-        worker.once("error", (e) => finish(() => fail(e)));
+        worker.on("message", (message: WorkerMessage) => {
+            if ("dependency" in message) {
+                if (!settled) dependencies.add(message.dependency);
+            } else finish(message);
+        });
+        worker.once("error", (e) => finish({ ok: false, error: describe(e) }));
         worker.once("exit", (code) =>
-            finish(() =>
-                fail(new Error(`the loader stopped (exit code ${code}) without a result`)),
-            ),
+            finish({
+                ok: false,
+                error: `the loader stopped (exit code ${code}) without a result`,
+            }),
         );
     });
 }
 
-async function read(file: string, timeoutMs: number): Promise<unknown> {
-    if (extname(file) === ".json") return JSON.parse(await readFile(file, "utf8"));
-    return evaluate(file, timeoutMs);
-}
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export interface LoadOptions {
     /** How long a `.ts`/`.mjs`/`.js` config may take to evaluate, in ms (1 to 2^31-1); default CONFIG_TIMEOUT_MS. */
     timeoutMs?: number;
+}
+
+/** The config file a load would use: `file` resolved against `root`, or the first of CONFIG_FILES in `root`. */
+export async function findConfigFile(root: string, file?: string): Promise<ConfigDiscovery> {
+    if (file !== undefined) return { selected: resolve(root, file), missing: [] };
+    const missing: string[] = [];
+    for (const name of CONFIG_FILES) {
+        const candidate = resolve(root, name);
+        if (await isFile(candidate)) return { selected: candidate, missing };
+        missing.push(candidate);
+    }
+    return { selected: undefined, missing };
+}
+
+const isWithin = (inner: string, outer: string): boolean =>
+    inner === outer || inner.startsWith(outer.endsWith(sep) ? outer : outer + sep);
+
+/**
+ * The config with `types` checked against its directory: inside it, and apart from `out.dir` (compared ignoring
+ * case). A default `types` that would overlap `out.dir` becomes null, with a note.
+ */
+function placeDeclaration(
+    config: ResolvedConfig,
+    baseDir: string,
+    typesSet: boolean,
+    notes: string[],
+): ResolvedConfig {
+    if (config.types === null) return config;
+    const declaration = resolve(baseDir, config.types);
+    const rel = relative(baseDir, declaration);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+        throw new ConfigError("types", "must be a file inside the config file's directory");
+    if (config.out.dir !== undefined) {
+        const out = resolve(baseDir, config.out.dir).toLowerCase();
+        const decl = declaration.toLowerCase();
+        if (isWithin(decl, out) || isWithin(out, decl)) {
+            if (!typesSet) {
+                notes.push(DEFAULT_TYPES_INSIDE_OUT_NOTE);
+                return { ...config, types: null };
+            }
+            throw new ConfigError(
+                "types",
+                `must not overlap out.dir (${config.out.dir}): generate owns that folder`,
+            );
+        }
+    }
+    return config;
+}
+
+/** A ConfigError naming the config file `path`, keeping its key path ("" for the whole config). */
+function namingFile(e: ConfigError, path: string, dependencies: readonly string[]): ConfigError {
+    const reason = e.reason.startsWith(`cannot load ${path}:`)
+        ? e.reason
+        : e.path === ""
+          ? `${path}: ${e.reason}`
+          : `${e.reason} (in ${path})`;
+    return new ConfigError(e.path, reason, dependencies);
+}
+
+/** `f()`, with a ConfigError it throws naming the config file `path` (a check made after loading). */
+export function inConfigFile<T>(path: string, f: () => T): T {
+    try {
+        return f();
+    } catch (e) {
+        if (e instanceof ConfigError) throw namingFile(e, path, e.dependencies);
+        throw e;
+    }
 }
 
 /** The config at `file` (relative to `cwd`), or the first of CONFIG_FILES in `cwd`. */
@@ -111,57 +209,89 @@ export async function loadConfig(
         timeoutMs > MAX_TIMEOUT_MS
     )
         throw new RangeError(`timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
-    let path: string | undefined;
-    if (file !== undefined) {
-        path = resolve(cwd, file);
-        if (!(await isFile(path))) throw new ConfigError("", `config file ${path} not found`);
-    } else {
-        for (const name of CONFIG_FILES) {
-            const candidate = resolve(cwd, name);
-            if (await isFile(candidate)) {
-                path = candidate;
-                break;
-            }
-        }
-        if (path === undefined)
-            throw new ConfigError(
-                "",
-                `no config file in ${resolve(cwd)} (looked for ${CONFIG_FILES.join(", ")})`,
-            );
-    }
+    const { selected: path } = await findConfigFile(cwd, file);
+    if (path === undefined)
+        throw new ConfigError(
+            "",
+            `no config file in ${resolve(cwd)} (looked for ${CONFIG_FILES.join(", ")})`,
+        );
+    if (!(await isFile(path))) throw new ConfigError("", `config file ${path} not found`);
+    const baseDir = dirname(path);
     let config: ResolvedConfig;
+    let dependencies: string[] = [];
+    const notes: string[] = [];
     try {
         let raw: unknown;
-        try {
-            raw = await read(path, timeoutMs);
-        } catch (e) {
-            if (e instanceof ConfigError) throw e;
-            throw new ConfigError("", `cannot load ${path}: ${describe(e)}`);
+        if (extname(path) === ".json") {
+            try {
+                raw = JSON.parse(await readFile(path, "utf8"));
+            } catch (e) {
+                throw new ConfigError("", `cannot load ${path}: ${describe(e)}`);
+            }
+        } else {
+            const evaluated = await evaluate(path, timeoutMs);
+            dependencies = evaluated.dependencies;
+            if (!evaluated.ok) {
+                if (evaluated.path !== undefined)
+                    throw new ConfigError(evaluated.path, evaluated.error);
+                throw new ConfigError("", `cannot load ${path}: ${evaluated.error}`);
+            }
+            raw = evaluated.value;
         }
         config = resolveConfig(raw);
+        // resolveConfig accepted it, so it is a plain object
+        const typesSet = isPlainRecord(raw) && Object.hasOwn(raw, "types");
+        config = placeDeclaration(config, baseDir, typesSet, notes);
     } catch (e) {
         // every config error names the file, keeping its key path ("" for the whole config)
-        if (e instanceof ConfigError && !e.reason.startsWith(`cannot load ${path}:`))
-            throw new ConfigError(
-                e.path,
-                e.path === "" ? `${path}: ${e.reason}` : `${e.reason} (in ${path})`,
-            );
-        throw e;
+        if (!(e instanceof ConfigError)) throw e;
+        throw namingFile(e, path, dependencies);
     }
-    return { config, path, baseDir: dirname(path), hash: configHash(config) };
+    return { config, path, baseDir, hash: configHash(config), dependencies, notes };
 }
 
-/** SHA-256 hex of the canonical JSON of every field that changes output; unset `sizes` and `customDir` are null. */
+/**
+ * The config the plugins use: `file` (relative to `root`) exactly as loadConfig loads it; without `file`, the first of
+ * CONFIG_FILES in `root`, or else the defaults based in `root`.
+ */
+export async function loadPluginConfig(
+    root: string,
+    file?: string,
+    opts: LoadOptions = {},
+): Promise<PluginConfig> {
+    if (file !== undefined) return loadConfig(root, file, opts);
+    const { selected } = await findConfigFile(root);
+    if (selected !== undefined) return loadConfig(root, selected, opts);
+    const config = resolveConfig({});
+    return {
+        config,
+        path: undefined,
+        baseDir: resolve(root),
+        hash: configHash(config),
+        dependencies: [],
+        notes: [],
+    };
+}
+
+/** The declaration file's absolute path; undefined for `types: false` (or a default that would sit in out.dir). */
+export function declarationPath(c: PluginConfig): string | undefined {
+    return c.config.types === null ? undefined : resolve(c.baseDir, c.config.types);
+}
+
+/**
+ * SHA-256 hex of the canonical JSON of every field that changes output; unset `sizes`, `customDir`, `icons` and
+ * `out.targets` are null. `out.dir` and `types` are not hashed.
+ */
 export function configHash(c: ResolvedConfig): string {
     const fields = {
         style: c.style.name,
         settings: c.style.settings,
         seed: c.seed,
         sizes: c.sizes ?? null,
-        icons: c.icons,
+        icons: c.icons ?? null,
         overrides: c.overrides,
         idPrefix: c.out.idPrefix,
-        targets: c.out.targets,
+        targets: c.out.targets ?? null,
         customDir: c.customDir ?? null,
     };
     return createHash("sha256").update(canonicalJson(fields)).digest("hex");
