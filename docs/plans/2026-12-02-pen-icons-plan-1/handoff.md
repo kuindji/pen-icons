@@ -19,3 +19,10 @@ own file does not say.
 - `flattenPath(d, maxPoints?)` takes the document point budget. `Z` marks a subpath drawn (`M8 8Z` is a zero-length drawn subpath); a coincident-endpoint arc draws nothing; consecutive equal points are dropped.
 - Builder's calls beyond the section file: `clip-path`/`mask`/`filter`/`marker*` = `none` accepted; markers, `vector-effect`, root `transform`, `transform-origin` attribute, CSS `translate`/`rotate`/`scale`/`offset-*` and CSS geometry on shapes refused; shapes may hold only `title`/`desc`/`metadata` children; a singular transform renders nothing.
 - XML: element names fast-xml-parser reserves (`constructor`, `__proto__`) and nesting deeper than 100 are `malformed`. `matrixScale` is 0 when the determinant underflows (`scale(1e-200)` renders nothing).
+
+## Section 3 (done)
+
+- Landed: `src/svg/{fill,import}.ts`, `src/geom/polygon.ts`, `src/styles/{types,validate,index}.ts`, `src/styles/pen/style.ts`, `penWork`, `src/draw.ts`, core exports in `src/index.ts`; 9 goldens, `tests/fixtures/custom/{boundary,crossing,ring}.svg`; 220 tests. All Lucide/Tabler icons import. Last code commit `ff94273` (four Sol review rounds fixed).
+- Builder's calls (spec Importer updated): a stroked loop ending within 0.05 of its start is closed (Tabler omits `Z`); `resolveFill` runs Clipper's plain union, splits self-touching contours only when cheap (≤5000 points, ≤1000 contacts) and only if the split covers the same area; region nesting is rebuilt by containment (Clipper's tree and orientation are wrong on some degenerate inputs); >50 000 segment crossings or >20 000 fill vertices → `too-complex`.
+- APIs beyond the section file: `resolveFill(rings, rule, maxVertices?)`, `largestFilledArea`, `ringInsideRegion`, `ConfigError(path, message)`, `bindStyle(name, raw, path = "settings")` (`validate(undefined)` = defaults; own keys only), `WORK_BUDGET` in `src/draw.ts`; `Style.work`/`BoundStyle.work` exist.
+- `UPDATE_GOLDEN=1 bun test ./tests/golden.test.ts` rewrites goldens; `tests/fixtures/golden/NOTICE.md` holds the pack licences. Residual risk: Clipper on degenerate overlapping-collinear fills; the plain union is the fallback.
