@@ -6,6 +6,7 @@ import {
     readdirSync,
     realpathSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import { ConfigError } from "../src/config/errors.js";
 import {
     CONFIG_FILES,
     configHash,
+    DEFAULT_TYPES_INSIDE_OUT_NOTE,
     declarationPath,
     findConfigFile,
     loadConfig,
@@ -694,6 +696,39 @@ describe("where the declaration may go", () => {
         });
     });
 
+    test("an out.dir reached through a symlink still overlaps", async () => {
+        const dir = temp();
+        mkdirSync(join(dir, "build"));
+        symlinkSync(join(dir, "build"), join(dir, "alias"));
+        writeFileSync(
+            join(dir, "pen-icons.config.json"),
+            JSON.stringify({
+                ...minimal,
+                types: "build/icons/react/types.ts",
+                out: { dir: "alias/icons", targets: ["react"] },
+            }),
+        );
+        expect((await configErrorAsync(loadConfig(dir))).path).toBe("types");
+        writeFileSync(
+            join(dir, "pen-icons.config.json"),
+            JSON.stringify({
+                ...minimal,
+                types: "alias/x.d.ts",
+                out: { dir: "build", targets: ["react"] },
+            }),
+        );
+        expect((await configErrorAsync(loadConfig(dir))).path).toBe("types");
+        // a default declaration that a linked out.dir would hold is dropped with the note
+        writeFileSync(
+            join(dir, "pen-icons.config.json"),
+            JSON.stringify({ ...minimal, out: { dir: "here", targets: ["svg"] } }),
+        );
+        symlinkSync(dir, join(dir, "here"));
+        const loaded = await loadConfig(dir);
+        expect(loaded.config.types).toBeNull();
+        expect(loaded.notes).toEqual([DEFAULT_TYPES_INSIDE_OUT_NOTE]);
+    });
+
     test("a plan 1 config with out.dir . loads with no declaration", async () => {
         const loaded = await load({ ...minimal, out: { dir: ".", targets: ["svg"] } });
         expect(loaded.config.types).toBeNull();
@@ -770,9 +805,45 @@ describe("the files a config imports", () => {
             join(dir, "pen-icons.config.mjs"),
             'import { seed } from "./seed.mjs";\nawait new Promise(() => setInterval(() => {}, 1000));\nexport default { seed };\n',
         );
-        const e = await configErrorAsync(loadPluginConfig(dir, undefined, { timeoutMs: 1500 }));
+        const e = await configErrorAsync(loadPluginConfig(dir, undefined, { timeoutMs: 5000 }));
         expect(e.message).toContain("did not finish");
         expect(e.dependencies).toEqual([join(realpathSync(dir), "seed.mjs")]);
+    }, 20_000);
+
+    test("a config stuck in a synchronous loop keeps what it reached", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "seed.mjs"), "for (;;) {}\nexport const seed = 's';\n");
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            'import { seed } from "./seed.mjs";\nexport default { seed };\n',
+        );
+        const e = await configErrorAsync(loadPluginConfig(dir, undefined, { timeoutMs: 5000 }));
+        expect(e.message).toContain("did not finish");
+        expect(e.dependencies).toEqual([join(realpathSync(dir), "seed.mjs")]);
+    }, 20_000);
+
+    test("an import with a query, and a linked workspace package, are dependencies", async () => {
+        const dir = temp();
+        writeFileSync(join(dir, "seed.mjs"), 'export const seed = "q";\n');
+        mkdirSync(join(dir, "packages/shared"), { recursive: true });
+        writeFileSync(
+            join(dir, "packages/shared/package.json"),
+            '{ "name": "shared", "type": "module", "exports": "./index.js" }',
+        );
+        writeFileSync(join(dir, "packages/shared/index.js"), 'export const tail = "w";\n');
+        mkdirSync(join(dir, "node_modules"));
+        symlinkSync(join(dir, "packages/shared"), join(dir, "node_modules/shared"));
+        writeFileSync(
+            join(dir, "pen-icons.config.mjs"),
+            'import { tail } from "shared";\nconst { seed } = await import("./seed.mjs?build");\nexport default { seed: seed + tail };\n',
+        );
+        const p = await loadPluginConfig(dir);
+        expect(p.config.seed).toBe("qw");
+        const real = realpathSync(dir);
+        expect(p.dependencies).toEqual([
+            join(real, "packages/shared/index.js"),
+            join(real, "seed.mjs"),
+        ]);
     });
 
     test("a value error after loading keeps the dependencies", async () => {

@@ -1,12 +1,13 @@
 // Finding and loading a config file (Node): evaluated in a fresh worker, then resolved and hashed.
 
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
-import { dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Worker } from "node:worker_threads";
+import { MessageChannel, Worker } from "node:worker_threads";
+import { configRealPath, localDependency } from "./dependency.js";
 import { ConfigError } from "./errors.js";
-import type { WorkerMessage, WorkerReply } from "./load-worker.js";
+import type { WorkerInput, WorkerMessage, WorkerReply } from "./load-worker.js";
 import { isPlainRecord } from "./plain.js";
 import { canonicalJson, DEFAULT_TYPES, type ResolvedConfig, resolveConfig } from "./schema.js";
 
@@ -81,21 +82,53 @@ type Evaluated = { dependencies: string[] } & (
     | { ok: false; error: string; path?: string }
 );
 
+/** How long to wait for Node's hooks thread to deliver what it resolved once the config has loaded. */
+const HOOKS_FLUSH_MS = 2_000;
+
 /**
  * The default export of a config module, evaluated in a new worker (so its own module cache is new), with the local
  * files it reached, also when it fails.
  */
 function evaluate(file: string, timeoutMs: number): Promise<Evaluated> {
     return new Promise((done) => {
-        const worker = new Worker(WORKER, { workerData: file });
+        // Node's hooks thread (module.register) posts resolved URLs here directly; the worker closes its end when
+        // it tracks ES modules another way
+        const { port1: hooks, port2: hooksPort } = new MessageChannel();
+        const workerData: WorkerInput = { file, hooksPort };
+        const worker = new Worker(WORKER, { workerData, transferList: [hooksPort] });
+        const config = configRealPath(file);
         const dependencies = new Set<string>();
+        const add = (path: string | undefined): void => {
+            if (path !== undefined && !settled) dependencies.add(path);
+        };
         let settled = false;
+        let hooksClosed = false;
+        let flushed: (() => void) | undefined;
+        hooks.on("message", (message: unknown) => {
+            if (typeof message === "string") add(localDependency(message, config));
+            else flushed?.();
+        });
+        hooks.once("close", () => {
+            hooksClosed = true;
+            flushed?.();
+        });
         const finish = (result: WorkerReply): void => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            hooks.close();
             void worker.terminate();
             done({ ...result, dependencies: [...dependencies].sort(byCodeUnit) });
+        };
+        /** Every URL the hooks thread posted before this is delivered (a port keeps order); then `then`. */
+        const afterHooks = (then: () => void): void => {
+            if (hooksClosed) return then();
+            const guard = setTimeout(then, HOOKS_FLUSH_MS);
+            flushed = () => {
+                clearTimeout(guard);
+                then();
+            };
+            hooks.postMessage(0);
         };
         const timer = setTimeout(
             () =>
@@ -105,17 +138,23 @@ function evaluate(file: string, timeoutMs: number): Promise<Evaluated> {
                 }),
             timeoutMs,
         );
+        // the worker may exit by itself after replying, while the hooks are flushed: its reply stands
+        let reply: WorkerReply | undefined;
         worker.on("message", (message: WorkerMessage) => {
-            if ("dependency" in message) {
-                if (!settled) dependencies.add(message.dependency);
-            } else finish(message);
+            if ("dependency" in message) add(message.dependency);
+            else if (reply === undefined) {
+                reply = message;
+                afterHooks(() => finish(message));
+            }
         });
-        worker.once("error", (e) => finish({ ok: false, error: describe(e) }));
+        worker.once("error", (e) => finish(reply ?? { ok: false, error: describe(e) }));
         worker.once("exit", (code) =>
-            finish({
-                ok: false,
-                error: `the loader stopped (exit code ${code}) without a result`,
-            }),
+            finish(
+                reply ?? {
+                    ok: false,
+                    error: `the loader stopped (exit code ${code}) without a result`,
+                },
+            ),
         );
     });
 }
@@ -142,25 +181,47 @@ export async function findConfigFile(root: string, file?: string): Promise<Confi
 const isWithin = (inner: string, outer: string): boolean =>
     inner === outer || inner.startsWith(outer.endsWith(sep) ? outer : outer + sep);
 
+/** `path` with its longest existing ancestor's symlinks resolved (the rest may not exist yet). */
+async function realLocation(path: string): Promise<string> {
+    let rest = "";
+    for (let dir = path; ; dir = dirname(dir)) {
+        try {
+            return join(await realpath(dir), rest);
+        } catch {
+            if (dirname(dir) === dir) return path;
+            rest = join(basename(dir), rest);
+        }
+    }
+}
+
+/** Whether either path is inside the other (or they are one), ignoring case. */
+const overlap = (a: string, b: string): boolean => {
+    const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+    return isWithin(x, y) || isWithin(y, x);
+};
+
 /**
  * The config with `types` checked against its directory: inside it, and apart from `out.dir` (compared ignoring
- * case). A default `types` that would overlap `out.dir` becomes null, with a note.
+ * case, as written and with symlinks resolved). A default `types` that would overlap `out.dir` becomes null, with a
+ * note.
  */
-function placeDeclaration(
+async function placeDeclaration(
     config: ResolvedConfig,
     baseDir: string,
     typesSet: boolean,
     notes: string[],
-): ResolvedConfig {
+): Promise<ResolvedConfig> {
     if (config.types === null) return config;
     const declaration = resolve(baseDir, config.types);
     const rel = relative(baseDir, declaration);
     if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
         throw new ConfigError("types", "must be a file inside the config file's directory");
     if (config.out.dir !== undefined) {
-        const out = resolve(baseDir, config.out.dir).toLowerCase();
-        const decl = declaration.toLowerCase();
-        if (isWithin(decl, out) || isWithin(out, decl)) {
+        const out = resolve(baseDir, config.out.dir);
+        if (
+            overlap(declaration, out) ||
+            overlap(await realLocation(declaration), await realLocation(out))
+        ) {
             if (!typesSet) {
                 notes.push(DEFAULT_TYPES_INSIDE_OUT_NOTE);
                 return { ...config, types: null };
@@ -241,7 +302,7 @@ export async function loadConfig(
         config = resolveConfig(raw);
         // resolveConfig accepted it, so it is a plain object
         const typesSet = isPlainRecord(raw) && Object.hasOwn(raw, "types");
-        config = placeDeclaration(config, baseDir, typesSet, notes);
+        config = await placeDeclaration(config, baseDir, typesSet, notes);
     } catch (e) {
         // every config error names the file, keeping its key path ("" for the whole config)
         if (!(e instanceof ConfigError)) throw e;

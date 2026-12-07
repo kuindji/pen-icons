@@ -3,10 +3,12 @@
 
 import { readFileSync, realpathSync } from "node:fs";
 import * as nodeModule from "node:module";
-import { dirname, extname, isAbsolute, join, sep } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MessageChannel, type MessagePort, parentPort, workerData } from "node:worker_threads";
+import { MessagePort, parentPort, workerData } from "node:worker_threads";
 import { createJiti } from "jiti";
+import { configRealPath, localDependency } from "./dependency.js";
 import { ConfigError } from "./errors.js";
 import { toPlainData } from "./plain.js";
 
@@ -171,34 +173,31 @@ function withModuleHooks(code: string): string {
 //
 // Every file the config's evaluation resolves, by any way a config can load code, is posted as it is resolved (before
 // it loads, so one that then fails still counts): jiti's own resolutions, through the hooks each transpiled module
-// gets (above); native ES modules through a resolve hook (Node's `module.register`, run in its own thread, or a
-// `Bun.plugin` `onResolve` under Bun, where Node's hooks do nothing); native CommonJS, `createRequire` included,
-// through a wrapper around `Module._resolveFilename` (Node drops a module that throws from `require.cache`, so the
-// cache cannot tell).
+// gets (above); native ES modules through a resolve hook: Node's `module.registerHooks` where Node has it (22.15,
+// 23.5), which runs in this thread and also sees `require()` of an ES module; else Node's `module.register`, whose
+// hooks thread posts straight to the loader (so a config stuck in a synchronous loop still delivers what it reached);
+// under Bun, where Node's hooks do nothing, a `Bun.plugin` `onResolve` plus, after evaluation, every module Bun
+// loaded (its `require.cache` lists ES modules too, and the imports `onResolve` never sees: packages, queries).
+// Native CommonJS, `createRequire` included, goes through a wrapper around `Module._resolveFilename` (Node drops a
+// module that throws from `require.cache`, so the cache alone cannot tell). Each is posted on `parentPort`, which
+// delivers even while this thread is busy.
+//
+// Not seen: on Node before 22.15 (no registerHooks), the imports of an ES module loaded with `require()`.
 
 const port = parentPort;
-const configFile: unknown = workerData;
+const input: unknown = workerData;
 const recorded = new Set<string>();
-let ownFile: string | undefined;
+let ownFile = "";
 
 /** Posts a resolved module (a path or file URL) once, when it is a local file other than the config itself. */
 function record(resolved: unknown): void {
-    let path: string;
-    try {
-        if (resolved instanceof URL) path = fileURLToPath(resolved);
-        else if (typeof resolved !== "string") return;
-        else path = resolved.startsWith("file:") ? fileURLToPath(resolved) : resolved;
-        if (!isAbsolute(path)) return;
-        path = realpathSync(path);
-    } catch {
-        return;
-    }
-    if (path === ownFile || recorded.has(path) || path.split(sep).includes("node_modules")) return;
+    const path = localDependency(resolved, ownFile);
+    if (path === undefined || recorded.has(path)) return;
     recorded.add(path);
     port?.postMessage({ dependency: path } satisfies WorkerMessage);
 }
 
-/** Runs in Node's module hooks thread: posts every `file:` URL resolved, and answers a flush with its token. */
+/** Runs in Node's module hooks thread (`module.register`): posts each `file:` URL resolved to the loader. */
 const NODE_HOOKS = `let port;
 export function initialize(data) {
     port = data.port;
@@ -225,10 +224,33 @@ interface BunRuntime {
     resolveSync(specifier: string, from: string): string;
 }
 
-/** Installs the ES module hook; resolves to a function that waits until every resolution so far is recorded. */
-function trackNativeModules(): () => Promise<void> {
+interface ResolveResult {
+    url: string;
+}
+type RegisterHooks = (hooks: {
+    resolve(
+        specifier: string,
+        context: unknown,
+        next: (specifier: string, context: unknown) => ResolveResult,
+    ): ResolveResult;
+}) => unknown;
+
+const closePort = (p: MessagePort): void => {
+    try {
+        p.close();
+    } catch {
+        // already handed over
+    }
+};
+
+/**
+ * Installs the ES module hook. `hooksPort` reaches the loader directly: it goes to Node's hooks thread when
+ * `module.register` is used, and is closed otherwise, which tells the loader there is nothing to flush.
+ */
+function trackNativeModules(hooksPort: MessagePort): void {
     const bun: unknown = Reflect.get(globalThis, "Bun");
     if (process.versions.bun !== undefined && isObjectLike(bun)) {
+        closePort(hooksPort);
         const runtime = bun as BunRuntime;
         let inResolveSync = false;
         runtime.plugin({
@@ -247,34 +269,28 @@ function trackNativeModules(): () => Promise<void> {
                 });
             },
         });
-        return async () => {};
+        return;
     }
-    const { port1, port2 }: { port1: MessagePort; port2: MessagePort } = new MessageChannel();
+    const registerHooks: unknown = Reflect.get(nodeModule, "registerHooks");
+    if (typeof registerHooks === "function") {
+        closePort(hooksPort);
+        (registerHooks as RegisterHooks)({
+            resolve(specifier, context, next) {
+                const result = next(specifier, context);
+                record(result.url);
+                return result;
+            },
+        });
+        return;
+    }
     try {
         nodeModule.register(`data:text/javascript,${encodeURIComponent(NODE_HOOKS)}`, {
-            data: { port: port2 },
-            transferList: [port2],
+            data: { port: hooksPort },
+            transferList: [hooksPort],
         });
     } catch {
-        return async () => {};
+        closePort(hooksPort);
     }
-    let flushed: (() => void) | undefined;
-    port1.on("message", (message: unknown) => {
-        if (typeof message === "string") record(message);
-        else flushed?.();
-    });
-    port1.unref();
-    // the hooks thread posts each URL before its resolution returns, and a port delivers in order: once the flush
-    // comes back, every resolution before it has been recorded
-    return () =>
-        new Promise((done) => {
-            flushed = () => {
-                port1.unref();
-                done();
-            };
-            port1.ref();
-            port1.postMessage(0);
-        });
 }
 
 type ResolveFilename = (this: unknown, ...args: unknown[]) => unknown;
@@ -294,13 +310,17 @@ function trackCommonJs(): void {
     Reflect.set(Module, "_resolveFilename", wrapped);
 }
 
-async function run(file: string): Promise<WorkerReply> {
-    try {
-        ownFile = realpathSync(file);
-    } catch {
-        ownFile = file;
-    }
-    const flush = trackNativeModules();
+/** The module cache (under Bun: every module loaded, ES modules included). */
+const loadedModules = (): string[] => Object.keys(createRequire(import.meta.url).cache);
+
+async function run(file: string, hooksPort: MessagePort): Promise<WorkerReply> {
+    ownFile = configRealPath(file);
+    // what this worker loaded itself is not the config's
+    const before = new Set(loadedModules());
+    const recordLoaded = (): void => {
+        for (const key of loadedModules()) if (!before.has(key)) record(key);
+    };
+    trackNativeModules(hooksPort);
     trackCommonJs();
     let mod: unknown;
     try {
@@ -315,10 +335,10 @@ async function run(file: string): Promise<WorkerReply> {
         });
         mod = await jiti.import(file);
     } catch (e) {
-        await flush();
+        recordLoaded();
         return { ok: false, error: describe(e) };
     }
-    await flush();
+    recordLoaded();
     if (typeof mod !== "object" || mod === null || !("default" in mod))
         return { ok: false, error: "it has no default export" };
     // copied here, before structured cloning would turn a Map or a class instance into something
@@ -331,8 +351,19 @@ async function run(file: string): Promise<WorkerReply> {
     }
 }
 
-if (port !== null && typeof configFile === "string") {
-    const reply = await run(configFile);
+/** What the loader passes: the config file, and a port for Node's hooks thread to post on. */
+export interface WorkerInput {
+    file: string;
+    hooksPort: MessagePort;
+}
+
+const isInput = (v: unknown): v is WorkerInput =>
+    isObjectLike(v) &&
+    typeof Reflect.get(v, "file") === "string" &&
+    Reflect.get(v, "hooksPort") instanceof MessagePort;
+
+if (port !== null && isInput(input)) {
+    const reply = await run(input.file, input.hooksPort);
     try {
         port.postMessage(reply);
     } catch (e) {

@@ -254,7 +254,7 @@ process.stdout.write(c.config.seed);
         expect(viaBun.stdout).toBe(expected);
     }, 60_000);
 
-    test("loadPluginConfig records the files a config imports, on Node 20.19 and this Node", () => {
+    test("loadPluginConfig records the files a config imports, on Node 20.19, 22.12, 26 and this Node", () => {
         const base = join(projectDir, "deps");
         const write = (rel: string, text: string): void => {
             mkdirSync(join(base, rel, ".."), { recursive: true });
@@ -279,6 +279,29 @@ process.stdout.write(c.config.seed);
             "broken/pen-icons.config.mjs",
             'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nexport default { seed: require("./seed.cjs") };\n',
         );
+        write("stuck/seed.mjs", "for (;;) {}\nexport const seed = 's';\n");
+        write(
+            "stuck/pen-icons.config.mjs",
+            'import { seed } from "./seed.mjs";\nexport default { seed };\n',
+        );
+        write("query/seed.mjs", 'export const seed = "q";\n');
+        write(
+            "query/packages/shared/package.json",
+            '{ "name": "shared", "type": "module", "exports": "./index.js" }',
+        );
+        write("query/packages/shared/index.js", 'export const tail = "w";\n');
+        mkdirSync(join(base, "query/node_modules"));
+        symlinkSync(join(base, "query/packages/shared"), join(base, "query/node_modules/shared"));
+        write(
+            "query/pen-icons.config.mjs",
+            'import { tail } from "shared";\nconst { seed } = await import("./seed.mjs?build");\nexport default { seed: seed + tail };\n',
+        );
+        write("required/palette.mjs", 'export const c = "pal";\n');
+        write("required/seed.mjs", 'import { c } from "./palette.mjs";\nexport const seed = c;\n');
+        write(
+            "required/pen-icons.config.mjs",
+            'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nexport default { seed: require("./seed.mjs").seed };\n',
+        );
         writeFileSync(
             join(projectDir, "deps.mjs"),
             `import { relative } from "node:path";
@@ -286,36 +309,59 @@ import { realpathSync } from "node:fs";
 import { loadPluginConfig } from "pen-icons/node";
 const base = realpathSync(${JSON.stringify(base)});
 const rel = (list) => list.map((p) => relative(base, p));
-const out = {};
-for (const name of ["esm", "cjs", "ts", "broken"]) {
+const out = { registerHooks: typeof (await import("node:module")).registerHooks === "function" };
+for (const name of ["esm", "cjs", "ts", "broken", "stuck", "query", "required"]) {
     try {
-        const c = await loadPluginConfig(base + "/" + name);
+        const c = await loadPluginConfig(base + "/" + name, undefined, name === "stuck" ? { timeoutMs: 5000 } : {});
         out[name] = { seed: c.config.seed, dependencies: rel(c.dependencies) };
     } catch (e) {
-        out[name] = { error: e.message.includes("broken seed"), dependencies: rel(e.dependencies) };
+        out[name] = { error: /broken seed|did not finish/.test(e.message), dependencies: rel(e.dependencies) };
     }
 }
 process.stdout.write(JSON.stringify(out));
 `,
         );
-        const expected = {
+        const expected = (registerHooks: boolean) => ({
+            registerHooks,
             esm: { seed: "one", dependencies: ["esm/seed.mjs"] },
             cjs: { seed: "two", dependencies: ["cjs/seed.cjs"] },
             ts: { seed: "three1", dependencies: ["ts/lib/seed.ts", "ts/lib/sizes.json"] },
             broken: { error: true, dependencies: ["broken/seed.cjs"] },
-        };
-        for (const r of [
-            runNode(["deps.mjs"]),
-            spawnSync("npx", ["-y", "node@20.19.0", "deps.mjs"], {
+            stuck: { error: true, dependencies: ["stuck/seed.mjs"] },
+            query: {
+                seed: "qw",
+                dependencies: ["query/packages/shared/index.js", "query/seed.mjs"],
+            },
+            // before Node 22.15 (no registerHooks), the imports of a require()d ES module are not seen
+            required: {
+                seed: "pal",
+                dependencies: registerHooks
+                    ? ["required/palette.mjs", "required/seed.mjs"]
+                    : ["required/seed.mjs"],
+            },
+        });
+        const npxNode = (version: string) =>
+            spawnSync("npx", ["-y", `node@${version}`, "deps.mjs"], {
                 cwd: projectDir,
                 encoding: "utf8",
                 timeout: 120_000,
-            }),
-        ]) {
-            expect(r.stderr).toBe("");
-            expect(JSON.parse(r.stdout)).toEqual(expected);
+            });
+        const runs = [
+            { what: "this Node", r: runNode(["deps.mjs"]) },
+            ...["20.19.0", "22.12.0", "26.14.0"].map((v) => ({ what: v, r: npxNode(v) })),
+        ];
+        for (const { what, r } of runs) {
+            // Node 22.12 warns about the "required" config's own require() of an ES module
+            const stderr = r.stderr.replace(
+                /\(node:\d+\) ExperimentalWarning: CommonJS module \S+ is loading ES Module \S+ using require\(\)\.\n.*\n\(Use `node --trace-warnings .*\n/,
+                "",
+            );
+            expect({ what, stderr }).toEqual({ what, stderr: "" });
+            const got = JSON.parse(r.stdout) as { registerHooks: boolean };
+            expect(got).toEqual(expected(got.registerHooks));
         }
-    }, 180_000);
+        expect(runs.at(-1)?.r.stdout).toContain('"registerHooks":true');
+    }, 240_000);
 
     test("the core bundles for the browser and runs in a bare sandbox", () => {
         const read = (path: string): string => readFileSync(join(repo, path), "utf8");

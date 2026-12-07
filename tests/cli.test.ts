@@ -231,7 +231,15 @@ describe("main", () => {
                 out: { dir: ".", targets: ["svg"] },
             }),
         });
-        expect((await run(["generate"], dir)).code).toBe(0);
+        const g = await run(["generate"], dir);
+        expect(g.code).toBe(0);
+        expect(
+            g.out.filter(
+                (l) =>
+                    l ===
+                    "no declaration: the default pen-icons.d.ts is inside out.dir; set types to write one",
+            ),
+        ).toHaveLength(1);
         expect(existsSync(join(dir, "svg/lucide/calendar.svg"))).toBe(true);
         expect((await run(["preview"], dir)).code).toBe(0);
     });

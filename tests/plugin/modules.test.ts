@@ -111,9 +111,17 @@ describe("iconModule (react)", () => {
                 expect(ids(a!).length).toBeGreaterThan(0);
                 expect(ids(a!).filter((i) => ids(b!).includes(i))).toEqual([]);
             }
-            expect(renderToStaticMarkup(createElement(served, { size: 16 }))).not.toBe(
-                renderToStaticMarkup(createElement(served, { size: 24 })),
-            );
+            // each size renders its own drawing
+            const firstD = (svg: string): string => /<path[^>]* d="([^"]*)"/.exec(svg)![1]!;
+            const at = (size: number): string =>
+                firstD(renderToStaticMarkup(createElement(served, { size })));
+            const d16 = icon.drawings.find((d) => d.size === 16)!;
+            const d24 = icon.drawings.find((d) => d.size === 24)!;
+            expect(firstD(d16.body)).not.toBe(firstD(d24.body));
+            expect(at(12)).toBe(firstD(d16.body));
+            expect(at(16)).toBe(firstD(d16.body));
+            expect(at(20)).toBe(firstD(d24.body));
+            expect(at(48)).toBe(firstD(d24.body));
         });
 
     test("the cjs module renders what the esm one does", async () => {

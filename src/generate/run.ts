@@ -31,6 +31,8 @@ export interface GenerateReport {
     failures: Failure[];
     /** The config file used. */
     configPath: string;
+    /** One-line notes about the config, to print once (see LoadedConfig). */
+    notes: string[];
 }
 
 export interface GenerateOptions {
@@ -227,6 +229,7 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         skipped: [],
         failures,
         configPath: loaded.path,
+        notes: loaded.notes,
     };
     try {
         // with failures, only the preflight runs, so output problems are reported alongside
