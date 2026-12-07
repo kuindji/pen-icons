@@ -32,7 +32,7 @@ xcrun devicectl device install app --device 00008130-001E1D611ABA001C \
 export AGENT_DEVICE_IOS_TEAM_ID=9SX8S58CA8
 agent-device open com.kuindji.penicons.fixture --platform ios --udid 00008130-001E1D611ABA001C --session fixture
 agent-device screenshot fixture.png --session fixture
-agent-device swipe 200 700 200 200 400 --session fixture   # scroll down
+agent-device gesture pan 200 760 0 -560 500 --session fixture   # scroll down (swipe takes no duration since 0.21)
 agent-device close --session fixture
 ```
 
