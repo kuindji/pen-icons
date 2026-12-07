@@ -35,6 +35,7 @@ export {
     type IconChecks,
     openConfiguredPacks,
 } from "./generate/run.js";
+export { type NoticeOptions, writeNotice } from "./generate/notice.js";
 export {
     declarationTargets,
     type TypesOptions,

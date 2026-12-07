@@ -1,4 +1,4 @@
-// The `pen-icons` command line: `generate`, `types`, `preview` and `tune` (Node). Importing this module runs nothing.
+// The `pen-icons` command line: `generate`, `types`, `notice`, `preview` and `tune` (Node). Importing this module runs nothing.
 
 import { relative } from "node:path";
 import { parseArgs } from "node:util";
@@ -6,7 +6,9 @@ import { ConfigError } from "../config/errors.js";
 import { inConfigFile, loadConfig } from "../config/load.js";
 import { encodeTuneUrl, TUNE_URL, tunePayload } from "../config/url.js";
 import { failureLine, generate } from "../generate/run.js";
+import { writeNotice } from "../generate/notice.js";
 import { writeTypes } from "../generate/types-file.js";
+import { OutputError } from "../generate/write.js";
 import { preview } from "../preview/run.js";
 import { PACKAGE_VERSION } from "../version.js";
 import { openUrl } from "./open-url.js";
@@ -25,6 +27,9 @@ const USAGE = `Usage:
   pen-icons types [--config <file>] [--check]
       Write only the declaration file for the configured icons. --check writes nothing and
       exits 1 when it differs.
+  pen-icons notice [--config <file>] [--out <file>]
+      Write the licence notice for every icon pack installed in the project, and custom
+      when custom.dir is set (default pen-icons-NOTICE.md beside the config).
   pen-icons preview [--config <file>] [--out <file>] [--indices]
       Write an HTML sheet of the configured icons at 16, 20, 24 and 32 px, light and dark
       (default pen-icons-preview.html beside the config). --indices shows each subpath's index.
@@ -47,6 +52,7 @@ const OPTIONS = {
 const ALLOWED: Record<string, readonly string[]> = {
     generate: ["config", "check"],
     types: ["config", "check"],
+    notice: ["config", "out"],
     preview: ["config", "out", "indices"],
     tune: ["config", "url", "no-open"],
 };
@@ -109,6 +115,21 @@ async function runTypes(cwd: string, config: string | undefined, check: boolean,
     }
     io.out(`${path} ${report.changed ? "written" : check ? "up to date" : "unchanged"}`);
     return 0;
+}
+
+async function runNotice(cwd: string, config: string | undefined, out: string | undefined, io: Io) {
+    const opts: Parameters<typeof writeNotice>[0] = { cwd };
+    if (config !== undefined) opts.configPath = config;
+    if (out !== undefined) opts.out = out;
+    try {
+        const r = await writeNotice(opts);
+        io.out(`${relative(cwd, r.path)} ${r.changed ? "written" : "unchanged"}`);
+        return 0;
+    } catch (e) {
+        if (!(e instanceof OutputError)) throw e;
+        io.err(e.message);
+        return 1;
+    }
 }
 
 async function runPreview(
@@ -200,6 +221,7 @@ export async function main(argv: string[], io: Io, opts: MainOptions = {}): Prom
             return await runGenerate(cwd, values.config, values.check === true, io);
         if (command === "types")
             return await runTypes(cwd, values.config, values.check === true, io);
+        if (command === "notice") return await runNotice(cwd, values.config, values.out, io);
         if (command === "preview")
             return await runPreview(cwd, values.config, values.out, values.indices === true, io);
         const open = values["no-open"] === true ? undefined : (opts.open ?? openUrl);
