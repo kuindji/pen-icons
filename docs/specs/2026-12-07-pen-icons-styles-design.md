@@ -82,7 +82,7 @@ Stained glass, Trace contour (round 4).
   still recognisable. One colour only.
 - Approach A.
 - Filled icons stay solid in every style but Neon (see Filled shapes).
-- Brush signed off by the owner (2026-12-07) at commit bb374ea: defaults width 2.2, pressure 0.55, taper 1.6, wobble 0.14, wash 0.22.
+- Brush signed off by the owner (2026-12-07) at commit 5b9b59e (first at bb374ea, again after the review fixes): defaults width 2.2, pressure 0.55, taper 1.6, wobble 0.14, wash 0.22.
 
 ## Design
 
