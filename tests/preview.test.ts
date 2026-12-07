@@ -313,10 +313,11 @@ describe("previewHtml", () => {
         expect(html).not.toMatch(/@import|<script|<link|<iframe|<object|<embed/i);
     });
 
-    test("an unsized drawing over the work budget does not hide the configured sizes' drawings", () => {
-        // 240 overlapping filled squares: about 207 000 points without sizes, 147 000 at 16 px
+    test("an unsized drawing over a budget does not hide the configured sizes' drawings", () => {
+        // 8 overlapping hatched squares: about 273 000 characters of markup without sizes (and at 24 px), over the
+        // markup budget, and 207 000 at 16 px
         const squares = Array.from(
-            { length: 240 },
+            { length: 8 },
             (_, i) =>
                 `<rect x="${(i % 16) * 0.05}" y="${Math.floor(i / 16) * 0.05}" width="23" height="23" fill="#000"/>`,
         ).join("");
