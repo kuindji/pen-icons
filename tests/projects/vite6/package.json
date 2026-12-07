@@ -1,0 +1,26 @@
+{
+    "name": "pen-icons-project-vite6",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "vite build",
+        "render": "vite build --ssr src/main.mjs --outDir dist-ssr && node dist-ssr/main.js"
+    },
+    "dependencies": {
+        "@tabler/icons": "3.55.0",
+        "clipper-lib": "6.4.2",
+        "fast-xml-parser": "5.12.1",
+        "jiti": "2.7.0",
+        "lucide-static": "1.86.0",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+        "unplugin": "3.7.0"
+    },
+    "devDependencies": {
+        "@types/node": "24.19.4",
+        "@types/react": "19.3.3",
+        "typescript": "6.0.3",
+        "vite": "6.4.6",
+        "vitest": "5.1.2"
+    }
+}

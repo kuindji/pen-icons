@@ -13,5 +13,5 @@
         "types": ["bun", "node"]
     },
     "include": ["src", "tests", "scripts"],
-    "exclude": ["src/virtual"]
+    "exclude": ["src/virtual", "tests/projects/*/**"]
 }

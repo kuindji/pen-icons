@@ -43,31 +43,25 @@
         },
         "./react/*": {
             "bun": "./dist/virtual/pen-icons-plugin-missing/react/*.js",
-            "import": {
-                "types": "./dist/virtual/react-icon.d.ts"
-            },
-            "require": {
-                "types": "./dist/virtual/react-icon.d.cts"
+            "types": {
+                "import": "./dist/virtual/react-icon.d.ts",
+                "require": "./dist/virtual/react-icon.d.cts"
             },
             "default": "./dist/virtual/pen-icons-plugin-missing.react.js"
         },
         "./react-native/*": {
             "bun": "./dist/virtual/pen-icons-plugin-missing/react-native/*.js",
-            "import": {
-                "types": "./dist/virtual/react-native-icon.d.ts"
-            },
-            "require": {
-                "types": "./dist/virtual/react-native-icon.d.cts"
+            "types": {
+                "import": "./dist/virtual/react-native-icon.d.ts",
+                "require": "./dist/virtual/react-native-icon.d.cts"
             },
             "default": "./dist/virtual/pen-icons-plugin-missing.react-native.js"
         },
         "./svg/*": {
             "bun": "./dist/virtual/pen-icons-plugin-missing/svg/*.js",
-            "import": {
-                "types": "./dist/virtual/svg.d.ts"
-            },
-            "require": {
-                "types": "./dist/virtual/svg.d.cts"
+            "types": {
+                "import": "./dist/virtual/svg.d.ts",
+                "require": "./dist/virtual/svg.d.cts"
             },
             "default": "./dist/virtual/pen-icons-plugin-missing.svg.js"
         },
