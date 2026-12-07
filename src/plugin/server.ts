@@ -21,7 +21,7 @@ import {
     inSource,
     openConfiguredPacks,
 } from "../generate/run.js";
-import { npmPackage, openPack, type Pack } from "../packs/index.js";
+import { npmPackage, openPack, type Pack, packageLookup } from "../packs/index.js";
 import { PACK_IDS, type PackId } from "../packs/ids.js";
 import {
     barrelModule,
@@ -100,23 +100,12 @@ async function stampOf(path: string): Promise<string> {
     }
 }
 
-/**
- * Where Node looks for package `pkg` from `baseDir`: each `node_modules/<pkg>/package.json` up to the one that
- * resolves (that one, and its real path, in `files`; those before it in `missing`).
- */
+/** The lookup chain of package `pkg` from `baseDir`: the package.json that resolves and its real path in `files`,
+ * the absent ones before it in `missing`. */
 async function npmLookup(pkg: string, baseDir: string): Promise<WatchInputs> {
-    const missing: string[] = [];
-    for (let dir = resolve(baseDir); ; dir = dirname(dir)) {
-        if (basename(dir) !== "node_modules") {
-            const candidate = join(dir, "node_modules", pkg, "package.json");
-            if ((await stampOf(candidate)) !== "absent") {
-                const real = await realpath(candidate).catch(() => candidate);
-                return mergeWatch({ files: [candidate, real], missing });
-            }
-            missing.push(candidate);
-        }
-        if (dirname(dir) === dir) return { files: [], dirs: [], missing };
-    }
+    const { found, missing } = packageLookup(pkg, baseDir);
+    if (found === undefined) return mergeWatch({ missing });
+    return mergeWatch({ files: [found, await realpath(found).catch(() => found)], missing });
 }
 
 /** A module that cannot be served: the reason (without the specifier) and its inputs. */
@@ -136,6 +125,10 @@ interface ConfigState {
     stamps: Map<string, string>;
     /** What the config depends on: the file used, its dependencies, the candidates above it. */
     watch: WatchInputs;
+    /** A dependency may have changed while the config was evaluated: check again on the next load. */
+    suspect: boolean;
+    /** The number of `current()` calls made when it finished loading: a failed config is kept only for those. */
+    loadedAt: number;
 }
 
 interface DrawnEntry {
@@ -154,9 +147,11 @@ interface IconEntry {
     drawn: Promise<DrawnEntry>;
 }
 
-interface BarrelEntry {
+/** The icons every barrel exports (whatever its target and format), and what they were listed from. */
+interface BarrelList {
     state: ConfigState;
-    served: Served;
+    wanted: { pack: PackId; name: string }[];
+    watch: WatchInputs;
     /** The custom folder and its stamp, when `icons` lists `custom: "*"`. */
     listing: { dir: string; stamp: string } | undefined;
 }
@@ -172,17 +167,23 @@ export function createIconServer(opts: IconServerOptions): IconServer {
     let state: ConfigState | undefined;
     const packs = new Map<PackId, Promise<Pack>>();
     const icons = new Map<string, IconEntry>();
-    const barrels = new Map<string, BarrelEntry>();
+    let barrelList: BarrelList | undefined;
     let queue: Promise<unknown> = Promise.resolve();
+    // calls to current(), and whether a file was reported changed while a config load was in flight
+    let calls = 0;
+    let loading = false;
+    let changedWhileLoading = false;
 
     function reset(): void {
         state = undefined;
         packs.clear();
         icons.clear();
-        barrels.clear();
+        barrelList = undefined;
     }
 
-    async function loadState(): Promise<ConfigState> {
+    /** Loads the config; `trustMtimes` false skips the check that no dependency changed during the load. */
+    async function loadState(trustMtimes: boolean): Promise<ConfigState> {
+        const started = Date.now();
         const discovery = await findConfigFile(root, opts.config);
         const stamps = new Map<string, string>();
         if (discovery.selected !== undefined)
@@ -197,7 +198,14 @@ export function createIconServer(opts: IconServerOptions): IconServer {
             if (e instanceof ConfigError) dependencies = e.dependencies;
             result = { ok: false, error: e instanceof Error ? e : new Error(describe(e)) };
         }
-        for (const dep of dependencies) stamps.set(dep, await stampOf(dep));
+        // a dependency is stamped after the load, so an edit made while the config evaluated would pass for the
+        // version it read: one modified since the load started makes the next load check again
+        let suspect = false;
+        for (const dep of dependencies) {
+            stamps.set(dep, await stampOf(dep));
+            const s = await stat(dep).catch(() => undefined);
+            if (trustMtimes && s !== undefined && s.mtimeMs >= started - 2) suspect = true;
+        }
         const selected = discovery.selected;
         const present = selected !== undefined && stamps.get(selected) !== "absent";
         const watch = mergeWatch({
@@ -207,10 +215,11 @@ export function createIconServer(opts: IconServerOptions): IconServer {
                 ...(selected !== undefined && !present ? [selected] : []),
             ],
         });
-        return { result, discovery, stamps, watch };
+        return { result, discovery, stamps, watch, suspect, loadedAt: 0 };
     }
 
     async function stale(st: ConfigState): Promise<boolean> {
+        if (st.suspect) return true;
         const now = await findConfigFile(root, opts.config);
         if (now.selected !== st.discovery.selected) return true;
         for (const [path, stamp] of st.stamps) if ((await stampOf(path)) !== stamp) return true;
@@ -219,10 +228,30 @@ export function createIconServer(opts: IconServerOptions): IconServer {
 
     /** The current config state, reloaded first when anything it came from changed. One check at a time. */
     function current(): Promise<ConfigState> {
+        const call = ++calls;
         const run = async (): Promise<ConfigState> => {
-            if (state !== undefined && (!revalidate || !(await stale(state)))) return state;
+            const st = state;
+            if (st !== undefined) {
+                // a failed config is retried by every call made after it loaded: what fixes it (a file its imports
+                // did not find) may not be among its stamps
+                const keep =
+                    !revalidate || ((st.result.ok || call <= st.loadedAt) && !(await stale(st)));
+                // fileChanged may have reset the state during the check
+                if (keep && state === st) return st;
+            }
             reset();
-            const next = await loadState();
+            loading = true;
+            changedWhileLoading = false;
+            let next: ConfigState;
+            try {
+                // after a reload made because of a recent edit, mtimes are not trusted again (a clock skew between
+                // the file system and this process would otherwise reload forever)
+                next = await loadState(st?.suspect !== true);
+            } finally {
+                loading = false;
+            }
+            if (changedWhileLoading) next.suspect = true;
+            next.loadedAt = calls;
             state = next;
             return next;
         };
@@ -363,13 +392,9 @@ export function createIconServer(opts: IconServerOptions): IconServer {
         return served;
     }
 
-    async function barrel(
-        st: ConfigState,
-        target: ComponentTarget,
-        format: ModuleFormat,
-    ): Promise<Served> {
-        const key = `${format}:${target}`;
-        const cached = barrels.get(key);
+    /** The icons the barrels export: `icons` with `"*"` expanded, checked for pack failures and name collisions. */
+    async function barrelIcons(st: ConfigState, target: ComponentTarget): Promise<BarrelList> {
+        const cached = barrelList;
         if (
             cached !== undefined &&
             cached.state === st &&
@@ -377,7 +402,7 @@ export function createIconServer(opts: IconServerOptions): IconServer {
                 cached.listing === undefined ||
                 (await stampOf(cached.listing.dir)) === cached.listing.stamp)
         )
-            return cached.served;
+            return cached;
         const c = configOf(st);
         const purpose = `the ${target} barrel`;
         let lists: IconLists;
@@ -419,9 +444,9 @@ export function createIconServer(opts: IconServerOptions): IconServer {
             ...[...checks.byIcon].map(([icon, why]) => `${icon}: ${why}`),
         ];
         if (problems.length > 0) throw new Unservable(problems.join("; "), watch);
-        const served: Served = { code: barrelModule(target, configured.wanted, format), watch };
-        if (st === state) barrels.set(key, { state: st, served, listing });
-        return served;
+        const list: BarrelList = { state: st, wanted: configured.wanted, watch, listing };
+        if (st === state) barrelList = list;
+        return list;
     }
 
     return {
@@ -435,7 +460,13 @@ export function createIconServer(opts: IconServerOptions): IconServer {
                         `Pen Icons (${SITE}): no pen-icons.config.ts in ${root}; drawing with the default seed. A config with a seed of your own makes the set yours.`,
                     );
                 }
-                if (parsed.kind === "barrel") return await barrel(st, parsed.target, format);
+                if (parsed.kind === "barrel") {
+                    const list = await barrelIcons(st, parsed.target);
+                    return {
+                        code: barrelModule(parsed.target, list.wanted, format),
+                        watch: list.watch,
+                    };
+                }
                 return serveIcon(parsed, format, await drawn(st, parsed.pack, parsed.name));
             } catch (e) {
                 if (e instanceof Unservable) throw new IconLoadError(specifier, e.message, e.watch);
@@ -445,7 +476,11 @@ export function createIconServer(opts: IconServerOptions): IconServer {
 
         fileChanged(path) {
             const st = state;
-            if (st === undefined) return "none";
+            if (st === undefined) {
+                // a config load is in flight: what it read may be older than this change
+                if (loading) changedWhileLoading = true;
+                return "none";
+            }
             const p = resolve(path);
             if (st.stamps.has(p) || st.discovery.missing.includes(p)) {
                 reset();
@@ -456,8 +491,10 @@ export function createIconServer(opts: IconServerOptions): IconServer {
             if (customDir === undefined || dirname(p) !== customDir || !p.endsWith(".svg"))
                 return "none";
             let dropped = icons.delete(`custom/${basename(p, ".svg")}`);
-            for (const [key, b] of barrels)
-                if (b.listing !== undefined) dropped = barrels.delete(key) || dropped;
+            if (barrelList?.listing !== undefined) {
+                barrelList = undefined;
+                dropped = true;
+            }
             return dropped ? "icon" : "none";
         },
 

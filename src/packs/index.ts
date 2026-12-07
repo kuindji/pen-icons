@@ -1,8 +1,9 @@
 // Pack adapters (Node): find a pack in the user's project, list its icons, read one.
 
+import { statSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { ICON_NAME, type PackId } from "./ids.js";
 
 export { ICON_NAME, PACK_IDS, type PackId } from "./ids.js";
@@ -57,6 +58,32 @@ const NPM_PACKS: { readonly [K in Exclude<PackId, "custom">]: NpmPack } = {
     "tabler-filled": { pkg: "@tabler/icons", dir: "icons/filled", spdx: "MIT" },
 };
 
+/**
+ * Where Node looks for package `pkg` from `baseDir`: `<dir>/node_modules/<pkg>/package.json` for `baseDir` and each
+ * folder above it, up to the first that exists (`found`); those before it are `missing`. Only an installed package
+ * counts: Bun alone would also resolve a package from its global install cache when no node_modules folder exists.
+ */
+export function packageLookup(
+    pkg: string,
+    baseDir: string,
+): { found: string | undefined; missing: string[] } {
+    const missing: string[] = [];
+    for (let dir = resolve(baseDir); ; dir = dirname(dir)) {
+        if (basename(dir) !== "node_modules") {
+            const candidate = join(dir, "node_modules", pkg, "package.json");
+            let isFile = false;
+            try {
+                isFile = statSync(candidate).isFile();
+            } catch {
+                // absent
+            }
+            if (isFile) return { found: candidate, missing };
+            missing.push(candidate);
+        }
+        if (dirname(dir) === dir) return { found: undefined, missing };
+    }
+}
+
 /** The npm package a pack is read from; null for `custom`. */
 export function npmPackage(id: PackId): string | null {
     return id === "custom" ? null : NPM_PACKS[id].pkg;
@@ -84,6 +111,8 @@ export async function openPack(id: PackId, opts: OpenPackOptions): Promise<Pack>
             `Install ${spec.pkg} to use the ${id} pack: npm i -D ${spec.pkg} (${reason})`,
         );
     let manifestPath: string;
+    if (packageLookup(spec.pkg, opts.baseDir).found === undefined)
+        throw missing(`not found from ${opts.baseDir}`);
     try {
         manifestPath = createRequire(join(opts.baseDir, "package.json")).resolve(
             `${spec.pkg}/package.json`,

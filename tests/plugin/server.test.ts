@@ -428,6 +428,84 @@ console.log(JSON.stringify(logs));
     });
 });
 
+describe("the icon server under review (section 2)", () => {
+    test("a config import edited while the config evaluates is seen by a later load", async () => {
+        const app = workspace(undefined);
+        edit(join(app, "seed.mjs"), 'export const seed = "one";\n');
+        edit(
+            join(app, "pen-icons.config.mjs"),
+            'import { seed } from "./seed.mjs";\nawait new Promise((r) => setTimeout(r, 600));\nexport default { seed };\n',
+        );
+        const s = server(app);
+        const first = load(s, "pen-icons/react/lucide/calendar");
+        // seed.mjs has been read by now; the config is still waiting
+        await Bun.sleep(300);
+        writeFileSync(join(app, "seed.mjs"), 'export const seed = "two";\n');
+        expect(code(await first)).toBe(lucideModule({ seed: "one" }, "calendar"));
+        expect(code(await load(s, "pen-icons/react/lucide/calendar"))).toBe(
+            lucideModule({ seed: "two" }, "calendar"),
+        );
+    });
+
+    test("a file reported changed while the config loads makes the next load check again", async () => {
+        const app = workspace(undefined);
+        writeFileSync(join(app, "seed.mjs"), 'export const seed = "one";\n');
+        writeFileSync(
+            join(app, "pen-icons.config.mjs"),
+            'import { seed } from "./seed.mjs";\nawait new Promise((r) => setTimeout(r, 600));\nexport default { seed };\n',
+        );
+        const old = Date.now() / 1000 - 3600;
+        utimesSync(join(app, "pen-icons.config.mjs"), old, old);
+        const s = server(app);
+        const first = load(s, "pen-icons/react/lucide/calendar");
+        await Bun.sleep(300);
+        // an edit whose mtime says it is older than the load
+        writeFileSync(join(app, "seed.mjs"), 'export const seed = "two";\n');
+        utimesSync(join(app, "seed.mjs"), old, old);
+        expect(s.fileChanged(join(app, "seed.mjs"))).toBe("none");
+        await first;
+        expect(code(await load(s, "pen-icons/react/lucide/calendar"))).toBe(
+            lucideModule({ seed: "two" }, "calendar"),
+        );
+    });
+
+    test("fileChanged during a stamp check never makes a load fail", async () => {
+        const app = workspace({ seed: "one" });
+        const s = server(app);
+        await load(s, "pen-icons/react/lucide/calendar");
+        for (let i = 0; i < 40; i++) {
+            const pending = load(s, "pen-icons/react/lucide/calendar");
+            for (let j = 0; j < i % 8; j++) await new Promise((r) => setImmediate(r));
+            s.fileChanged(join(app, "pen-icons.config.json"));
+            expect(code(await pending)).toBe(lucideModule({ seed: "one" }, "calendar"));
+        }
+    });
+
+    test("a config whose missing import is created loads on the next load", async () => {
+        const app = workspace(undefined);
+        writeFileSync(
+            join(app, "pen-icons.config.mjs"),
+            'import { seed } from "./seed.mjs";\nexport default { seed };\n',
+        );
+        const s = server(app);
+        const e = await loadError(s, "pen-icons/react/lucide/calendar");
+        expect(e.message).toContain("seed.mjs");
+        writeFileSync(join(app, "seed.mjs"), 'export const seed = "found";\n');
+        expect(code(await load(s, "pen-icons/react/lucide/calendar"))).toBe(
+            lucideModule({ seed: "found" }, "calendar"),
+        );
+    });
+
+    test("revalidate: false keeps one barrel listing for every format and target", async () => {
+        const app = workspace({ icons: { custom: "*" }, custom: { dir: "icons-src" } });
+        const s = server(app, { revalidate: false });
+        expect(code(await load(s, "pen-icons/react"))).not.toContain("CustomBox");
+        writeFileSync(join(app, "icons-src/box.svg"), BOX_SVG);
+        expect(code(await load(s, "pen-icons/react", "cjs"))).not.toContain("CustomBox");
+        expect(code(await load(s, "pen-icons/react-native"))).not.toContain("CustomBox");
+    });
+});
+
 describe("the licence notice", () => {
     test("noticeText is what generate writes to NOTICE.md", async () => {
         const app = workspace({

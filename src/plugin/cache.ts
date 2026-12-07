@@ -1,8 +1,8 @@
 // The cache folder Jest and Next write served modules into, named by content (Node). Nothing here deletes.
 
 import { createHash, randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { lstat, mkdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstat, mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { OutputError } from "../generate/write.js";
 
@@ -63,10 +63,10 @@ export async function writeCacheFile(
     }
     const target = join(resolve(dir), cacheFileName(content, ext));
     try {
-        await stat(target);
+        if ((await lstat(target)).isSymbolicLink()) throw symlinkError(target);
         return target;
     } catch (e) {
-        if (errno(e) !== "ENOENT") throw e;
+        if (e instanceof OutputError || errno(e) !== "ENOENT") throw e;
     }
     await mkdir(dirname(target), { recursive: true });
     const temp = tempName(dirname(target));
@@ -97,10 +97,10 @@ export function writeCacheFileSync(
     }
     const target = join(resolve(dir), cacheFileName(content, ext));
     try {
-        statSync(target);
+        if (lstatSync(target).isSymbolicLink()) throw symlinkError(target);
         return target;
     } catch (e) {
-        if (errno(e) !== "ENOENT") throw e;
+        if (e instanceof OutputError || errno(e) !== "ENOENT") throw e;
     }
     mkdirSync(dirname(target), { recursive: true });
     const temp = tempName(dirname(target));

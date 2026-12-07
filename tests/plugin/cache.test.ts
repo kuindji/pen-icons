@@ -8,6 +8,7 @@ import {
     rmSync,
     statSync,
     symlinkSync,
+    writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -99,5 +100,26 @@ describe("the cache folder", () => {
             { reason: "symlink" },
         );
         expect(readdirSync(elsewhere)).toEqual([]);
+    });
+
+    test("a symlink at the cache file's name is refused, live or dangling", async () => {
+        const root = project();
+        const dir = defaultCacheDir(root);
+        mkdirSync(dir, { recursive: true });
+        const elsewhere = mkdtempSync(join(tmpdir(), "pen-icons-cache-elsewhere-"));
+        temps.push(elsewhere);
+        writeFileSync(join(elsewhere, "other.mjs"), "other");
+        symlinkSync(join(elsewhere, "other.mjs"), join(dir, cacheFileName("x", "mjs")));
+        await expect(writeCacheFile(root, dir, "x", "mjs")).rejects.toMatchObject({
+            reason: "symlink",
+        });
+        expect(() => writeCacheFileSync(root, dir, "x", "mjs")).toThrow(OutputError);
+        symlinkSync(join(elsewhere, "absent.mjs"), join(dir, cacheFileName("y", "mjs")));
+        await expect(writeCacheFile(root, dir, "y", "mjs")).rejects.toMatchObject({
+            reason: "symlink",
+        });
+        expect(() => writeCacheFileSync(root, dir, "y", "mjs")).toThrow(OutputError);
+        expect(readdirSync(elsewhere)).toEqual(["other.mjs"]);
+        expect(readFileSync(join(elsewhere, "other.mjs"), "utf8")).toBe("other");
     });
 });

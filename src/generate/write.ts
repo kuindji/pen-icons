@@ -434,6 +434,20 @@ export async function applyOwnedFile(
     }
     if (opts.check) return true;
     await mkdir(dirname(target), { recursive: true });
+    if (existing === undefined) {
+        // created exclusively: a file that appeared since the check is never replaced
+        try {
+            await writeFile(target, content, { flag: "wx" });
+        } catch (e) {
+            if (errno(e) !== "EEXIST") throw e;
+            throw new OutputError(
+                target,
+                "unmanaged",
+                `${target} appeared while Pen Icons was writing it; nothing was written`,
+            );
+        }
+        return true;
+    }
     const temp = tempName(target);
     await writeFile(temp, content, { flag: "wx" });
     try {

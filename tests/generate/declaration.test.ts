@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
     existsSync,
     mkdirSync,
@@ -14,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DECLARATION_HEADER, declarationFile } from "../../src/generate/declaration.js";
 import { generate } from "../../src/generate/run.js";
-import { declarationTargets } from "../../src/generate/types-file.js";
+import { declarationTargets, writeTypes } from "../../src/generate/types-file.js";
 import { applyOwnedFile, OutputError } from "../../src/generate/write.js";
 
 const repo = resolve(import.meta.dir, "../..");
@@ -101,6 +102,38 @@ describe("declarationTargets", () => {
         const both = temp();
         symlinkSync(join(repo, "node_modules"), join(both, "node_modules"));
         expect(declarationTargets(both)).toEqual(["react", "react-native"]);
+        expect(declarationTargets(temp())).toEqual([]);
+    });
+
+    test("under bun, a project without node_modules has no targets and no packs (not Bun's install cache)", () => {
+        const dir = temp();
+        writeFileSync(join(dir, "package.json"), '{ "name": "app", "private": true }\n');
+        const script = join(dir, "probe.ts");
+        writeFileSync(
+            script,
+            `import { declarationTargets } from ${JSON.stringify(join(repo, "src/generate/types-file.ts"))};
+import { openPack } from ${JSON.stringify(join(repo, "src/packs/index.ts"))};
+const packs: string[] = [];
+for (const id of ["lucide", "tabler"] as const)
+    await openPack(id, { baseDir: ${JSON.stringify(dir)} }).then(() => packs.push(id), () => undefined);
+console.log(JSON.stringify({ targets: declarationTargets(${JSON.stringify(dir)}), packs }));
+`,
+        );
+        const r = spawnSync("bun", [script], { cwd: dir, encoding: "utf8" });
+        expect(r.stderr).toBe("");
+        expect(JSON.parse(r.stdout)).toEqual({ targets: [], packs: [] });
+    });
+
+    test("types with no component types and colliding names writes the header only", async () => {
+        const dir = temp();
+        mkdirSync(join(dir, "node_modules"));
+        mkdirSync(join(dir, "src-icons"));
+        writeFileSync(join(dir, "src-icons/a-b.svg"), BOX_SVG);
+        writeFileSync(join(dir, "src-icons/a_b.svg"), BOX_SVG);
+        writeConfig(dir, { icons: { custom: ["a-b", "a_b"] }, custom: { dir: "src-icons" } });
+        const r = await writeTypes({ cwd: dir, check: false });
+        expect(r?.failures).toEqual([]);
+        expect(readFileSync(join(dir, "pen-icons.d.ts"), "utf8")).toBe(`${DECLARATION_HEADER}\n`);
     });
 });
 

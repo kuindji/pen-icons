@@ -50,10 +50,12 @@ export async function writeTypes(opts: TypesOptions): Promise<TypesReport | unde
         dirs: custom,
     });
     const { packs, wanted, failures } = await openConfiguredPacks(config, icons, baseDir);
+    const targets = declarationTargets(baseDir);
+    // component names matter only when the declaration declares components
     const checks = checkConfiguredIcons(
         config,
         { packs, wanted },
-        { targets: undefined, components: true, strayOverrides: false },
+        { targets: undefined, components: targets.length > 0, strayOverrides: false },
     );
     for (const w of wanted) {
         const problem = checks.byIcon.get(`${w.pack}/${w.name}`);
@@ -61,7 +63,7 @@ export async function writeTypes(opts: TypesOptions): Promise<TypesReport | unde
             failures.push({ kind: "icon", pack: w.pack, name: w.name, message: problem });
     }
     if (failures.length > 0) return { path, changed: false, failures, inputs };
-    const content = declarationFile(wanted, declarationTargets(baseDir));
+    const content = declarationFile(wanted, targets);
     try {
         const changed = await applyOwnedFile(baseDir, path, content, {
             check: opts.check,
