@@ -1,6 +1,6 @@
 # Pen Icons: bundler plugins (plan 2)
 
-Date: 2026-12-06. Status: approved by the owner on 2026-12-06; plan 2 (docs/plans/2026-12-06-pen-icons-plan-2.md) approved by the owner on 2026-12-07, including the Vite `?raw`/`?url` limitation below. Plan 2 done (2026-12-07, 929b376).
+Date: 2026-12-06. Status: approved by the owner on 2026-12-06; plan 2 (docs/plans/2026-12-06-pen-icons-plan-2.md) approved by the owner on 2026-12-07, including the Vite `?raw`/`?url` limitation below. Plan 2 done (2026-12-07, 51980bf).
 
 Extends [the main design](2026-12-02-pen-icons-design.md) (Roadmap item 2,
 approach C). Everything there still holds unless this document says
