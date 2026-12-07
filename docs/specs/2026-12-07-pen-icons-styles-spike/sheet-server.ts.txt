@@ -1,0 +1,91 @@
+// THROWAWAY SPIKE: serves a sheet of the candidate styles beside Pen, drawn from the real importer.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { bindStyle } from "/Users/kuindji/Projects/@kuindji/pen-icons/src/styles/index.ts";
+import { drawIcon, pickDrawing } from "/Users/kuindji/Projects/@kuindji/pen-icons/src/draw.ts";
+import { importSvg } from "/Users/kuindji/Projects/@kuindji/pen-icons/src/svg/import.ts";
+import { extrude, longShadow, stainedGlass, pixelate, stamp, spatter, wind, traceContour, constellation, cubist, cutPaper, dryBrush, embroidery, neon, oneLine, brush, calligraphy, chalk, engraving, pencil, rough, type Sketch, stipple, technical, watercolor, woodcut } from "./styles.ts";
+
+const repo = "/Users/kuindji/Projects/@kuindji/pen-icons";
+const ICONS: [string, string, string][] = [
+    ["lucide", "calendar", join(repo, "node_modules/lucide-static/icons/calendar.svg")],
+    ["lucide", "bell", join(repo, "node_modules/lucide-static/icons/bell.svg")],
+    ["lucide", "settings", join(repo, "node_modules/lucide-static/icons/settings.svg")],
+    ["lucide", "house", join(repo, "node_modules/lucide-static/icons/house.svg")],
+    ["lucide", "camera", join(repo, "node_modules/lucide-static/icons/camera.svg")],
+    ["lucide", "bot", join(repo, "node_modules/lucide-static/icons/bot.svg")],
+    ["lucide", "shopping-cart", join(repo, "node_modules/lucide-static/icons/shopping-cart.svg")],
+    ["tabler-filled", "heart", join(repo, "node_modules/@tabler/icons/icons/filled/heart.svg")],
+    ["tabler-filled", "star", join(repo, "node_modules/@tabler/icons/icons/filled/star.svg")],
+    ["tabler-filled", "bolt", join(repo, "node_modules/@tabler/icons/icons/filled/bolt.svg")],
+    ["custom", "ring", join(repo, "tests/fixtures/custom/ring.svg")],
+];
+const SIZES = [16, 24, 48];
+const SEED = "spike";
+
+let uid = 0;
+function cell(svg: string, size: number): string {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
+}
+function penCells(svgText: string, pack: string, name: string): string[] {
+    const icon = drawIcon({ svg: svgText, pack, name, style: bindStyle("pen", {}), seed: SEED, sizes: [16, 24], idPrefix: `pen${uid++}` });
+    return SIZES.map((s) => cell(pickDrawing(icon, s).body, s));
+}
+function sketchCells(sk: Sketch, svgText: string, pack: string, name: string): string[] {
+    const { art } = importSvg(svgText, { lineWidth: sk.lineWidth });
+    return SIZES.map((s) => cell(sk.draw(art, `${SEED}/${pack}/${name}`, s <= 16, `${sk.name.replace(/\W/g, "")}${uid++}`), s));
+}
+function sourceCells(svgText: string): string[] {
+    const inner = svgText.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
+    const attrs = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+    return SIZES.map((s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g ${svgText.includes('fill="currentColor"') ? 'fill="currentColor"' : attrs}>${inner}</g></svg>`);
+}
+
+function page(): string {
+    const rows: { name: string; blurb: string; cells: (svg: string, pack: string, name: string) => string[] }[] = [
+        { name: "Source", blurb: "the pack's own icon", cells: (t) => sourceCells(t) },
+        { name: "Pen", blurb: "today's style, default settings", cells: penCells },
+        ...[dryBrush, cutPaper, neon, constellation, extrude, longShadow, stainedGlass, pixelate, stamp, spatter, wind, traceContour].map((sk) => ({
+            name: sk.name,
+            blurb: sk.blurb,
+            cells: (t: string, p: string, n: string) => sketchCells(sk, t, p, n),
+        })),
+    ];
+    const texts = ICONS.map(([p, n, file]) => [p, n, readFileSync(file, "utf8")] as const);
+    const table = (theme: string) => `
+<section class="${theme}"><h2>${theme === "light" ? "Light" : "Dark"}</h2>
+<table><thead><tr><th></th>${texts.map(([p, n]) => `<th>${p === "lucide" ? "" : `${p}/`}${n}</th>`).join("")}</tr></thead><tbody>
+${rows
+    .map(
+        (r) => `<tr><th class="row"><b>${r.name}</b><small>${r.blurb}</small></th>${texts
+            .map(([p, n, t]) => {
+                try {
+                    return `<td>${r.cells(t, p, n).join("")}</td>`;
+                } catch (e) {
+                    return `<td class="err">${String(e).slice(0, 80)}</td>`;
+                }
+            })
+            .join("")}</tr>`,
+    )
+    .join("\n")}
+</tbody></table></section>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Pen Icons: style candidates (spike)</title><style>
+body{font:14px system-ui,sans-serif;margin:0;background:#eee}
+h1{margin:16px 20px 4px;font-size:18px} p.note{margin:0 20px 12px;color:#555}
+section{padding:12px 20px 20px} section.light{background:#fff;color:#1c1c1c} section.dark{background:#17181b;color:#ececec}
+h2{font-size:15px;margin:4px 0 10px}
+table{border-collapse:collapse} th,td{padding:8px 10px;vertical-align:middle;border-bottom:1px solid #8883}
+thead th{font-weight:500;font-size:12px;opacity:.7}
+th.row{text-align:left;width:170px} th.row b{display:block;font-size:14px} th.row small{display:block;opacity:.65;font-weight:400;font-size:11px;line-height:1.3}
+td svg{margin-right:6px;vertical-align:middle} td.err{color:#c33;font-size:11px;max-width:120px}
+</style></head><body>
+<h1>Style candidates (throwaway sketches)</h1>
+<p class="note">Each cell: 16, 24 and 48 px. Pen is the real style; the rest are quick sketches (round 4: your four picks, then eight after Photoshop filters, from Extrude on) to judge the look, not tuned. Seed "spike".</p>
+${table("light")}${table("dark")}
+</body></html>`;
+}
+
+const port = Number(process.env.PORT ?? 4517);
+const html = page();
+Bun.serve({ port, fetch: () => new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } }) });
+console.log(`http://localhost:${port}/`);

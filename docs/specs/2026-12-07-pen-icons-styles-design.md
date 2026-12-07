@@ -1,0 +1,244 @@
+# Pen Icons: more styles (plan 3)
+
+Date: 2026-12-07. Status: approved by the owner on 2026-12-07.
+
+Extends [the main design](2026-12-02-pen-icons-design.md) (Roadmap item 3).
+Everything there still holds unless this document says otherwise:
+determinism, no network, no telemetry, no third-party icons in the package,
+branding outside the drawings, the legibility bar, Bun for development,
+behaviour-only tests, no `any`. [The plugins spec](2026-12-06-pen-icons-plugins-design.md)
+is unaffected: a style is a config setting, and every bundler serves
+whatever the config's style draws.
+
+## Intent
+
+Pen Icons exists for adoption (main spec, Intent). Pen alone is one look; a
+developer whose app does not suit a hand-inked pen has nothing to take.
+Plan 3 adds eleven styles that are each a different look, not Pen with other
+settings, and more "artistic" than a change of ink: a style may break and
+redraw the icon's lines as long as the symbol stays recognisable. All of
+them stay one ink colour, so components keep taking their colour from
+`currentColor` (React) or `color` (React Native).
+
+## Goals
+
+1. Eleven new styles beside Pen, each selectable with the config's `style`
+   and tunable with its own `settings`, on every target (SVG files, React,
+   React Native), from the CLI and from every bundler plugin.
+2. Each style reads at 16 px: the owner signs it off on the legibility
+   sample, as the main spec requires of later styles.
+3. Each style is deterministic, seeded like Pen (`<seed>/<pack>/<name>`), and
+   byte-identical across Bun, Node and browsers.
+4. A comparison sheet that shows one set of icons in every style, so the
+   owner (and later users) can compare styles side by side.
+
+## Non-goals
+
+More than one style per config (one `style` per project, as today); a
+per-icon or per-pack style; colour (a second ink, gradients); SVG filters
+(`feTurbulence`, blur); raster output; changing Pen or its drawings; the web
+configurator's controls for the new settings (plan 5 reads them from the
+core, see Design).
+
+## Anti-goals
+
+- A style that is Pen with different settings (the owner rejected Marker for
+  this: "basically the same, but filled").
+- A style whose icons stop being recognisable, or that does not read at
+  16 px on the sample.
+- A style that needs a second colour, a filter, or anything React Native's
+  `react-native-svg` cannot draw.
+- Output that differs between engines or runs.
+- Generated files so large that a project of a few hundred icons notices
+  them (see Budgets).
+
+## Approaches considered
+
+**Which styles** (owner, 2026-12-07, judged on throwaway sketches served
+locally: four rounds, 25 candidates, 11 kept). A sheet of the sketches, with
+the pack's own icon and Pen beside them, is the visual reference for this
+spec (see Reference). Rejected: Marker (Pen, filled); Technical, Woodcut,
+Watercolor, Engraving, Calligraphy, Stipple, Chalk (round 2: "not artistic
+enough"); One line, Cubist, Embroidery (round 3); Extrude, Long shadow,
+Stained glass, Trace contour (round 4).
+
+**How to build them** (owner, 2026-12-07):
+
+- **A. One spec, one plan, all eleven.** A foundation section, then one
+  section per style, each ending with the owner's sign-off. **Chosen**: the
+  sections are independent, and one spec keeps settings, sizes and budgets
+  consistent across the styles.
+- B. One spec, two plans (stroke styles, then effect styles): a shorter first
+  plan, at the cost of a second plan and review cycle.
+- C. A style toolkit first, each style then a mix of its effects: less code
+  per style, but a framework shaped by eleven guesses before any style is
+  signed off. In A, shared helpers grow in the first section that needs
+  them.
+
+## Decided by the owner (2026-12-07)
+
+- The eleven styles below, Pen staying the default.
+- Styles may break and change the drawing's lines, as long as the symbol is
+  still recognisable. One colour only.
+- Approach A.
+- Filled icons stay solid in every style but Neon (see Filled shapes).
+
+## Design
+
+### The styles
+
+Each entry: the style's id (the config's `style` value), its look, how it
+treats the importer's geometry (bodies: closed shapes the importer would
+hatch; fills; lines; dots), and how it changes at 16 px and below. The
+sketches' first-cut settings are a starting point, not a target; the sample
+sheet is.
+
+**Stroke styles** (each stroke redrawn; the icon keeps its layout):
+
+- **`brush`**: an ink brush. Strokes swell and taper under drifting
+  pressure; bodies get a pale wash (about 22 % ink) under a brushed outline;
+  fills solid. Small: almost even width, short tapers.
+- **`dry-brush`**: fast gestures. Each stroke is a tapering brush stroke
+  that splits into bristle fibres and runs dry toward its end; a closed loop
+  is left open, ensō-like (about 86–94 % of the way round, starting at a
+  seeded point); dots become brush dabs. Small: no fibres, a smaller gap.
+- **`pencil`**: graphite. Two or three light, slightly offset passes per
+  line; bodies shaded with layered fine strokes on the shaded side. Small:
+  two passes, one shading layer.
+- **`rough`**: a loose sketch. Strokes doubled, missing each other and
+  overshooting their ends; closed loops overlap instead of closing; bodies
+  filled with a zig-zag scribble. Small: one pass, sparser scribble.
+- **`spatter`**: sprayed on. A firm core line with an airbrush halo of
+  droplets, denser near the line. Small: a thicker core, fewer, larger
+  droplets.
+- **`neon`**: a bent glass tube. Strokes drawn hollow (an outline of the
+  stroke), broken where the tube bends sharply and once on each closed loop,
+  with a faint glow (a wide stroke at low opacity). Fills become tube
+  outlines, dots small rings. Small: a narrower hollow, the glow kept.
+- **`constellation`**: each stroke reduced to its key points (simplified),
+  drawn as small stars joined by fine lines; fills a faint tint with stars
+  at their corners; dots larger stars. Small: fewer points, bigger stars,
+  heavier lines.
+
+**Effect styles** (the icon as a whole is reinterpreted):
+
+- **`cut-paper`**: shapes torn from paper. Bodies are solid with torn edges,
+  each turned a few degrees and shifted, over a soft shadow; lines inside a
+  body are cut out of it; lines outside are torn paper strips. Small: less
+  tilt, finer tears.
+- **`stamp`**: a rubber stamp. Heavy, slightly rough strokes, masked by
+  speckles where the ink missed and one pale patch where the stamp pressed
+  lightly. Small: fewer, larger speckles, a fainter patch.
+- **`pixelate`**: the icon redrawn on a grid of square cells (16 × 16 by
+  default), a cell inked when enough of it is covered by the plainly drawn
+  icon. At 16 px a 16-cell grid is pixel-exact. The seed has little to do
+  here (builder's call whether it varies anything).
+- **`wind`**: a gust. The icon, drawn plainly and scaled down a little to
+  leave room, with streaks trailing off every edge that faces away from the
+  wind. Small: fewer, thicker streaks.
+
+### Filled shapes
+
+The importer turns a large filled region (Tabler filled `heart`, a custom
+filled logo) into a body, and today nothing records that it was filled. The
+owner chose (2026-12-07) to keep such shapes solid, so that a filled pack
+still looks filled in every style:
+
+- The importer marks each body that came from a fill; `Art` gains one
+  optional field for it (absent means none, so existing `Art`, BearingKind's
+  included, keeps its meaning). Pen ignores it and draws exactly as before.
+- Each style gives a filled body a solid treatment: Brush, Pencil and Rough
+  ink it solid under their own edge; Dry brush scrubs it in with dense
+  strokes; Spatter sprays it solid (a filled core, droplets at the edge);
+  Constellation tints it inside its stars; Cut paper is solid already;
+  Stamp stamps it solid, speckles and all; Pixelate fills every cell it
+  covers; Wind draws it solid and streaks off it. Neon is the exception: a
+  tube cannot be solid, so a filled shape is a tube outline with a stronger
+  glow inside.
+- A stroked closed outline (Lucide's calendar frame) is not a filled body and
+  keeps the style's body treatment as described above.
+
+### Shared foundation (the first section)
+
+- **Portable math.** Styles use only `src/math.ts` (`hypot`, `sin`, `cos`,
+  `atan2`, `PI`) and the basic operators; no `Math.random`, `Math.sin`,
+  `Math.atan2`, `Math.hypot`. Randomness is `mulberry32(seedOf(seed))`, one
+  stream per drawing, as in Pen. `clipper-lib` may be used for its boolean
+  operations only (integer arithmetic); its offsetting (`ClipperOffset`)
+  calls `Math.sin`, `Math.atan2` and others and is not used (builder's
+  call, from the builder check): stroke outlines and offsets are our own
+  code on the portable math. The browser-sandbox test covers every style.
+- **The style registry.** `StyleName` and `STYLE_NAMES` grow to twelve; each
+  style is a `Style<S>` with its own settings type, defaults, ranges and
+  validation (`mergeNumbers` with a `RangeTree`, as Pen), so a misspelt
+  setting is an error naming the key path. Settings stay numbers within a
+  range (builder's call): a setting that is a count (Pixelate's grid) is
+  rounded, a direction (Wind's) is an angle in degrees, so the ranges the
+  website reads keep Pen's shape. Each style's defaults and ranges
+  are exported from the core entry for the web configurator.
+- **Ids.** Every clip path and mask id a style emits starts with the
+  drawing's `idPrefix` followed by `-`, so `reprefixIds` and the components'
+  per-instance ids keep working unchanged.
+- **Filled bodies.** The `Art` field and the importer's marking (see Filled
+  shapes) land here, with Pen's drawings unchanged (goldens).
+- **Overrides.** The importer still decides which closed shapes are bodies,
+  and the `hatch` override (`"none"`, `"all"`, indices) still decides it per
+  icon; each style draws its body treatment (wash, shading, scribble, paper)
+  on exactly those shapes. `Art.hatch` (the shaded fraction) applies to the
+  styles that shade one side (Pen, Pencil, Spatter's halo if it shades).
+- **Budgets.** Each style implements `work` (its estimated points, checked
+  against the existing budget before drawing). New: a markup budget per
+  drawing, so droplets, speckles and fibres cannot make files huge. Builder's
+  call on the number, chosen so that every icon of the three packs draws
+  within it at default settings, and recorded in this spec. Exceeding either
+  budget fails that icon, as today.
+- **React Native.** Only elements and attributes `react-native-svg` draws:
+  paths, circles, ellipses, groups with transforms, clip paths, masks,
+  opacity, dashed strokes. No filters, no patterns, no `shape-rendering`
+  reliance. The generated components' element map gains what the styles
+  emit (ellipses, for one). Each style section type-checks its React Native
+  components, and before the owner's sign-off renders a fixture screen of
+  that style on the owner's iPhone with `agent-device` (builder's call: a
+  masked or hollowed stroke that react-native-svg draws wrong must be found
+  before sign-off, not at release).
+- **Comparison sheet.** A development script (not a public command) that
+  draws a set of icons in every style at 16, 24 and 48 px, light and dark,
+  like the spike's page, for tuning and for the owner. Whether `pen-icons
+  preview` also gets a `--style` flag is the builder's call.
+
+### Sign-off
+
+Per style, the main spec's bar: the legibility sample (`samples/*.json`, 141
+icons) at default settings, seed `samples`, sizes 16 and 24, light and dark,
+base and sized, plus a spot-check of 100 seeded-random non-sample icons per
+pack, all drawing without errors. The owner signs each style off before its
+section ends; a style the owner rejects after tuning is dropped from the
+plan, not shipped half-liked.
+
+### Config, URL, outputs
+
+- `style` takes any of the twelve ids; `settings` is validated against that
+  style. A config that names Pen (or no style) hashes and draws exactly as
+  before.
+- The tune URL already carries `style` and `settings`; the new ids and their
+  settings become part of the URL contract the website reads.
+- Generated files, served modules and headers are unchanged apart from the
+  drawing.
+
+### Reference
+
+The spike's sketches are throwaway code, but their look is what the owner
+approved. Their source and screenshots are in
+[2026-12-07-pen-icons-styles-spike/](2026-12-07-pen-icons-styles-spike/README.md)
+(owner, 2026-12-07) as a visual reference only, not to be reused as product
+code.
+
+## Left to the builder
+
+- Each style's public settings (names, defaults, ranges), its small-size
+  curve and its tuning on the sample sheet.
+- The markup budget's value.
+- Shared helpers and where they live under `src/styles/`.
+- Section order within the plan (stroke styles first, effect styles last is
+  the expected order).
+- Error wording.
