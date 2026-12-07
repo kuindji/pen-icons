@@ -1,7 +1,15 @@
 // The output targets: standalone SVG files, React components, React Native components (core).
 
 import { type Drawing, type DrawnIcon, svgDocument } from "../draw.js";
-import { convertMarkup, type JsxMode } from "./markup.js";
+import {
+    type JsxMode,
+    type JsxNode,
+    type JsxProp,
+    type JsxValue,
+    markupTree,
+    printJsx,
+    printJsxProp,
+} from "./markup.js";
 import { componentName } from "./names.js";
 
 export const HEADER_TEXT =
@@ -39,92 +47,155 @@ const ID_VAR = "p";
 // useId's value with every character outside [A-Za-z0-9] written `_<hex code>_`: an injective encoding
 const ID_LINE = `    const ${ID_VAR} = "pi" + useId().replace(/[^A-Za-z0-9]/g, (c) => \`_\${c.charCodeAt(0).toString(16)}_\`);`;
 
-/** The drawing for `size` by pickDrawing's rule, as a chain of conditionals over the JSX bodies. */
-function drawingsJsx(
-    icon: DrawnIcon,
-    mode: JsxMode,
-    used: Set<string>,
-): { jsx: string; usesId: boolean } {
-    const drawings = bySize(icon);
-    let usesId = false;
-    const jsx = drawings.map((d) => {
-        const r = convertMarkup(d.body, { mode, idPrefix: d.idPrefix, idVar: ID_VAR });
-        for (const e of r.elements) used.add(e);
-        if (r.usesIdVar) usesId = true;
-        return `<>${r.jsx}</>`;
-    });
-    let out = jsx[jsx.length - 1] ?? "null";
-    for (let i = drawings.length - 2; i >= 0; i--)
-        out = `size <= ${drawings[i]?.size} ? (\n                ${jsx[i]}\n            ) : (\n                ${out}\n            )`;
-    return { jsx: out, usesId };
+/**
+ * One icon's component, as both the generated `.tsx` file and the served JavaScript module print it: its name, its
+ * parameters, the root element's props, what comes before the drawing, and the drawings by size.
+ */
+export interface ComponentDescription {
+    name: string;
+    mode: JsxMode;
+    /** The destructured props: `{ size = 24, color = …, title, ...props }`. */
+    params: string;
+    /** The line defining the id variable, when a drawing refers to it (unused locals fail strict builds). */
+    idLine: string | undefined;
+    /** The react-native-svg components the drawings use, sorted (empty in `react` mode). */
+    elements: string[];
+    root: { tag: string; component: boolean; props: JsxProp[] };
+    /** The root's children before the drawing. */
+    lead: JsxNode[];
+    /** The drawings by size, ascending; an unsized drawing is the only one. */
+    drawings: { size: number | undefined; nodes: JsxNode[] }[];
 }
 
-/** The `useId` import and the id variable, only when a drawing refers to it (unused locals fail strict builds). */
-const idParts = (usesId: boolean): { imports: string; line: string } =>
-    usesId
-        ? { imports: 'import { useId } from "react";\n', line: `${ID_LINE}\n` }
-        : { imports: "", line: "" };
+const code = (c: string): JsxValue => ({ kind: "code", code: c });
 
-export function reactFile(icon: DrawnIcon): OutputFile {
-    const name = componentName(icon.pack, icon.name);
+const ROOT: Record<JsxMode, { tag: string; color: string; props: JsxProp[]; lead: JsxNode[] }> = {
+    react: {
+        tag: "svg",
+        color: "currentColor",
+        props: [
+            { name: "xmlns", value: { kind: "string", value: "http://www.w3.org/2000/svg" } },
+            { name: "width", value: code("size") },
+            { name: "height", value: code("size") },
+            { name: "viewBox", value: { kind: "string", value: "0 0 24 24" } },
+            { name: "color", value: code("color") },
+            { name: "role", value: code('title === undefined ? undefined : "img"') },
+            { name: "aria-hidden", value: code("title === undefined ? true : undefined") },
+            { spread: "props" },
+        ],
+        lead: [
+            {
+                kind: "cond",
+                test: "title === undefined",
+                then: { kind: "code", code: "null" },
+                else: {
+                    kind: "element",
+                    tag: "title",
+                    component: false,
+                    props: [],
+                    children: [{ kind: "code", code: "title" }],
+                },
+            },
+        ],
+    },
+    "react-native": {
+        tag: "Svg",
+        color: "black",
+        props: [
+            { name: "width", value: code("size") },
+            { name: "height", value: code("size") },
+            { name: "viewBox", value: { kind: "string", value: "0 0 24 24" } },
+            { name: "color", value: code("color") },
+            { name: "accessible", value: code("title === undefined ? undefined : true") },
+            { name: "accessibilityLabel", value: code("title") },
+            { spread: "props" },
+        ],
+        lead: [],
+    },
+};
+
+export function describeComponent(icon: DrawnIcon, mode: JsxMode): ComponentDescription {
+    const root = ROOT[mode];
     const used = new Set<string>();
-    const body = drawingsJsx(icon, "react", used);
-    const id = idParts(body.usesId);
-    const content = `// ${HEADER_TEXT}
-${id.imports}import type { PenIconProps } from "../types";
+    let usesId = false;
+    const drawings = bySize(icon).map((d) => {
+        const tree = markupTree(d.body, { mode, idPrefix: d.idPrefix, idVar: ID_VAR });
+        for (const e of tree.elements) used.add(e);
+        if (tree.usesIdVar) usesId = true;
+        return { size: d.size, nodes: tree.nodes };
+    });
+    return {
+        name: componentName(icon.pack, icon.name),
+        mode,
+        params: `{ size = 24, color = ${JSON.stringify(root.color)}, title, ...props }`,
+        idLine: usesId ? ID_LINE : undefined,
+        elements: mode === "react-native" ? [...used].sort() : [],
+        root: { tag: root.tag, component: mode === "react-native", props: root.props },
+        lead: root.lead,
+        drawings,
+    };
+}
 
-export function ${name}({ size = 24, color = "currentColor", title, ...props }: PenIconProps) {
-${id.line}    return (
-        <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width={size}
-            height={size}
-            viewBox="0 0 24 24"
-            color={color}
-            role={title === undefined ? undefined : "img"}
-            aria-hidden={title === undefined ? true : undefined}
-            {...props}
-        >
-            {title === undefined ? null : <title>{title}</title>}
-            {${body.jsx}}
-        </svg>
+/** The drawing for `size` by pickDrawing's rule: a chain of conditionals over the drawings, the largest last. */
+export function drawingsNode(c: ComponentDescription): JsxNode {
+    const fragments = c.drawings.map((d): JsxNode => ({ kind: "fragment", children: d.nodes }));
+    let out: JsxNode = fragments[fragments.length - 1] ?? { kind: "code", code: "null" };
+    for (let i = c.drawings.length - 2; i >= 0; i--)
+        out = {
+            kind: "cond",
+            test: `size <= ${c.drawings[i]?.size}`,
+            then: fragments[i] ?? { kind: "code", code: "null" },
+            else: out,
+        };
+    return out;
+}
+
+/** The drawing chain as the `.tsx` files lay it out. */
+function drawingsJsx(c: ComponentDescription): string {
+    const jsx = c.drawings.map((d) => printJsx({ kind: "fragment", children: d.nodes }));
+    let out = jsx[jsx.length - 1] ?? "null";
+    for (let i = c.drawings.length - 2; i >= 0; i--)
+        out = `size <= ${c.drawings[i]?.size} ? (\n                ${jsx[i]}\n            ) : (\n                ${out}\n            )`;
+    return out;
+}
+
+/** The `.tsx` component file for a description. */
+function componentFile(c: ComponentDescription): string {
+    const useId = c.idLine === undefined ? "" : 'import { useId } from "react";\n';
+    const svgImport =
+        c.mode === "react-native"
+            ? `import Svg${c.elements.length === 0 ? "" : `, { ${c.elements.join(", ")} }`} from "react-native-svg";\n`
+            : "";
+    const props = c.root.props.map((p) => `            ${printJsxProp(p)}\n`).join("");
+    const lead = c.lead.map((n) => `            ${printJsx(n)}\n`).join("");
+    return `// ${HEADER_TEXT}
+${useId}${svgImport}import type { PenIconProps } from "../types";
+
+export function ${c.name}(${c.params}: PenIconProps) {
+${c.idLine === undefined ? "" : `${c.idLine}\n`}    return (
+        <${c.root.tag}
+${props}        >
+${lead}            {${drawingsJsx(c)}}
+        </${c.root.tag}>
     );
 }
 
-export default ${name};
+export default ${c.name};
 `;
-    return { path: `react/${componentModule(icon.pack, icon.name)}.tsx`, content };
+}
+
+export function reactFile(icon: DrawnIcon): OutputFile {
+    return {
+        path: `react/${componentModule(icon.pack, icon.name)}.tsx`,
+        content: componentFile(describeComponent(icon, "react")),
+    };
 }
 
 export function reactNativeFile(icon: DrawnIcon): OutputFile {
-    const name = componentName(icon.pack, icon.name);
-    const used = new Set<string>();
-    const body = drawingsJsx(icon, "react-native", used);
-    const id = idParts(body.usesId);
-    const imports = [...used].sort().join(", ");
-    const content = `// ${HEADER_TEXT}
-${id.imports}import Svg${imports === "" ? "" : `, { ${imports} }`} from "react-native-svg";
-import type { PenIconProps } from "../types";
-
-export function ${name}({ size = 24, color = "black", title, ...props }: PenIconProps) {
-${id.line}    return (
-        <Svg
-            width={size}
-            height={size}
-            viewBox="0 0 24 24"
-            color={color}
-            accessible={title === undefined ? undefined : true}
-            accessibilityLabel={title}
-            {...props}
-        >
-            {${body.jsx}}
-        </Svg>
-    );
-}
-
-export default ${name};
-`;
-    return { path: `react-native/${componentModule(icon.pack, icon.name)}.tsx`, content };
+    return {
+        path: `react-native/${componentModule(icon.pack, icon.name)}.tsx`,
+        content: componentFile(describeComponent(icon, "react-native")),
+    };
 }
 
 const TYPES: Record<JsxMode, string> = {
@@ -156,17 +227,31 @@ export interface PenIconProps extends Omit<SvgProps, "color"> {
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Each icon with its component name, in the order the barrels export them (by name, then module). */
+export function barrelOrder<I extends { pack: string; name: string }>(
+    icons: readonly I[],
+): { icon: I; component: string }[] {
+    return icons
+        .map((icon) => ({ icon, component: componentName(icon.pack, icon.name) }))
+        .sort(
+            (a, b) =>
+                byCodeUnit(a.component, b.component) ||
+                byCodeUnit(
+                    componentModule(a.icon.pack, a.icon.name),
+                    componentModule(b.icon.pack, b.icon.name),
+                ),
+        );
+}
+
 /** `<target>/types.ts` and `<target>/index.ts` re-exporting every icon's component (sorted, extensionless imports). */
 export function supportFiles(
     target: JsxMode,
     icons: readonly { pack: string; name: string }[],
 ): OutputFile[] {
-    const lines = icons
-        .map(
-            ({ pack, name }) =>
-                `export { ${componentName(pack, name)} } from "./${componentModule(pack, name)}";`,
-        )
-        .sort(byCodeUnit);
+    const lines = barrelOrder(icons).map(
+        ({ icon, component }) =>
+            `export { ${component} } from "./${componentModule(icon.pack, icon.name)}";`,
+    );
     return [
         { path: `${target}/types.ts`, content: TYPES[target] },
         {

@@ -339,6 +339,9 @@ process.stdout.write(JSON.stringify(out));
     svgDocument,
     tunePayload,
 } from "pen-icons";
+// the plugins' core modules, which the main entry does not export
+import { iconModule, licenceComment } from "./node_modules/pen-icons/dist/plugin/modules.js";
+import { moduleKey, parseSpecifier } from "./node_modules/pen-icons/dist/plugin/specifier.js";
 
 const inputs = globalThis.inputs;
 const draw = (pack, name, svg, sizes) =>
@@ -353,6 +356,11 @@ globalThis.result = {
     crossing: doc(draw("custom", "crossing", inputs.crossing)) === inputs.crossingGolden,
     picked: pickDrawing(draw("lucide", "calendar", inputs.calendar, [16, 24]), 20).size,
     roundTrip: canonicalJson(decodeTuneFragment(new URL(url).hash)) === canonicalJson(payload),
+    key: moduleKey(parseSpecifier("~pen-icons/svg/lucide/calendar?url&size=16")),
+    module: iconModule(draw("lucide", "calendar", inputs.calendar), "react", {
+        format: "esm",
+        licence: licenceComment("lucide", { npm: "lucide-static", version: "1", spdx: "ISC" }),
+    }).startsWith("/*! lucide icon via lucide-static@1 (ISC)"),
 };
 `,
         );
@@ -376,6 +384,8 @@ globalThis.result = {
         };
         const inputPaths = Object.keys(meta.inputs);
         expect(inputPaths).toContain("node_modules/pen-icons/dist/index.js");
+        expect(inputPaths).toContain("node_modules/pen-icons/dist/plugin/modules.js");
+        expect(inputPaths).toContain("node_modules/pen-icons/dist/plugin/specifier.js");
         expect(inputPaths.filter((p) => p.startsWith("node:"))).toEqual([]);
         const nodeImports = Object.values(meta.inputs)
             .flatMap((i) => i.imports ?? [])
@@ -405,6 +415,8 @@ process.stdout.write(JSON.stringify(context.result));
             crossing: true,
             picked: 24,
             roundTrip: true,
+            key: "svg/lucide/calendar?size=16&url",
+            module: true,
         });
     }, 120_000);
 });
