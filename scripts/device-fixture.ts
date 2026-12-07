@@ -24,7 +24,8 @@ if (values.styles === undefined) {
     console.error("usage: bun scripts/device-fixture.ts --styles <id>,…");
     process.exit(1);
 }
-const styles: StyleName[] = values.styles.split(",").map((s) => {
+// each listed once: a repeat would import the same module twice under one name
+const styles: StyleName[] = [...new Set(values.styles.split(","))].map((s) => {
     const id = STYLE_NAMES.find((n) => n === s);
     if (id === undefined) {
         console.error(`unknown style "${s}" (known: ${STYLE_NAMES.join(", ")})`);

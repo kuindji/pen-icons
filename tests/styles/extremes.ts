@@ -1,7 +1,7 @@
 // Every style's settings at their extremes: `bun tests/styles/extremes.ts <style>` draws Lucide calendar and Tabler
-// filled heart (sizes 16 and 24) with each leaf setting at its minimum and its maximum, every ordered pair at
-// opposite extremes, and all minimums and all maximums together, then prints one JSON line: each case's outcome and
-// time. The conformance suite runs it in a subprocess, so a hang is killed rather than stalling the suite.
+// filled heart (at 16 and at 24 px, each on its own) with each leaf setting at its minimum and its maximum, every ordered pair at
+// opposite extremes, and all minimums and all maximums together, then prints one JSON line: each case's and size's
+// outcome and time. The conformance suite runs it in a subprocess, so a hang is killed rather than stalling the suite.
 
 import { SvgError } from "../../src/svg/errors.js";
 import { STYLE_SETTINGS, type StyleName, STYLE_NAMES } from "../../src/styles/index.js";
@@ -68,6 +68,7 @@ export function extremeCases(
 export interface ExtremeResult {
     label: string;
     icon: string;
+    size: number;
     /** `ok`, `too-complex`, or the other error's message. */
     outcome: string;
     ms: number;
@@ -81,26 +82,30 @@ if (import.meta.main) {
     if (id === undefined) throw new Error(`unknown style ${style}`);
     const results: ExtremeResult[] = [];
     for (const { label, settings } of extremeCases(id))
-        for (const c of [LUCIDE_CALENDAR, TABLER_FILLED_HEART]) {
-            const t0 = performance.now();
-            let outcome = "ok";
-            const problems: string[] = [];
-            try {
-                const icon = drawCase(id, c, { settings, sizes: [16, 24] });
-                for (const d of icon.drawings) problems.push(...bodyProblems(d.body, d.idPrefix));
-            } catch (e) {
-                outcome =
-                    e instanceof SvgError && e.code === "too-complex"
-                        ? "too-complex"
-                        : `${(e as Error).name}: ${(e as Error).message}`;
+        for (const c of [LUCIDE_CALENDAR, TABLER_FILLED_HEART])
+            // each size on its own (a drawing depends only on its own size), so one size's failure cannot hide
+            // another's broken drawing, and each is timed alone
+            for (const size of [16, 24]) {
+                const t0 = performance.now();
+                let outcome = "ok";
+                const problems: string[] = [];
+                try {
+                    const d = drawCase(id, c, { settings, sizes: [size] }).drawings[0]!;
+                    problems.push(...bodyProblems(d.body, d.idPrefix));
+                } catch (e) {
+                    outcome =
+                        e instanceof SvgError && e.code === "too-complex"
+                            ? "too-complex"
+                            : `${(e as Error).name}: ${(e as Error).message}`;
+                }
+                results.push({
+                    label,
+                    icon: `${c.pack}/${c.name}`,
+                    size,
+                    outcome,
+                    ms: Math.round(performance.now() - t0),
+                    problems,
+                });
             }
-            results.push({
-                label,
-                icon: `${c.pack}/${c.name}`,
-                outcome,
-                ms: Math.round(performance.now() - t0),
-                problems,
-            });
-        }
     process.stdout.write(`${JSON.stringify({ style: id, results })}\n`);
 }

@@ -29,8 +29,8 @@ if (!STYLE_NAMES.some((n) => n === style)) {
     process.exit(1);
 }
 const spot = values.spot === undefined ? 0 : Number(values.spot);
-if (!Number.isInteger(spot) || spot < 0) {
-    console.error(`--spot must be a whole number, not "${values.spot}"`);
+if (!Number.isInteger(spot) || spot < (values.spot === undefined ? 0 : 1)) {
+    console.error(`--spot must be a positive whole number, not "${values.spot}"`);
     process.exit(1);
 }
 
@@ -93,6 +93,7 @@ if (spot > 0) {
             (n) => !inSample.has(n),
         );
         const n = Math.min(spot, rest.length);
+        if (n < spot) console.log(`note: ${pack} has only ${n} icons outside the sample`);
         for (let i = 0; i < n; i++) {
             const j = i + Math.floor(rnd() * (rest.length - i));
             [rest[i], rest[j]] = [rest[j]!, rest[i]!];

@@ -12,6 +12,7 @@ export const STEP = 0.55;
 export function resample(pts: readonly P[], closed: boolean, step = STEP): P[] {
     const out: P[] = [],
         n = pts.length;
+    if (n === 0) return [];
     if (n === 1) return [pts[0]!];
     for (let i = 0; i < (closed ? n : n - 1); i++) {
         const [ax, ay] = pts[i]!,

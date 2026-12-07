@@ -207,5 +207,8 @@ describe("settingsValidator", () => {
         expect(configError(() => validate({ a: Infinity }, "settings")).reason).toBe(
             "must be a number",
         );
+        // a setting mergeNumbers reads (own, not enumerable) is still read when counts are rounded
+        const hidden = Object.defineProperty({ a: 1.4 }, "g", { value: { n: 99 } });
+        expect(configError(() => validate(hidden, "settings")).path).toBe("settings.g.n");
     });
 });

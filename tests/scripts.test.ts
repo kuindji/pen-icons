@@ -22,9 +22,10 @@ describe("style-sheet.ts", () => {
         const r = run([
             "scripts/style-sheet.ts",
             "--styles",
-            "pen",
+            "pen,pen",
             "--icons",
-            "lucide/calendar,custom/ring",
+            // a repeat is drawn once
+            "lucide/calendar,custom/ring,lucide/calendar",
             out,
         ]);
         expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
@@ -33,6 +34,8 @@ describe("style-sheet.ts", () => {
         const svgs = html.match(/<svg[\s\S]*?<\/svg>/g) ?? [];
         // 2 themes × 2 icons × 3 sizes
         expect(svgs.length).toBe(12);
+        // the source row too: each icon at 16, 24 and 48 in each theme
+        expect(html.match(/<img /g)?.length).toBe(12);
         const ids = [...html.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]!);
         expect(ids.length).toBeGreaterThan(0);
         expect(new Set(ids).size).toBe(ids.length);

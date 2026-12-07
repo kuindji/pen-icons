@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Art, P } from "../../src/geom/types.js";
 import { clipDef, finish, layered, newCanvas, nextId } from "../../src/styles/shared/canvas.js";
-import { bbox, poly } from "../../src/styles/shared/path.js";
+import { bbox, poly, resample } from "../../src/styles/shared/path.js";
 import { isSmall, lerp, smallness } from "../../src/styles/shared/size.js";
 import { strokesOf } from "../../src/styles/shared/strokes.js";
 
@@ -96,6 +96,10 @@ describe("strokes", () => {
 });
 
 describe("path", () => {
+    test("resampling nothing is nothing", () => {
+        expect(resample([], false)).toEqual([]);
+        expect(resample([], true)).toEqual([]);
+    });
     test("poly", () => {
         expect(
             poly(

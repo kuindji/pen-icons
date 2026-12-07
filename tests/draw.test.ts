@@ -106,7 +106,9 @@ describe("drawIcon", () => {
                 name: "squares",
                 style: bindStyle("pen", { hatch: { spacing: 0.5, coverage } }),
             });
+        // refused on the work estimate, before anything is drawn
         tooComplex(() => drawIcon(req(0.55)));
+        expect((thrown(() => drawIcon(req(0.55))) as Error).message).toContain("points");
         // without hatching the work is within budget (the drawing itself is over the markup budget)
         const { art } = importSvg(svg, { lineWidth: 1.75 });
         expect(req(0).style.work(art, undefined)).toBeLessThanOrEqual(WORK_BUDGET);

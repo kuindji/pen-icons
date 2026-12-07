@@ -8,15 +8,19 @@ export type RangeTree<T> = {
     readonly [K in keyof T]: T[K] extends number ? readonly [number, number] : RangeTree<T[K]>;
 };
 
-/** `raw` (an object, or undefined for none) merged over `defaults`. Unknown keys, non-numbers and numbers out of range throw. */
+/**
+ * `raw` (an object, or undefined for none) merged over `defaults`. Unknown keys, non-numbers and numbers out of range
+ * throw. The numbers at `integers` (dotted key paths below `raw`) are rounded before their range check.
+ */
 export function mergeNumbers<T extends object>(
     raw: unknown,
     defaults: T,
     ranges: RangeTree<T>,
     path: string,
+    integers: readonly string[] = [],
 ): T {
     // a fresh copy of the defaults, built in this realm (no structuredClone: core runs in any JS sandbox)
-    if (raw === undefined) return mergeNumbers({}, defaults, ranges, path);
+    if (raw === undefined) return mergeNumbers({}, defaults, ranges, path, integers);
     if (!isPlainRecord(raw)) throw new ConfigError(path, "must be an object");
     const defs = defaults as Record<string, unknown>;
     const out: Record<string, unknown> = {};
@@ -36,27 +40,22 @@ export function mergeNumbers<T extends object>(
             if (!given) out[key] = def;
             else if (typeof value !== "number" || !Number.isFinite(value))
                 throw new ConfigError(at, "must be a number");
-            else if (value < min || value > max)
-                throw new ConfigError(at, `must be between ${min} and ${max}`);
-            else out[key] = value;
+            else {
+                const v = integers.includes(key) ? Math.round(value) : value;
+                if (v < min || v > max)
+                    throw new ConfigError(at, `must be between ${min} and ${max}`);
+                out[key] = v;
+            }
         } else
             out[key] = mergeNumbers(
                 given ? value : undefined,
                 def as object,
                 range as RangeTree<object>,
                 at,
+                integers.filter((i) => i.startsWith(`${key}.`)).map((i) => i.slice(key.length + 1)),
             );
     }
     return out as T;
-}
-
-/** `raw` with the number at each dotted path rounded, copied along the way (the caller's object is not changed). */
-function roundAt(raw: unknown, keys: readonly string[]): unknown {
-    const [key, ...rest] = keys;
-    if (key === undefined)
-        return typeof raw === "number" && Number.isFinite(raw) ? Math.round(raw) : raw;
-    if (!isPlainRecord(raw) || !Object.hasOwn(raw, key)) return raw;
-    return { ...raw, [key]: roundAt(raw[key], rest) };
 }
 
 /**
@@ -68,11 +67,5 @@ export function settingsValidator<S extends object>(
     ranges: RangeTree<S>,
     integers: readonly string[],
 ): (raw: unknown, path: string) => S {
-    return (raw, path) =>
-        mergeNumbers(
-            integers.reduce((r, at) => roundAt(r, at.split(".")), raw),
-            defaults,
-            ranges,
-            path,
-        );
+    return (raw, path) => mergeNumbers(raw, defaults, ranges, path, integers);
 }

@@ -138,13 +138,20 @@ export function bodyProblems(body: string, idPrefix: string): string[] {
         return [...out, `the body does not parse: ${(e as Error).message}`];
     }
     const ids: string[] = [];
+    const refs: string[] = [];
     let drawn = 0;
-    const walk = (n: SvgNode, inDefs: boolean, inMask: boolean): void => {
+    // paint as inherited: a drawn shape whose fill or stroke is left unset would get SVG's default (black fill)
+    const walk = (n: SvgNode, hidden: boolean, inMask: boolean, fill?: string): void => {
         if (!ELEMENTS.has(n.name)) out.push(`element <${n.name}>`);
-        if (SHAPES.has(n.name) && !inDefs) drawn++;
+        const f = n.attrs.fill ?? fill;
+        if (SHAPES.has(n.name) && !hidden) {
+            drawn++;
+            if (f === undefined) out.push(`<${n.name}> has no fill (SVG's default is black)`);
+        }
         for (const [name, value] of Object.entries(n.attrs)) {
             if (!ATTRIBUTES.has(name)) out.push(`attribute ${name} on <${n.name}>`);
             if (name === "id") ids.push(value);
+            for (const m of value.matchAll(/url\(#([^)]*)\)/g)) refs.push(m[1]!);
             if (
                 (name === "fill" || name === "stroke") &&
                 value !== "none" &&
@@ -159,16 +166,17 @@ export function bodyProblems(body: string, idPrefix: string): string[] {
                     out.push(`d="${value.slice(0, 40)}…" does not parse: ${(e as Error).message}`);
                 }
         }
-        for (const c of n.children)
-            walk(c, inDefs || n.name === "defs", inMask || n.name === "mask");
+        // nothing inside defs, a clip path or a mask is drawn by itself
+        const hides = n.name === "defs" || n.name === "clipPath" || n.name === "mask";
+        for (const c of n.children) walk(c, hidden || hides, inMask || n.name === "mask", f);
     };
     for (const c of root.children) walk(c, false, false);
     if (drawn === 0) out.push("nothing is drawn");
+    const idForm = new RegExp(`^${idPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-[a-z]\\d+$`);
     for (const id of ids)
-        if (!id.startsWith(`${idPrefix}-`)) out.push(`id "${id}" is not prefixed`);
+        if (!idForm.test(id)) out.push(`id "${id}" is not <idPrefix>-<letter><n>`);
     if (new Set(ids).size !== ids.length) out.push("ids repeat");
-    for (const m of body.matchAll(/url\(#([^)]*)\)/g))
-        if (!ids.includes(m[1]!)) out.push(`url(#${m[1]}) names no id in the drawing`);
+    for (const r of refs) if (!ids.includes(r)) out.push(`url(#${r}) names no id in the drawing`);
     for (const mode of ["react", "react-native"] as const)
         try {
             markupTree(body, { mode, idPrefix, idVar: "id" });

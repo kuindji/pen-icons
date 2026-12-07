@@ -400,6 +400,13 @@ process.stdout.write(JSON.stringify(out));
             crossing: read("tests/fixtures/custom/crossing.svg"),
             crossingGolden: read("tests/fixtures/golden/custom-crossing.svg"),
             styleEntries: STYLE_ENTRIES,
+            // every Pen golden, so each branch of Pen's renderer runs under the Math traps
+            penGoldens: GOLDEN.map((g) => ({
+                pack: g.pack,
+                name: g.name,
+                svg: readCase(g),
+                golden: read(`tests/fixtures/golden/${g.pack}-${g.name}.svg`),
+            })),
         };
         writeFileSync(join(projectDir, "inputs.json"), JSON.stringify(inputs));
         writeFileSync(
@@ -439,6 +446,9 @@ const url = encodeTuneUrl(payload, "https://pen-icons.bearingkind.com/");
 globalThis.result = {
     probe,
     styleBodies: drawEntries(inputs.styleEntries, { bindStyle, drawIcon }),
+    penGoldensDiffering: inputs.penGoldens
+        .filter((g) => doc(draw(g.pack, g.name, g.svg)) !== g.golden)
+        .map((g) => g.pack + "/" + g.name),
     calendar: doc(draw("lucide", "calendar", inputs.calendar)) === inputs.calendarGolden,
     crossing: doc(draw("custom", "crossing", inputs.crossing)) === inputs.crossingGolden,
     picked: pickDrawing(draw("lucide", "calendar", inputs.calendar, [16, 24]), 20).size,
@@ -529,6 +539,7 @@ process.stdout.write(JSON.stringify(result));
         expect(JSON.parse(r.stdout)).toEqual({
             probe: "Math.sin is not portable",
             styleBodies: STYLE_TABLE,
+            penGoldensDiffering: [],
             calendar: true,
             crossing: true,
             picked: 24,

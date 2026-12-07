@@ -24,10 +24,11 @@ const { values, positionals } = parseArgs({
     allowPositionals: true,
 });
 
+// each listed once: a repeat would repeat its ids on the sheet
 const styles: StyleName[] =
     values.styles === undefined
         ? [...STYLE_NAMES]
-        : values.styles.split(",").map((s) => {
+        : [...new Set(values.styles.split(","))].map((s) => {
               const id = STYLE_NAMES.find((n) => n === s);
               if (id === undefined) {
                   console.error(`unknown style "${s}" (known: ${STYLE_NAMES.join(", ")})`);
@@ -38,7 +39,7 @@ const styles: StyleName[] =
 const icons =
     values.icons === undefined
         ? FIXTURE_ICONS
-        : values.icons.split(",").map((key) => {
+        : [...new Set(values.icons.split(","))].map((key) => {
               const at = key.indexOf("/");
               return { pack: key.slice(0, at), name: key.slice(at + 1) };
           });
@@ -96,7 +97,8 @@ function table(theme: (typeof THEMES)[number]): string {
             } catch (e) {
                 return `<td class="error">${esc((e as Error).message)}</td>`;
             }
-            return `<td><img alt="" width="24" height="24" src="data:image/svg+xml;base64,${utf8ToBase64(svg)}"></td>`;
+            const src = `data:image/svg+xml;base64,${utf8ToBase64(svg)}`;
+            return `<td>${SHOWN.map((size) => `<img alt="" width="${size}" height="${size}" src="${src}">`).join("")}</td>`;
         })
         .join("");
     const rows = styles
@@ -126,7 +128,7 @@ body { margin: 16px; font: 13px/1.4 system-ui, sans-serif; color: #1d1d1b; backg
 table { border-collapse: collapse; margin-bottom: 24px; }
 th, td { padding: 8px 10px; vertical-align: bottom; white-space: nowrap; }
 th { font: 11px ui-monospace, monospace; text-align: left; }
-td svg { margin-right: 8px; vertical-align: bottom; }
+td svg, td img { margin-right: 8px; vertical-align: bottom; }
 .light img { background: #fff; }
 .dark img { background: #fff; border-radius: 3px; }
 td.error { color: #d9534f; max-width: 160px; font-size: 11px; white-space: normal; }
