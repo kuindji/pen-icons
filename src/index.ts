@@ -12,6 +12,7 @@ export {
     type GenerateConfig,
     type IconLists,
     type IconOverride,
+    type ConfigCommon,
     type PenIconsConfig,
     type ResolvedConfig,
     requireForGenerate,
@@ -21,6 +22,7 @@ export {
     resolveSeed,
     resolveSizes,
     resolveStyle,
+    type StyleChoice,
     TARGETS,
     type Target,
 } from "./config/schema.js";
@@ -91,7 +93,11 @@ export {
     bindStyle,
     type DrawContext,
     STYLE_NAMES,
+    STYLE_SETTINGS,
     type Style,
     type StyleName,
+    type StyleSettingsInfo,
+    type StyleSettingsMap,
 } from "./styles/index.js";
+export { type RangeTree, settingsValidator } from "./styles/validate.js";
 export { PEN_DEFAULTS, PEN_RANGES, type PenSettings } from "./styles/pen/style.js";

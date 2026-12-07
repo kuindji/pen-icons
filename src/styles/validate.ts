@@ -49,3 +49,30 @@ export function mergeNumbers<T extends object>(
     }
     return out as T;
 }
+
+/** `raw` with the number at each dotted path rounded, copied along the way (the caller's object is not changed). */
+function roundAt(raw: unknown, keys: readonly string[]): unknown {
+    const [key, ...rest] = keys;
+    if (key === undefined)
+        return typeof raw === "number" && Number.isFinite(raw) ? Math.round(raw) : raw;
+    if (!isPlainRecord(raw) || !Object.hasOwn(raw, key)) return raw;
+    return { ...raw, [key]: roundAt(raw[key], rest) };
+}
+
+/**
+ * A style's `validate`: `mergeNumbers` over `defaults` within `ranges`, with the count settings at `integers` (dotted
+ * key paths) rounded before their range check.
+ */
+export function settingsValidator<S extends object>(
+    defaults: S,
+    ranges: RangeTree<S>,
+    integers: readonly string[],
+): (raw: unknown, path: string) => S {
+    return (raw, path) =>
+        mergeNumbers(
+            integers.reduce((r, at) => roundAt(r, at.split(".")), raw),
+            defaults,
+            ranges,
+            path,
+        );
+}

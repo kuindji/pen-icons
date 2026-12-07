@@ -1,8 +1,8 @@
 // The contract every drawing style meets, and a style bound to validated settings.
 
 import type { Art } from "../geom/types.js";
-
-export type StyleName = "pen";
+import type { StyleName } from "./index.js";
+import type { RangeTree } from "./validate.js";
 
 export interface DrawContext {
     /** The icon's seed string, used as given. */
@@ -16,6 +16,10 @@ export interface DrawContext {
 export interface Style<S> {
     name: string;
     defaults: S;
+    /** Each setting's inclusive `[min, max]`. */
+    ranges: RangeTree<S>;
+    /** Dotted key paths of the settings that are counts: rounded before their range check. */
+    integers: readonly string[];
     /** `raw` merged over the defaults; a `ConfigError` naming the key path (under `path`) when it is wrong. */
     validate(raw: unknown, path: string): S;
     /** The width the importer gives a source stroke of 2. */

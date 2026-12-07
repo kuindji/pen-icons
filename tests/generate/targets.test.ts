@@ -24,7 +24,9 @@ import {
     supportFiles,
     svgFiles,
 } from "../../src/generate/targets.js";
-import { bindStyle } from "../../src/styles/index.js";
+import { bindStyle, STYLE_NAMES } from "../../src/styles/index.js";
+import { LAYERED_ART, LUCIDE_CALENDAR, TABLER_FILLED_HEART } from "../styles/cases.js";
+import { drawCase } from "../styles/helpers.js";
 
 const repo = resolve(import.meta.dir, "../..");
 const temps: string[] = [];
@@ -352,4 +354,56 @@ describe("rendering the React component", () => {
         ])
             expect(f.content.startsWith(`// ${HEADER_TEXT}\n`)).toBe(true);
     });
+});
+
+describe("two instances of every style's component (React)", () => {
+    const ids = (svg: string): string[] => [...svg.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]!);
+    const refs = (svg: string): string[] => [...svg.matchAll(/url\(#([^)]*)\)/g)].map((m) => m[1]!);
+    const svgs = (html: string): string[] => html.match(/<svg[\s\S]*?<\/svg>/g) ?? [];
+
+    for (const style of STYLE_NAMES) {
+        const layered = (): DrawnIcon => {
+            const idPrefix = "pi-custom-layered";
+            const body = bindStyle(style, {}).draw(LAYERED_ART, {
+                seed: "golden",
+                size: undefined,
+                idPrefix,
+            });
+            return {
+                pack: "custom",
+                name: "layered",
+                drawings: [{ size: undefined, idPrefix, body }],
+            };
+        };
+        const icons: [string, () => DrawnIcon][] = [
+            ["lucide/calendar", () => drawCase(style, LUCIDE_CALENDAR)],
+            ["tabler-filled/heart", () => drawCase(style, TABLER_FILLED_HEART)],
+            ["LAYERED_ART", layered],
+        ];
+        for (const [what, make] of icons)
+            test(`${style}: ${what} has disjoint ids, each instance referencing its own`, async () => {
+                const icon = make();
+                const source = icon.drawings[0]!.body;
+                const dir = temp();
+                symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
+                writeFiles(dir, [reactFile(icon), ...supportFiles("react", [icon])]);
+                const mod = (await import(
+                    join(dir, `react/${icon.pack}/${icon.name}.tsx`)
+                )) as Record<string, FunctionComponent<Record<string, unknown>>>;
+                const C = mod[componentName(icon.pack, icon.name)]!;
+                const html = renderToStaticMarkup(
+                    createElement("div", null, createElement(C, {}), createElement(C, {})),
+                );
+                const [a, b] = svgs(html);
+                expect(a).toBeDefined();
+                expect(b).toBeDefined();
+                for (const one of [a!, b!]) {
+                    expect(ids(one).length).toBe(ids(source).length);
+                    expect(refs(one).length).toBe(refs(source).length);
+                    expect(new Set(ids(one)).size).toBe(ids(one).length);
+                    for (const r of refs(one)) expect(ids(one)).toContain(r);
+                }
+                expect(ids(a!).filter((i) => ids(b!).includes(i))).toEqual([]);
+            });
+    }
 });

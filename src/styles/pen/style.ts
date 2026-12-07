@@ -2,7 +2,7 @@
 
 import type { Art } from "../../geom/types.js";
 import type { Style } from "../types.js";
-import { mergeNumbers, type RangeTree } from "../validate.js";
+import { type RangeTree, settingsValidator } from "../validate.js";
 import { type Pen, penBody, penWork } from "./render.js";
 
 export interface PenSettings {
@@ -93,7 +93,9 @@ export function penForSize(s: PenSettings, size: number | undefined): Pen {
 export const penStyle: Style<PenSettings> = {
     name: "pen",
     defaults: PEN_DEFAULTS,
-    validate: (raw, path) => mergeNumbers(raw, PEN_DEFAULTS, PEN_RANGES, path),
+    ranges: PEN_RANGES,
+    integers: [],
+    validate: settingsValidator(PEN_DEFAULTS, PEN_RANGES, []),
     lineWidth: (s) => s.lineWidth,
     draw: (art: Art, s, ctx) =>
         penBody(art, { seed: ctx.seed, idPrefix: ctx.idPrefix, pen: penForSize(s, ctx.size) }),

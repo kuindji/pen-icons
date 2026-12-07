@@ -2,8 +2,12 @@
 
 import { validateSizes } from "../draw.js";
 import { ICON_NAME, PACK_IDS, type PackId } from "../packs/ids.js";
-import { type BoundStyle, bindStyle, type StyleName } from "../styles/index.js";
-import type { PenSettings } from "../styles/pen/style.js";
+import {
+    type BoundStyle,
+    bindStyle,
+    type StyleName,
+    type StyleSettingsMap,
+} from "../styles/index.js";
 import type { HatchOverride } from "../svg/import.js";
 import { ConfigError } from "./errors.js";
 import { isPlainRecord, toPlainData } from "./plain.js";
@@ -20,10 +24,18 @@ export interface IconOverride {
     hatch?: HatchOverride;
 }
 
-export interface PenIconsConfig {
+/** The config's `style` and its `settings`: Pen when no style is named, else the named style's settings. */
+export type StyleChoice = {
+    [K in StyleName]: K extends "pen"
+        ? { style?: K; settings?: DeepPartial<StyleSettingsMap[K]> }
+        : { style: K; settings?: DeepPartial<StyleSettingsMap[K]> };
+}[StyleName];
+
+/** A config file's contents: the style choice and the settings every style shares. */
+export type PenIconsConfig = StyleChoice & ConfigCommon;
+
+export interface ConfigCommon {
     schema?: 1;
-    style?: StyleName;
-    settings?: DeepPartial<PenSettings>;
     seed?: string;
     sizes?: number[];
     /** Needed by `generate`, `preview`, `tune`, the barrel and mode B; per-icon imports draw any icon. */

@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { ConfigError } from "../../../src/config/errors.js";
 import type { Art } from "../../../src/geom/types.js";
 import type { Style } from "../../../src/styles/types.js";
-import { bindStyle, STYLE_NAMES } from "../../../src/styles/index.js";
+import { bindStyle, STYLE_NAMES, STYLE_SETTINGS } from "../../../src/styles/index.js";
+import { settingsValidator } from "../../../src/styles/validate.js";
 import { ICON_PEN, penBody } from "../../../src/styles/pen/render.js";
-import { PEN_DEFAULTS, penForSize, penStyle } from "../../../src/styles/pen/style.js";
+import { PEN_DEFAULTS, PEN_RANGES, penForSize, penStyle } from "../../../src/styles/pen/style.js";
 
 function configError(f: () => unknown): ConfigError {
     try {
@@ -161,6 +162,50 @@ describe("bindStyle", () => {
         expect(configError(() => bindStyle("pen", { wobbel: 1 })).path).toBe("settings.wobbel");
         expect(configError(() => bindStyle("pen", { wobbel: 1 }, "x.settings")).path).toBe(
             "x.settings.wobbel",
+        );
+    });
+});
+
+describe("the registry", () => {
+    test("Pen's settings metadata", () => {
+        expect(STYLE_SETTINGS.pen).toEqual({
+            defaults: PEN_DEFAULTS,
+            ranges: PEN_RANGES,
+            integers: [],
+        });
+        expect(penStyle.ranges).toBe(PEN_RANGES);
+    });
+});
+
+describe("settingsValidator", () => {
+    const validate = settingsValidator(
+        { a: 2, g: { n: 3, x: 0.5 } },
+        { a: [1, 4], g: { n: [0, 10], x: [0, 1] } },
+        ["a", "g.n"],
+    );
+    test("rounds counts before their range check", () => {
+        expect(validate({ a: 3.4, g: { n: 7.5, x: 0.25 } }, "settings")).toEqual({
+            a: 3,
+            g: { n: 8, x: 0.25 },
+        });
+        expect(validate(undefined, "settings")).toEqual({ a: 2, g: { n: 3, x: 0.5 } });
+        expect(configError(() => validate({ a: 4.6 }, "settings")).path).toBe("settings.a");
+        expect(configError(() => validate({ a: 4.6 }, "settings")).reason).toBe(
+            "must be between 1 and 4",
+        );
+    });
+    test("leaves the caller's object alone and keeps mergeNumbers' errors", () => {
+        const raw = { g: { n: 2.2 } };
+        validate(raw, "settings");
+        expect(raw).toEqual({ g: { n: 2.2 } });
+        expect(configError(() => validate({ g: { n: "2" } }, "settings")).path).toBe(
+            "settings.g.n",
+        );
+        expect(configError(() => validate({ g: 1 }, "settings")).path).toBe("settings.g");
+        expect(configError(() => validate({ b: 1 }, "settings")).path).toBe("settings.b");
+        expect(configError(() => validate([], "settings")).path).toBe("settings");
+        expect(configError(() => validate({ a: Infinity }, "settings")).reason).toBe(
+            "must be a number",
         );
     });
 });

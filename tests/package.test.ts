@@ -17,6 +17,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installPacked, must } from "./packed.js";
+import { STYLE_NAMES } from "../src/styles/index.js";
+import { GOLDEN_CASES } from "./styles/cases.js";
+import { casePrefix, readCase, styleGoldenEntries } from "./styles/helpers.js";
 
 const repo = resolve(import.meta.dir, "..");
 const tmp = mkdtempSync(join(tmpdir(), "pen-icons-package-"));
@@ -38,15 +41,41 @@ const node = nodePath();
 const runNode = (args: string[], cwd = projectDir) =>
     spawnSync(node, args, { cwd, encoding: "utf8", timeout: 120_000 });
 
-const GOLDEN = [
-    ...["calendar", "settings", "ellipsis", "chevron-right"].map((n) => ({
-        pack: "lucide",
-        name: n,
-    })),
-    { pack: "tabler", name: "calendar" },
-    { pack: "tabler-filled", name: "heart" },
-    ...["boundary", "crossing", "ring"].map((n) => ({ pack: "custom", name: n })),
-];
+const GOLDEN = GOLDEN_CASES;
+
+/** The golden table (`tests/fixtures/golden/styles.json`): key → SHA-256 of the body. */
+const STYLE_TABLE = JSON.parse(
+    readFileSync(join(repo, "tests/fixtures/golden/styles.json"), "utf8"),
+) as Record<string, string>;
+
+/** Every table entry as the packed package draws it: style, case, the SVG text, size and id prefix. */
+const STYLE_ENTRIES = styleGoldenEntries(STYLE_NAMES.filter((n) => n !== "pen")).map((e) => ({
+    key: e.key,
+    style: e.style,
+    pack: e.case.pack,
+    name: e.case.name,
+    svg: readCase(e.case),
+    idPrefix: casePrefix(e.case),
+    size: e.size ?? null,
+}));
+
+/** Draws each entry (`entries`, as STYLE_ENTRIES) with the package's `drawIcon`: key → body. */
+const DRAW_ENTRIES = `(entries, { bindStyle, drawIcon }) => {
+    const out = {};
+    for (const e of entries) {
+        const icon = drawIcon({
+            svg: e.svg,
+            pack: e.pack,
+            name: e.name,
+            style: bindStyle(e.style, {}),
+            seed: "golden",
+            idPrefix: e.idPrefix,
+            ...(e.size === null ? {} : { sizes: [16, 24] }),
+        });
+        out[e.key] = icon.drawings.find((d) => (d.size ?? null) === e.size).body;
+    }
+    return out;
+}`;
 
 beforeAll(() => {
     installPacked(projectDir);
@@ -117,6 +146,25 @@ describe("the packed package under Node", () => {
             );
             expect(file.slice(file.indexOf("\n") + 1)).toBe(golden);
         }
+    }, 120_000);
+
+    test("every style's golden table entry, drawn by the packed package", () => {
+        writeFileSync(join(projectDir, "style-entries.json"), JSON.stringify(STYLE_ENTRIES));
+        writeFileSync(
+            join(projectDir, "style-golden.mjs"),
+            `import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import * as core from "pen-icons";
+const draw = ${DRAW_ENTRIES};
+const bodies = draw(JSON.parse(readFileSync("style-entries.json", "utf8")), core);
+const out = {};
+for (const [key, body] of Object.entries(bodies)) out[key] = createHash("sha256").update(body).digest("hex");
+process.stdout.write(JSON.stringify(out));
+`,
+        );
+        const r = runNode(["style-golden.mjs"]);
+        expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
+        expect(JSON.parse(r.stdout)).toEqual(STYLE_TABLE);
     }, 120_000);
 
     test("a user NOTICE.md in out.dir: exit 1, named, nothing changed", () => {
@@ -351,6 +399,7 @@ process.stdout.write(JSON.stringify(out));
             calendarGolden: read("tests/fixtures/golden/lucide-calendar.svg"),
             crossing: read("tests/fixtures/custom/crossing.svg"),
             crossingGolden: read("tests/fixtures/golden/custom-crossing.svg"),
+            styleEntries: STYLE_ENTRIES,
         };
         writeFileSync(join(projectDir, "inputs.json"), JSON.stringify(inputs));
         writeFileSync(
@@ -372,6 +421,14 @@ import { moduleKey, parseSpecifier } from "./node_modules/pen-icons/dist/plugin/
 import { declarationFile } from "./node_modules/pen-icons/dist/generate/declaration.js";
 
 const inputs = globalThis.inputs;
+// the sandbox traps every Math member outside the portable set: a probe shows the traps are armed
+let probe = "no trap";
+try {
+    Math.sin(1);
+} catch (e) {
+    probe = e.message;
+}
+const drawEntries = ${DRAW_ENTRIES};
 const draw = (pack, name, svg, sizes) =>
     drawIcon({ svg, pack, name, style: bindStyle("pen", {}), seed: "golden", idPrefix: "pi-" + pack + "-" + name, sizes });
 const doc = (icon) => svgDocument(icon.drawings[0].body) + "\\n";
@@ -380,6 +437,8 @@ const payload = tunePayload(
 );
 const url = encodeTuneUrl(payload, "https://pen-icons.bearingkind.com/");
 globalThis.result = {
+    probe,
+    styleBodies: drawEntries(inputs.styleEntries, { bindStyle, drawIcon }),
     calendar: doc(draw("lucide", "calendar", inputs.calendar)) === inputs.calendarGolden,
     crossing: doc(draw("custom", "crossing", inputs.crossing)) === inputs.crossingGolden,
     picked: pickDrawing(draw("lucide", "calendar", inputs.calendar, [16, 24]), 20).size,
@@ -425,7 +484,8 @@ globalThis.result = {
         expect(nodeImports).toEqual([]);
         writeFileSync(
             join(projectDir, "sandbox.mjs"),
-            `import { readFileSync } from "node:fs";
+            `import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import vm from "node:vm";
 const context = vm.createContext({
     inputs: JSON.parse(readFileSync("inputs.json", "utf8")),
@@ -436,13 +496,39 @@ const context = vm.createContext({
     URL,
     URLSearchParams,
 });
+// every Math function outside the portable set throws, from the bundle's start (module initialisation included);
+// clipper-lib computes Math.pow(2, 52) while loading, exact on every engine
+vm.runInContext(
+    \`(() => {
+    const allowed = new Set(["sqrt", "abs", "floor", "ceil", "round", "min", "max", "imul"]);
+    const pow = Math.pow;
+    for (const name of Object.getOwnPropertyNames(Math)) {
+        if (typeof Math[name] !== "function" || allowed.has(name)) continue;
+        Math[name] =
+            name === "pow"
+                ? (x, y) => {
+                      if (x === 2 && y === 52) return pow(2, 52);
+                      throw new Error("Math.pow is not portable");
+                  }
+                : () => {
+                      throw new Error("Math." + name + " is not portable");
+                  };
+    }
+})();\`,
+    context,
+);
 vm.runInContext(readFileSync("core.js", "utf8"), context);
-process.stdout.write(JSON.stringify(context.result));
+const result = JSON.parse(JSON.stringify(context.result));
+for (const [key, body] of Object.entries(result.styleBodies))
+    result.styleBodies[key] = createHash("sha256").update(body).digest("hex");
+process.stdout.write(JSON.stringify(result));
 `,
         );
         const r = runNode(["sandbox.mjs"]);
         expect(r.stderr).toBe("");
         expect(JSON.parse(r.stdout)).toEqual({
+            probe: "Math.sin is not portable",
+            styleBodies: STYLE_TABLE,
             calendar: true,
             crossing: true,
             picked: 24,
