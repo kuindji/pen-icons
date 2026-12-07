@@ -157,6 +157,28 @@ function differing(got, want) {
     return Object.keys(want).filter((k) => norm(got[k]) !== norm(want[k]));
 }
 
+/**
+ * The results of a server just started, once they equal `want` (else fails naming the keys after 10 s). macOS can
+ * deliver the change events of files the check wrote before the start late: Vite then invalidates the modules
+ * watching them while the first load is still running, and that load can hold two instances of one icon.
+ */
+async function startResults(server, want, what) {
+    let last = [];
+    try {
+        return await waitFor(
+            what,
+            async () => {
+                const r = await results(server);
+                last = differing(r, want);
+                return last.length === 0 ? r : undefined;
+            },
+            10000,
+        );
+    } catch {
+        throw new CheckFailed(`${what}: ${last.join(", ")}`);
+    }
+}
+
 async function fetchText(server, path) {
     const r = await fetch(`http://localhost:${port(server)}${path}`);
     return { status: r.status, body: await r.text() };
@@ -229,10 +251,7 @@ const checks = [
                 await server.listen();
                 await waitFor("pen-icons.d.ts", () => existsSync(join(dir, "pen-icons.d.ts")));
                 const declaration = read(dir, "pen-icons.d.ts");
-                ok(
-                    differing(await results(server), expected).length === 0,
-                    "results differ before the edit",
-                );
+                await startResults(server, expected, "results differ before the edit");
                 const client = await wsClient(server);
                 writeConfig(dir, { ...shared, seed: "projects-2" });
                 // the plan's limit: a reload within 5 s
@@ -268,7 +287,7 @@ const checks = [
                 const dir = copy(shared);
                 await withServer(await serve(dir), async (server) => {
                     await server.listen();
-                    const before = await results(server);
+                    const before = await startResults(server, expected, "results differ at start");
                     const client = await wsClient(server);
                     write(dir, "custom/ring.svg", RING_EDITED);
                     await waitFor("a full reload", () =>
@@ -289,10 +308,7 @@ const checks = [
                 await withServer(await serve(dir, { generate: true }), async (server) => {
                     await server.listen();
                     const generated = read(dir, "generated/react/lucide/calendar.tsx");
-                    ok(
-                        differing(await results(server), expected).length === 0,
-                        "JSON config results differ",
-                    );
+                    await startResults(server, expected, "JSON config results differ");
                     writeConfig(dir, { ...shared, seed: "projects-2", out: OUT });
                     await waitFor("the TS config's calendar", async () => {
                         const r = await results(server);
@@ -604,10 +620,7 @@ const checks = [
                 });
                 await withServer(await serve(dir, { generate: true }), async (server) => {
                     await server.listen();
-                    ok(
-                        differing(await results(server), expected).length === 0,
-                        "results differ at start",
-                    );
+                    await startResults(server, expected, "results differ at start");
                     const generated = read(dir, "generated/react/lucide/calendar.tsx");
                     const client = await wsClient(server);
                     write(dir, "seed.mjs", 'export const seed = "projects-2";\n');
