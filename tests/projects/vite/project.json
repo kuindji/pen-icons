@@ -2,10 +2,19 @@
     "outDir": "dist",
     "notice": true,
     "url": true,
-    "templates": { "src/cases.vitest.tmpl.mjs": "src/cases.test.mjs" },
+    "templates": {
+        "src/cases.vitest.tmpl.mjs": "src/cases.test.mjs"
+    },
     "results": [
-        { "source": "render", "cases": "full" },
-        { "source": "vitest-results.json", "cases": "full", "run": "bunx vitest run" }
+        {
+            "source": "render",
+            "cases": "full"
+        },
+        {
+            "source": "vitest-results.json",
+            "cases": "full",
+            "run": "bunx vitest run"
+        }
     ],
-    "checks": ["types-check.mjs", "bare-check.mjs"]
+    "checks": ["types-check.mjs", "bare-check.mjs", "dev-check.mjs"]
 }

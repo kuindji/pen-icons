@@ -55,7 +55,10 @@ describe.skipIf(!enabled)("test projects", () => {
                         results: normalized(await expectedResults(undefined, s.cases)),
                     });
                 }
-                for (const check of spec.checks ?? []) run(dir, ["node", check]);
+                for (const check of spec.checks ?? []) {
+                    const out = run(dir, ["node", check]).trim();
+                    if (out !== "") console.log(out);
+                }
             },
             1_800_000,
         );

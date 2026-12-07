@@ -93,6 +93,12 @@ type RollupLikeHooks = Pick<
 function penIconsPlugin(options: InternalOptions): UnpluginOptions {
     let root = options.root === undefined ? undefined : resolve(options.root);
     const rootOf = (): string => root ?? process.cwd();
+    /** The bundler's root, unless `options.root` overrides it; a new root gets a new icon server. */
+    const bundlerRoot = (r: string): void => {
+        if (options.root !== undefined || resolve(r) === root) return;
+        root = resolve(r);
+        server = undefined;
+    };
     let logger: Logger = {
         info: (line) => console.log(line),
         warn: (line) => console.warn(line),
@@ -389,15 +395,19 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
 
     // ---- Vite's dev server ----
 
-    /** The last dev-time run's failure: its message, and `out.dir` when the config loaded. */
+    /**
+     * The last dev-time run's failure: its message, and `out.dir` when the config loaded (undefined when the config
+     * itself failed).
+     */
     let devFailure: { message: string; outDir: string | undefined } | undefined;
+    /** True when the last dev-time run succeeded. */
+    let devOk = true;
 
     function sendError(message: string): void {
         vite?.ws.send({ type: "error", err: { message, stack: "" } });
     }
 
-    /** The declaration file and mode B, after a change (or at start); true when both succeeded. */
-    let devOk = true;
+    /** The declaration file and mode B, at start and after a change; failures are logged and sent to the page. */
     const devRunner = serialRunner(async () => {
         const errors: string[] = [];
         let failure: typeof devFailure;
@@ -416,7 +426,7 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
                 errors.push(r.error);
             } else if (r.line !== undefined) logger.info(r.line);
         } else if (declarationOn) {
-            const r = await runDeclaration(false);
+            const r = await runDeclaration(checkOnly);
             if (r.error !== undefined) errors.push(r.error);
         }
         devFailure = failure;
@@ -426,19 +436,74 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
             sendError(message);
         }
     });
+    // the first run, shared by every environment's build start
+    let devStart: Promise<void> | undefined;
 
-    /** Drops every served Pen Icons module from Vite's module graphs. */
+    /** Drops every served Pen Icons module from Vite's module graphs (their importers follow). */
     function invalidateAll(server: ViteDevServer): void {
         for (const env of Object.values(server.environments))
             for (const [id, mod] of env.moduleGraph.idToModuleMap)
                 if (id.startsWith(VIRTUAL_PREFIX)) env.moduleGraph.invalidateModule(mod);
     }
 
-    /** A module under `out.dir` while the last run failed: that failure, instead of a missing file. */
+    /** While the last run failed, a module under `out.dir` fails with that run's message (not a missing file). */
     function failedOutput(path: string): string | undefined {
         const f = devFailure;
         if (f === undefined || f.outDir === undefined) return undefined;
         return within(path, f.outDir) ? f.message : undefined;
+    }
+
+    /** The file a dev-server import or id names, when it is a path. */
+    function devPath(source: string, importer: string | undefined): string | undefined {
+        if (source.startsWith("\0")) return undefined;
+        const bare = source.split("?")[0] ?? source;
+        if (isAbsolute(bare)) return within(bare, rootOf()) ? bare : join(rootOf(), bare);
+        if (!bare.startsWith(".")) return undefined;
+        const from = importer === undefined ? undefined : (importer.split("?")[0] ?? importer);
+        return resolve(from === undefined ? rootOf() : dirname(from), bare);
+    }
+
+    /**
+     * Keeps a config error the visible overlay: sent again to each client that connects and right after any other
+     * error the server sends.
+     */
+    function keepConfigErrorVisible(server: ViteDevServer): void {
+        const ws = server.ws;
+        const send = ws.send.bind(ws) as (...args: unknown[]) => void;
+        const configError = (): string | undefined =>
+            devFailure !== undefined && devFailure.outDir === undefined
+                ? devFailure.message
+                : undefined;
+        let resending = false;
+        ws.send = ((...args: unknown[]) => {
+            send(...args);
+            const [payload] = args;
+            const message = configError();
+            if (
+                message === undefined ||
+                resending ||
+                typeof payload !== "object" ||
+                payload === null ||
+                !("type" in payload) ||
+                payload.type !== "error" ||
+                ("err" in payload &&
+                    typeof payload.err === "object" &&
+                    payload.err !== null &&
+                    "message" in payload.err &&
+                    payload.err.message === message)
+            )
+                return;
+            resending = true;
+            try {
+                send({ type: "error", err: { message, stack: "" } });
+            } finally {
+                resending = false;
+            }
+        }) as typeof ws.send;
+        ws.on("connection", () => {
+            const message = configError();
+            if (message !== undefined) send({ type: "error", err: { message, stack: "" } });
+        });
     }
 
     const vitePlugin: Partial<VitePlugin> = {
@@ -446,7 +511,7 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
 
         async config(user, env) {
             serving = env.command === "serve";
-            if (options.root === undefined) root = resolve(user.root ?? process.cwd());
+            bundlerRoot(user.root ?? process.cwd());
             const out: UserConfig = {
                 optimizeDeps: { exclude: ["pen-icons"] },
                 ssr: { noExternal: ["pen-icons"] },
@@ -492,7 +557,7 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
         },
 
         async configResolved(config) {
-            if (options.root === undefined) root = config.root;
+            bundlerRoot(config.root);
             logger = {
                 info: (line) => config.logger.info(line),
                 warn: (line) => config.logger.warn(line),
@@ -519,45 +584,55 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
 
         configureServer(server) {
             vite = server;
-            if (!generateMode && declarationOn) void devRunner.run();
+            keepConfigErrorVisible(server);
+            if (!generateMode && declarationOn) devStart ??= devRunner.run();
             const watcher = watchConfigInputs(rootOf(), options.config, (_kind, path) => {
                 iconServer().fileChanged(path);
                 invalidateAll(server);
-                void devRunner.run().then(
+                devRunner.run().then(
                     () => {
+                        // a reload would clear the overlay showing a failure
                         if (devOk) server.ws.send({ type: "full-reload", path: "*" });
                     },
                     (e: unknown) => sendError(`Pen Icons: ${describe(e)}`),
                 );
             });
-            server.httpServer?.once("close", () => watcher.close());
+            const close = server.close.bind(server);
+            server.close = async () => {
+                watcher.close();
+                return close();
+            };
         },
 
         async buildStart() {
             if (!serving) return startBuild(this);
             emitted.clear();
             await printNotes();
-            // mode B's first run happens before the dev server serves anything
-            if (generateMode) await devRunner.run();
+            // mode B's first run happens before the dev server serves anything; it never throws
+            if (generateMode)
+                await (devStart ??= devRunner.run().catch((e: unknown) => {
+                    logger.error(`Pen Icons: ${describe(e)}`);
+                }));
         },
 
         resolveId(source, importer, opts) {
-            if (serving && devFailure !== undefined && !source.startsWith("\0")) {
-                const bare = source.split("?")[0] ?? source;
-                const base =
-                    importer === undefined ? rootOf() : dirname(importer.split("?")[0] ?? importer);
-                const path = bare.startsWith("/")
-                    ? within(bare, rootOf())
-                        ? bare
-                        : join(rootOf(), bare)
-                    : bare.startsWith(".")
-                      ? resolve(base, bare)
-                      : undefined;
+            if (serving && devFailure !== undefined) {
+                const path = devPath(source, importer);
                 const message = path === undefined ? undefined : failedOutput(path);
                 if (message !== undefined) this.error(message);
             }
             const hook = rollupLike.resolveId;
             return typeof hook === "function" ? hook.call(this, source, importer, opts) : null;
+        },
+
+        load(id, opts) {
+            if (serving && devFailure !== undefined) {
+                const path = devPath(id, undefined);
+                const message = path === undefined ? undefined : failedOutput(path);
+                if (message !== undefined) this.error(message);
+            }
+            const hook = rollupLike.load;
+            return typeof hook === "function" ? hook.call(this, id, opts) : null;
         },
     };
 
