@@ -27,8 +27,10 @@ export const LUCIDE_LICENCE =
     "/*! lucide icon via lucide-static@1.86.0 (ISC), drawn by Pen Icons https://pen-icons.bearingkind.com.";
 /** The first path data (`d="…"`) of rendered markup: a drawing's mark in a bundle that cannot run in Node. */
 export const firstPath = (markup) => /\bd="([^"]+)"/.exec(markup)?.[1] ?? "no path in the markup";
-/** Whether a module path (or id) is the React Native calendar's (Metro's virtual module, or a cache file's import). */
-export const isNativeCalendar = (path) => /react-native\/lucide\/calendar\.js$/.test(path);
+/** Whether a module path is (a variant of) the React Native calendar's: `…react-native/lucide/calendar.js`, `….tilde.js`. */
+export const isNativeCalendar = (path) => /react-native\/lucide\/calendar(?![\w-])/.test(path);
+/** How many times `part` occurs in `text`. */
+export const occurrences = (text, part) => text.split(part).length - 1;
 export const HAND_WRITTEN = "# my own notes\n";
 
 /** An entry printing the shared cases' results. */
@@ -203,13 +205,18 @@ export async function runChecks(label, checks) {
 
 /**
  * A Metro production bundle (plan Review Focus 1): the lucide licence comment, the React Native calendar once in the
- * bundle's module list, its drawing and the ring's.
+ * bundle's module list and its drawing once in the code, the ring's drawing.
  */
 export function checkNativeBundle(code, modules) {
     ok(code.includes(LUCIDE_LICENCE), "no lucide licence comment in the bundle");
     const calendars = modules.filter(isNativeCalendar);
     ok(calendars.length === 1, `${calendars.length} calendar modules: ${calendars.join(", ")}`);
-    ok(code.includes(firstPath(expected.calendar)), "the calendar's drawing is missing");
+    // the 24 px drawing is in the calendar component and the plain svg string, once each: a second calendar module
+    // would add its occurrences whatever its path
+    const drawing = firstPath(expected.calendar);
+    const want = occurrences(expected.calendar, drawing) + occurrences(expected.svg, drawing);
+    const got = occurrences(code, drawing);
+    ok(got === want, `the calendar's drawing occurs ${got} times, expected ${want}`);
     ok(code.includes(firstPath(expected.ring)), "the ring's drawing is missing");
 }
 

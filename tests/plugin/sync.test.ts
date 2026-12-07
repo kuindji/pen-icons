@@ -221,4 +221,27 @@ console.log(JSON.stringify(out));
             if (run.after.ok && "code" in run.after) expect(run.after.code).toStartWith("/*!");
         }
     });
+    test(
+        "starts its worker from `node --input-type=module -e` (an option a file worker rejects)",
+        () => {
+            packedPackage();
+            const dist = join(repo, "dist/plugin");
+            const app = workspace(CONFIG);
+            const script = `import { loadSync } from ${JSON.stringify(join(dist, "sync.js"))};
+import { parseSpecifier } from ${JSON.stringify(join(dist, "specifier.js"))};
+const spec = "pen-icons/svg/lucide/calendar";
+console.log(JSON.stringify(loadSync({ root: ${JSON.stringify(app)} }, spec, parseSpecifier(spec), "cjs")));
+`;
+            const started = performance.now();
+            const r = spawnSync("node", ["--input-type=module", "-e", script], {
+                encoding: "utf8",
+                timeout: SYNC_TIMEOUT_MS / 2,
+            });
+            must(r, "node --input-type=module");
+            expect(performance.now() - started).toBeLessThan(SYNC_TIMEOUT_MS / 4);
+            const result = JSON.parse(r.stdout) as SyncResult;
+            expect(result.ok).toBe(true);
+        },
+        SYNC_TIMEOUT_MS,
+    );
 });

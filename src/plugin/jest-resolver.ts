@@ -8,38 +8,44 @@ import { urlModule } from "./modules.js";
 import { parseSpecifier } from "./specifier.js";
 import { loadSync, type SyncOptions } from "./sync.js";
 
-/** What Jest passes a resolver (jest-resolve's ResolverOptions), as far as Pen Icons reads it. */
+/**
+ * What Jest passes a resolver (jest-resolve's ResolverOptions), as far as Pen Icons reads it. Jest's own type, with
+ * its further fields, satisfies it, so a resolver typed with Jest's types can be passed as `next`.
+ */
 export interface JestResolverOptions {
-    rootDir: string;
-    basedir?: string;
-    defaultResolver: (path: string, options: JestResolverOptions) => string;
-    [option: string]: unknown;
+    basedir: string;
+    rootDir?: string;
+    defaultResolver: (path: string, options: this) => string;
 }
+
+/** A resolver function: Jest's `SyncResolver` when `O` is Jest's ResolverOptions. */
+export type Resolve<O extends JestResolverOptions = JestResolverOptions> = (
+    path: string,
+    options: O,
+) => string;
 
 /** A Jest `resolver` module's export: callable, and the same function as `sync`. */
-export interface JestResolver {
-    (path: string, options: JestResolverOptions): string;
-    sync: JestResolver;
+export interface JestResolver<O extends JestResolverOptions = JestResolverOptions> {
+    (path: string, options: O): string;
+    sync: JestResolver<O>;
 }
 
-export interface JestResolverConfig {
+export interface JestResolverConfig<O extends JestResolverOptions = JestResolverOptions> {
     /** A config file, relative to the working directory. */
     config?: string;
     /** The cache folder, relative to the working directory; default `node_modules/.cache/pen-icons`. */
     cacheDir?: string;
     /** The resolver for every other request: an absolute path to a resolver module, or the function. */
-    next?: string | Resolve;
+    next?: string | Resolve<O>;
 }
-
-type Resolve = (path: string, options: JestResolverOptions) => string;
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** A resolver module's function, as Jest reads one: the export itself, its `sync`, or its `default`'s. */
-function resolverOf(value: unknown, from: string): Resolve {
-    if (typeof value === "function") return value as Resolve;
+function resolverOf<O extends JestResolverOptions>(value: unknown, from: string): Resolve<O> {
+    if (typeof value === "function") return value as Resolve<O>;
     if (typeof value === "object" && value !== null) {
-        if ("sync" in value && typeof value.sync === "function") return value.sync as Resolve;
+        if ("sync" in value && typeof value.sync === "function") return value.sync as Resolve<O>;
         if ("default" in value) return resolverOf(value.default, from);
     }
     throw new Error(`Pen Icons: ${from} exports no resolver function`);
@@ -50,13 +56,15 @@ function resolverOf(value: unknown, from: string): Resolve {
  * message, since Jest reports resolver errors as "Cannot find module"); every other request goes to `next`, else to
  * Jest's default resolver. The config is looked up from the working directory (Jest's `rootDir` may be `src`).
  */
-export function createResolver(opts: JestResolverConfig = {}): JestResolver {
-    let next: Resolve | undefined;
-    const nextResolver = (): Resolve | undefined => {
+export function createResolver<O extends JestResolverOptions = JestResolverOptions>(
+    opts: JestResolverConfig<O> = {},
+): JestResolver<O> {
+    let next: Resolve<O> | undefined;
+    const nextResolver = (): Resolve<O> | undefined => {
         if (next === undefined && opts.next !== undefined)
             next =
                 typeof opts.next === "string"
-                    ? resolverOf(createRequire(import.meta.url)(opts.next), opts.next)
+                    ? resolverOf<O>(createRequire(import.meta.url)(opts.next), opts.next)
                     : opts.next;
         return next;
     };
@@ -100,7 +108,7 @@ export function createResolver(opts: JestResolverConfig = {}): JestResolver {
             failure = result.error;
         }
         return write(`"use strict";\nthrow new Error(${JSON.stringify(failure)});\n`, "cjs");
-    }) as JestResolver;
+    }) as JestResolver<O>;
     resolver.sync = resolver;
     return resolver;
 }

@@ -59,6 +59,21 @@ let nextId = 0;
 
 const keyOf = (opts: SyncOptions): string => JSON.stringify([opts.root, opts.config ?? null]);
 
+/**
+ * The process's Node options for the worker, without `--input-type` (`node --input-type=module -e …`), which a worker
+ * started from a file rejects before its first line runs: the caller, blocked in Atomics.wait, would only see the
+ * timeout.
+ */
+function workerExecArgv(execArgv: readonly string[]): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < execArgv.length; i++) {
+        const arg = execArgv[i] ?? "";
+        if (arg === "--input-type") i++;
+        else if (!arg.startsWith("--input-type=")) out.push(arg);
+    }
+    return out;
+}
+
 function start(opts: SyncOptions): Running {
     const { port1, port2 } = new MessageChannel();
     const buffer = new SharedArrayBuffer(4);
@@ -67,6 +82,7 @@ function start(opts: SyncOptions): Running {
         transferList: [port2],
         // a copy of the environment now (Bun's default is the one the process started with)
         env: { ...process.env },
+        execArgv: workerExecArgv(process.execArgv),
     });
     worker.unref();
     // its failures arrive as fatal posts; the event would otherwise be an uncaught error of this process

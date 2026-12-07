@@ -16,10 +16,22 @@ const workspace = (config: Record<string, unknown>): string => realpathSync(link
 const cwd = process.cwd();
 afterEach(() => process.chdir(cwd));
 
+/** jest-resolve 30's ResolverOptions and SyncResolver, as a project typing its own resolver sees them. */
+interface JestResolveOptions {
+    basedir: string;
+    conditions?: ReadonlyArray<string>;
+    defaultResolver: JestSyncResolver;
+    defaultAsyncResolver: (path: string, options: JestResolveOptions) => Promise<string>;
+    extensions?: ReadonlyArray<string>;
+    moduleDirectory?: ReadonlyArray<string>;
+    paths?: ReadonlyArray<string>;
+    rootDir?: string;
+}
+type JestSyncResolver = (path: string, options: JestResolveOptions) => string;
+
 /** Jest's options for a resolver call; its default resolver records what it was asked. */
 function options(asked: string[] = []): JestResolverOptions {
     return {
-        rootDir: "/nowhere",
         basedir: "/nowhere",
         defaultResolver: (path) => {
             asked.push(path);
@@ -91,6 +103,23 @@ describe("the Jest resolver", () => {
         expect(dirname(fromFile("pen-icons/svg/lucide/calendar", options()))).toBe(
             defaultCacheDir(app),
         );
+    });
+
+    test("Jest's own resolver types: a typed resolver is a valid `next`, and the result is a SyncResolver", () => {
+        const app = workspace(CONFIG);
+        process.chdir(app);
+        const mine: JestSyncResolver = (path, o) =>
+            path === "@app/x" ? "/x" : o.defaultResolver(path, o);
+        const wrapped: JestSyncResolver = createResolver({ next: mine });
+        const plain: JestSyncResolver = createResolver();
+        const jestOptions: JestResolveOptions = {
+            basedir: app,
+            defaultResolver: (path) => `/default/${path}`,
+            defaultAsyncResolver: async (path) => `/default/${path}`,
+        };
+        expect(wrapped("@app/x", jestOptions)).toBe("/x");
+        expect(wrapped("react", jestOptions)).toBe("/default/react");
+        expect(plain("react", jestOptions)).toBe("/default/react");
     });
 
     test("cacheDir, relative to the working directory, replaces the default folder", () => {

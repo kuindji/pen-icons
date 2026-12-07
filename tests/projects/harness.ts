@@ -84,7 +84,7 @@ export function run(dir: string, cmd: string[], env: Record<string, string> = {}
 /**
  * Copies the project (after `copyFrom`'s files) to a fresh folder under the OS temp folder, materializes its
  * templates, writes the cases modules (cases-native.js for Metro), the shared config, custom icons and check helpers, the expected results and assets
- * (expected-url.svg, and expected-url16.svg for `?size=16&url`), installs it from
+ * (expected-url.svg, expected-url16.svg for `?size=16&url`, expected-url-seed2.svg under seed `projects-2`), installs it from
  * its lockfile, and puts the packed package in node_modules/pen-icons. Returns the folder.
  */
 export async function prepare(name: string): Promise<string> {
@@ -124,6 +124,10 @@ export async function prepare(name: string): Promise<string> {
     );
     writeFileSync(join(dir, "expected-url.svg"), await expectedAsset());
     writeFileSync(join(dir, "expected-url16.svg"), await expectedAsset(16));
+    writeFileSync(
+        join(dir, "expected-url-seed2.svg"),
+        await expectedAsset(undefined, "projects-2"),
+    );
     run(dir, ["bun", "install", "--frozen-lockfile"]);
     const target = join(dir, "node_modules/pen-icons");
     rmSync(target, { recursive: true, force: true });

@@ -89,11 +89,11 @@ export async function expectedResults(
 }
 
 /** The bytes of the `pen-icons/svg/lucide/calendar?url` asset (or `?size=<size>&url`) under the shared config. */
-export async function expectedAsset(size?: number): Promise<string> {
+export async function expectedAsset(size?: number, seed?: string): Promise<string> {
     const spec = `pen-icons/svg/lucide/calendar?${size === undefined ? "" : `size=${size}&`}url`;
     const parsed = parseSpecifier(spec);
     if (parsed === undefined) throw new Error("unreachable");
-    const served = await server(sharedProject(undefined)).load(spec, parsed, "esm");
+    const served = await server(sharedProject(seed)).load(spec, parsed, "esm");
     if (!("asset" in served)) throw new Error(`${spec} is not an asset`);
     return served.asset.source;
 }

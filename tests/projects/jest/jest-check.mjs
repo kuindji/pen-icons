@@ -18,8 +18,11 @@ import {
 } from "./check-common.mjs";
 
 /** `npx jest …` in a new process. */
-function jest(...args) {
-    const r = spawnSync("npx", ["jest", ...args], { encoding: "utf8" });
+function jest(args, env = {}) {
+    const r = spawnSync("npx", ["jest", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+    });
     return { ok: r.status === 0, output: `${r.stdout}\n${r.stderr}` };
 }
 
@@ -40,7 +43,7 @@ await runChecks("jest", [
         "a misspelt icon fails its test with the icon's message",
         () =>
             withTest("calender.jest.tmpl.cjs", "src/calender.test.cjs", () => {
-                const r = jest("calender.test");
+                const r = jest(["calender.test"]);
                 ok(!r.ok, "the misspelt icon's test passed");
                 ok(
                     r.output.includes(
@@ -55,7 +58,7 @@ await runChecks("jest", [
         "createResolver wraps the project's own resolver, with its own cache folder",
         () =>
             withTest("wrapped.jest.tmpl.cjs", "src/wrapped.test.cjs", () => {
-                const r = jest("--config", "jest.wrapped.config.js");
+                const r = jest(["--config", "jest.wrapped.config.js"]);
                 ok(r.ok, `the wrapped run failed:\n${r.output.slice(-3000)}`);
                 ok(
                     readdirSync(join(project, ".pen-icons-cache")).some((f) => f.endsWith(".cjs")),
@@ -69,15 +72,20 @@ await runChecks("jest", [
             const config = read(project, "pen-icons.config.ts");
             const results = read(project, "jest-results.json");
             writeConfig(project, { ...shared, seed: "projects-2" });
-            // the cases test fails on its `?url` asset under the new seed; its results are written first
+            // the new seed's calendar, and (asserted by the test) its `?url` asset
             const run = () => {
                 rmIn(project, "jest-results.json");
-                const r = jest("cases.test");
+                const r = jest(["cases.test"], { EXPECTED_URL: "expected-url-seed2.svg" });
                 ok(
                     exists(project, "jest-results.json"),
                     `jest wrote no results:\n${r.output.slice(-3000)}`,
                 );
-                return same(calendar(), expected2.calendar);
+                const fresh = same(calendar(), expected2.calendar);
+                ok(
+                    r.ok || !fresh,
+                    `the new calendar with a failing test:\n${r.output.slice(-3000)}`,
+                );
+                return fresh;
             };
             try {
                 const fresh = run();
@@ -85,7 +93,7 @@ await runChecks("jest", [
                     `jest: a new process without --clearCache renders the ${fresh ? "new" : "old"} drawing`,
                 );
                 if (!fresh) {
-                    ok(jest("--clearCache").ok, "jest --clearCache failed");
+                    ok(jest(["--clearCache"]).ok, "jest --clearCache failed");
                     ok(run(), "after --clearCache, the old drawing");
                 }
             } finally {
