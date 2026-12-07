@@ -83,6 +83,16 @@
                 "default": "./dist/bun.cjs"
             }
         },
+        "./metro": {
+            "import": {
+                "types": "./dist/metro.d.ts",
+                "default": "./dist/metro.js"
+            },
+            "require": {
+                "types": "./dist/metro.d.cts",
+                "default": "./dist/metro.cjs"
+            }
+        },
         "./react": {
             "bun": "./dist/virtual/pen-icons-plugin-missing/react.js",
             "default": "./dist/virtual/pen-icons-plugin-missing.react.js"
@@ -187,6 +197,9 @@
             ],
             "bun": [
                 "dist/bun.d.ts"
+            ],
+            "metro": [
+                "dist/metro.d.ts"
             ]
         }
     },
@@ -231,6 +244,7 @@
     "peerDependencies": {
         "@rspack/core": ">=2.0.0",
         "esbuild": ">=0.28.0",
+        "metro": ">=0.87.0",
         "react": ">=18.0.0",
         "react-native-svg": ">=15.0.0",
         "rollup": ">=4.0.0",
@@ -242,6 +256,9 @@
             "optional": true
         },
         "esbuild": {
+            "optional": true
+        },
+        "metro": {
             "optional": true
         },
         "react": {

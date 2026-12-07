@@ -1,0 +1,20 @@
+{
+    "name": "pen-icons-project-metro",
+    "private": true,
+    "main": "index.js",
+    "scripts": {
+        "build": "node export.mjs"
+    },
+    "dependencies": {
+        "@tabler/icons": "3.55.0",
+        "clipper-lib": "6.4.2",
+        "expo": "58.1.1",
+        "fast-xml-parser": "5.12.1",
+        "jiti": "2.7.0",
+        "lucide-static": "1.86.0",
+        "react": "19.3.0",
+        "react-native": "0.88.1",
+        "react-native-svg": "15.16.0",
+        "unplugin": "3.7.0"
+    }
+}

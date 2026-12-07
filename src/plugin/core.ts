@@ -2,11 +2,12 @@
 // mode B and the declaration file. The adapters (Rollup/Vite in internal.ts, webpack/Rspack, esbuild/Bun) build their
 // hooks on one `PluginCore` per plugin instance.
 
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ConfigError } from "../config/errors.js";
 import { declarationPath } from "../config/load.js";
 import { configInputs } from "../generate/project.js";
 import { failureLine, generate } from "../generate/run.js";
+import { generateOutcome } from "./generate-report.js";
 import { writeTypes } from "../generate/types-file.js";
 import type { PackId } from "../packs/ids.js";
 import type { PenIconsOptions } from "./options.js";
@@ -169,34 +170,7 @@ export function createPluginCore(options: InternalOptions): PluginCore {
                     declaration: checkOnly ? "check" : watching ? "write" : "skip",
                 });
                 for (const line of report.notes) core.note(line);
-                const outDir = relative(rootOf(), report.outDir) || ".";
-                if (report.failures.length > 0)
-                    return {
-                        inputs: report.inputs,
-                        error: `Pen Icons: generate failed; nothing was written.\n${report.failures.map(failureLine).join("\n")}`,
-                    };
-                if (checkOnly) {
-                    const differ = [
-                        ...report.changed.map((p) => join(outDir, p)),
-                        ...report.removed.map((p) => join(outDir, p)),
-                        ...(report.declaration?.changed === true
-                            ? [relative(rootOf(), report.declaration.path)]
-                            : []),
-                    ];
-                    if (differ.length > 0)
-                        return {
-                            inputs: report.inputs,
-                            error: `Pen Icons: generated files are out of date (run pen-icons generate):\n${differ.map((p) => `  differs: ${p}`).join("\n")}`,
-                        };
-                    return {
-                        inputs: report.inputs,
-                        line: `Pen Icons: checked ${report.total} files in ${outDir}`,
-                    };
-                }
-                return {
-                    inputs: report.inputs,
-                    line: `Pen Icons: generated ${report.changed.length} of ${report.total} files in ${outDir}`,
-                };
+                return { inputs: report.inputs, ...generateOutcome(report, rootOf(), checkOnly) };
             } catch (e) {
                 const inputs = mergeWatch(await core.discoveryInputs(), {
                     files: e instanceof ConfigError ? [...e.dependencies] : [],

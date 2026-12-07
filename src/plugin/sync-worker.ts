@@ -16,6 +16,7 @@ export function createHandler(opts: {
         ...(opts.config === undefined ? {} : { config: opts.config }),
         revalidate: false,
     });
+    let notesPrinted = false;
     return async (request) => {
         try {
             if (request.kind === "generate") {
@@ -26,6 +27,15 @@ export function createHandler(opts: {
                     declaration: request.declaration,
                 });
                 return { kind: "generate", ok: true, report };
+            }
+            if (!notesPrinted) {
+                notesPrinted = true;
+                // the config's notes, once per worker (a failing config is reported by the load below)
+                const notes = await server.config().then(
+                    (c) => c.notes,
+                    () => [],
+                );
+                for (const line of notes) console.warn(`Pen Icons: ${line}`);
             }
             const served = await server.load(request.specifier, request.parsed, request.format);
             return {

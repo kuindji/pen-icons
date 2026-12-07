@@ -1,0 +1,27 @@
+{
+    "name": "pen-icons-project-metro-bare",
+    "private": true,
+    "scripts": {
+        "build": "node bundle.mjs"
+    },
+    "dependencies": {
+        "@tabler/icons": "3.55.0",
+        "clipper-lib": "6.4.2",
+        "fast-xml-parser": "5.12.1",
+        "jiti": "2.7.0",
+        "lucide-static": "1.86.0",
+        "react": "19.3.0",
+        "react-native": "0.88.1",
+        "react-native-svg": "15.16.0",
+        "unplugin": "3.7.0"
+    },
+    "devDependencies": {
+        "@react-native/babel-preset": "0.88.1",
+        "@react-native/metro-config": "0.88.1",
+        "metro": "0.88.1"
+    },
+    "overrides": {
+        "metro-config": "0.88.1",
+        "metro-runtime": "0.88.1"
+    }
+}

@@ -65,8 +65,13 @@ export function casesModule(format: CaseFormat, opts: CaseOptions = {}): string 
         }
     }
     const same = "Cal === CalTilde && Cal === BarrelCal && Cal === TildeBarrelCal";
+    // an identifier is exported by name in esm (`export const svg = svg` would redeclare the import)
     const exportName = (name: string, value: string): string =>
-        format === "esm" ? `export const ${name} = ${value};` : `exports.${name} = ${value};`;
+        format === "esm"
+            ? /^[A-Za-z_$][\w$]*$/.test(value)
+                ? `export { ${value} as ${name} };`
+                : `export const ${name} = ${value};`
+            : `exports.${name} = ${value};`;
     if (raw) {
         lines.push(exportName("calendar", "Cal"));
         lines.push(exportName("calendar16", "Cal"));

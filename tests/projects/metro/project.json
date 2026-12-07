@@ -1,0 +1,5 @@
+{
+    "outDir": null,
+    "results": null,
+    "checks": ["bundle-check.mjs"]
+}
