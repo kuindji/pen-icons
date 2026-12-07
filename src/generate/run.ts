@@ -43,6 +43,13 @@ export interface GenerateOptions {
     check: boolean;
 }
 
+/** A failure as one line: `<pack>/<name>: …`, `<pack>: …` or `<path>: …`. */
+export function failureLine(f: Failure): string {
+    if (f.kind === "icon") return `${f.pack}/${f.name}: ${f.message}`;
+    if (f.kind === "pack") return `${f.pack}: ${f.message}`;
+    return `${f.path}: ${f.message}`;
+}
+
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export interface ConfiguredIcons {

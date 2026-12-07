@@ -16,6 +16,8 @@ export interface PackLicense {
 
 export interface Pack {
     id: PackId;
+    /** The npm package the pack is read from; null for `custom`. */
+    npm: string | null;
     /** The installed package's version; null for `custom`. */
     version: string | null;
     license: PackLicense | null;
@@ -54,6 +56,11 @@ const NPM_PACKS: { readonly [K in Exclude<PackId, "custom">]: NpmPack } = {
     tabler: { pkg: "@tabler/icons", dir: "icons/outline", spdx: "MIT" },
     "tabler-filled": { pkg: "@tabler/icons", dir: "icons/filled", spdx: "MIT" },
 };
+
+/** The npm package a pack is read from; null for `custom`. */
+export function npmPackage(id: PackId): string | null {
+    return id === "custom" ? null : NPM_PACKS[id].pkg;
+}
 
 const errno = (e: unknown): string | undefined =>
     e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined;
@@ -103,7 +110,14 @@ export async function openPack(id: PackId, opts: OpenPackOptions): Promise<Pack>
     } catch (e) {
         throw missing(`it has no readable LICENSE file: ${describe(e)}`);
     }
-    return folderPack(id, join(root, spec.dir), version, { spdx: spec.spdx, text }, false);
+    return folderPack(
+        id,
+        join(root, spec.dir),
+        spec.pkg,
+        version,
+        { spdx: spec.spdx, text },
+        false,
+    );
 }
 
 async function openCustom(opts: OpenPackOptions): Promise<Pack> {
@@ -122,13 +136,14 @@ async function openCustom(opts: OpenPackOptions): Promise<Pack> {
             "custom",
             `the custom icon folder ${dir} does not exist`,
         );
-    return folderPack("custom", dir, null, null, true);
+    return folderPack("custom", dir, null, null, null, true);
 }
 
 /** A pack over a folder of `<name>.svg` files; `strict` rejects a file whose name is not an icon name. */
 function folderPack(
     id: PackId,
     dir: string,
+    npm: string | null,
     version: string | null,
     license: PackLicense | null,
     strict: boolean,
@@ -186,6 +201,7 @@ function folderPack(
     };
     return {
         id,
+        npm,
         version,
         license,
         async list() {

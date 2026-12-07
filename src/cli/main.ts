@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { ConfigError } from "../config/errors.js";
 import { inConfigFile, loadConfig } from "../config/load.js";
 import { encodeTuneUrl, TUNE_URL, tunePayload } from "../config/url.js";
-import { type Failure, generate } from "../generate/run.js";
+import { failureLine, generate } from "../generate/run.js";
 import { preview } from "../preview/run.js";
 import { PACKAGE_VERSION } from "../version.js";
 import { openUrl } from "./open-url.js";
@@ -46,12 +46,6 @@ const ALLOWED: Record<string, readonly string[]> = {
 };
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-function failureLine(f: Failure): string {
-    if (f.kind === "icon") return `${f.pack}/${f.name}: ${f.message}`;
-    if (f.kind === "pack") return `${f.pack}: ${f.message}`;
-    return `${f.path}: ${f.message}`;
-}
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 

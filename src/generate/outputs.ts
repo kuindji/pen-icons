@@ -22,6 +22,8 @@ export interface OutputContext {
 
 export const MANIFEST_FILE = "pen-icons.manifest.json";
 export const NOTICE_FILE = "NOTICE.md";
+/** The notice file the bundler plugins emit into a build, and `pen-icons notice` writes. */
+export const NOTICE_ASSET = "pen-icons-NOTICE.md";
 const WEBSITE = "https://pen-icons.bearingkind.com";
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -33,14 +35,15 @@ function fenced(text: string): string {
     return `${fence}text\n${text.endsWith("\n") ? text : `${text}\n`}${fence}`;
 }
 
-function notice(ctx: OutputContext): string {
+/** NOTICE.md's text: Pen Icons, then each given pack with its licence (`custom`: one line). */
+export function noticeText(packs: OutputContext["packs"]): string {
     const parts = [
         `<!-- ${HEADER_TEXT} -->`,
         "# Notices",
         `These icons were drawn by [Pen Icons](${WEBSITE}) (MIT) from the icon packs below.`,
     ];
     for (const id of PACK_IDS) {
-        const pack = ctx.packs[id];
+        const pack = packs[id];
         if (pack === undefined) continue;
         parts.push(`## ${id}`);
         if (id === "custom" || pack.license === null) {
@@ -68,7 +71,7 @@ export function buildOutputs(icons: readonly DrawnIcon[], ctx: OutputContext): M
             supportFiles(target, icons).forEach(add);
         }
     }
-    add({ path: NOTICE_FILE, content: notice(ctx) });
+    add({ path: NOTICE_FILE, content: noticeText(ctx.packs) });
     const packs: Record<string, string | null> = {};
     for (const id of PACK_IDS) {
         const pack = ctx.packs[id];

@@ -2,6 +2,7 @@
 
 import { type DrawnIcon, pickDrawing, svgDocument } from "../draw.js";
 import { printJs, type RuntimeUse } from "../generate/markup.js";
+import { NOTICE_ASSET } from "../generate/outputs.js";
 import { barrelOrder, describeComponent, drawingsNode } from "../generate/targets.js";
 import type { PackId } from "../packs/ids.js";
 import type { ComponentTarget } from "./specifier.js";
@@ -16,7 +17,6 @@ export interface PackOrigin {
 }
 
 const SITE = "https://pen-icons.bearingkind.com";
-export const NOTICE_NAME = "pen-icons-NOTICE.md";
 
 /** Text that cannot end a block comment. */
 const commentSafe = (s: string): string => s.replaceAll("*/", "* /");
@@ -25,11 +25,11 @@ const commentSafe = (s: string): string => s.replaceAll("*/", "* /");
 export function licenceComment(pack: PackId, origin: PackOrigin | null): string {
     if (origin === null) return `/*! custom icon, drawn by Pen Icons ${SITE} */`;
     const source = commentSafe(`${pack} icon via ${origin.npm}@${origin.version} (${origin.spdx})`);
-    return `/*! ${source}, drawn by Pen Icons ${SITE}. Licence: ${NOTICE_NAME} */`;
+    return `/*! ${source}, drawn by Pen Icons ${SITE}. Licence: ${NOTICE_ASSET} */`;
 }
 
 /** The first line of a barrel module. */
-export const BARREL_COMMENT = `/*! icons drawn by Pen Icons ${SITE}. Licence: ${NOTICE_NAME} */`;
+export const BARREL_COMMENT = `/*! icons drawn by Pen Icons ${SITE}. Licence: ${NOTICE_ASSET} */`;
 
 /** The licence and, in `cjs`, the lines that mark the exports as an ES module's. */
 function preamble(licence: string, format: ModuleFormat): string {

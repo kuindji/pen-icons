@@ -26,6 +26,7 @@ export {
 export {
     type CheckOptions,
     checkConfiguredIcons,
+    failureLine,
     type ConfiguredIcons,
     type Failure,
     generate,
@@ -48,4 +49,19 @@ export {
     type PreviewOptions,
     type PreviewReport,
 } from "./preview/run.js";
+export {
+    cacheFileName,
+    type CacheExt,
+    defaultCacheDir,
+    writeCacheFile,
+    writeCacheFileSync,
+} from "./plugin/cache.js";
+export {
+    createIconServer,
+    IconLoadError,
+    type IconServer,
+    type IconServerOptions,
+    type Served,
+    type WatchInputs,
+} from "./plugin/server.js";
 export { PACKAGE_VERSION } from "./version.js";
