@@ -80,6 +80,34 @@ export async function writeCacheFile(
     return target;
 }
 
+/**
+ * Creates the folder `dir` (its parents as needed) for files one build shares between processes, and returns it.
+ * Like writeCacheFile, no existing folder between `root` and `dir` may be a symlink; `dir` itself may already exist
+ * only as a real folder (another process of the same build made it).
+ */
+export async function makeCacheFolder(root: string, dir: string): Promise<string> {
+    const target = resolve(dir);
+    for (const at of components(root, dirname(target))) {
+        try {
+            if ((await lstat(at)).isSymbolicLink()) throw symlinkError(at);
+        } catch (e) {
+            if (e instanceof OutputError) throw e;
+            if (errno(e) !== "ENOENT") throw e;
+        }
+    }
+    await mkdir(dirname(target), { recursive: true });
+    try {
+        await mkdir(target);
+    } catch (e) {
+        if (errno(e) !== "EEXIST") throw e;
+    }
+    const s = await lstat(target);
+    if (s.isSymbolicLink()) throw symlinkError(target);
+    if (!s.isDirectory())
+        throw new OutputError(target, "not-a-file", `${target} exists and is not a folder`);
+    return target;
+}
+
 /** writeCacheFile, synchronously (for Jest's resolver). */
 export function writeCacheFileSync(
     root: string,

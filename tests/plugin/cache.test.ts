@@ -16,6 +16,7 @@ import { OutputError } from "../../src/generate/write.js";
 import {
     cacheFileName,
     defaultCacheDir,
+    makeCacheFolder,
     writeCacheFile,
     writeCacheFileSync,
 } from "../../src/plugin/cache.js";
@@ -121,5 +122,29 @@ describe("the cache folder", () => {
         expect(() => writeCacheFileSync(root, dir, "y", "mjs")).toThrow(OutputError);
         expect(readdirSync(elsewhere)).toEqual(["other.mjs"]);
         expect(readFileSync(join(elsewhere, "other.mjs"), "utf8")).toBe("other");
+    });
+
+    test("makeCacheFolder creates a folder once, reuses a real one, refuses symlinks and files", async () => {
+        const root = project();
+        const dir = join(defaultCacheDir(root), "next-notice-1-2");
+        expect(await makeCacheFolder(root, dir)).toBe(dir);
+        writeFileSync(join(dir, "client.json"), "[]");
+        expect(await makeCacheFolder(root, dir)).toBe(dir);
+        expect(readdirSync(dir)).toEqual(["client.json"]);
+        const elsewhere = project();
+        symlinkSync(elsewhere, join(defaultCacheDir(root), "linked"));
+        await expect(makeCacheFolder(root, join(defaultCacheDir(root), "linked"))).rejects.toThrow(
+            OutputError,
+        );
+        writeFileSync(join(defaultCacheDir(root), "file"), "x");
+        await expect(makeCacheFolder(root, join(defaultCacheDir(root), "file"))).rejects.toThrow(
+            "is not a folder",
+        );
+        const other = project();
+        symlinkSync(elsewhere, join(other, "node_modules", ".cache"));
+        await expect(makeCacheFolder(other, join(defaultCacheDir(other), "x"))).rejects.toThrow(
+            "is a symlink",
+        );
+        expect(readdirSync(join(elsewhere, "node_modules"))).toEqual([]);
     });
 });

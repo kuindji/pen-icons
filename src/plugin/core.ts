@@ -31,6 +31,11 @@ export interface InternalOptions extends PenIconsOptions {
     onPacks?: (compilerName: string | undefined, packs: PackId[]) => void | Promise<void>;
     /** The config lookup root, instead of the bundler's. */
     root?: string;
+    /**
+     * Appended to each webpack or Rspack virtual id (Next: `.js`, so Next's rules for JavaScript files, which give
+     * Server Components React's server build, apply to the served modules too).
+     */
+    idSuffix?: string;
 }
 
 /** The id of every module Pen Icons serves: one per import, whichever prefix named it. */

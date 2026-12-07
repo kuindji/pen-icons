@@ -159,13 +159,24 @@ describe("without a plugin, under Node", () => {
 });
 
 /** The bundler entries with a plugin function as their default export and their `require()` value. */
-const BUNDLER_ENTRIES = ["vite", "webpack", "rspack", "rollup", "esbuild", "bun", "metro", "jest"];
+const BUNDLER_ENTRIES = [
+    "vite",
+    "webpack",
+    "rspack",
+    "rollup",
+    "esbuild",
+    "bun",
+    "metro",
+    "next",
+    "jest",
+];
 /** The entry's named export of the same function. */
-const namedExport = (entry: string): string => (entry === "metro" ? "withPenIcons" : "penIcons");
+const namedExport = (entry: string): string =>
+    entry === "metro" || entry === "next" ? "withPenIcons" : "penIcons";
 /**
  * What a script prints about an entry's plugin: its name, except for Bun's, which cannot be created under Node (it
- * loads, and so does `registerForBunTest`), Metro's wrapper (the config it returns turns virtual modules on), and Jest's
- * resolver (it has `createResolver`).
+ * loads, and so does `registerForBunTest`), Metro's wrapper (the config it returns turns virtual modules on), Next's
+ * wrapper (it returns Next's function-form config) and Jest's resolver (it has `createResolver`).
  */
 const pluginFacts = (entry: string, plugin: string, mod: string): string =>
     entry === "bun"
@@ -174,9 +185,15 @@ const pluginFacts = (entry: string, plugin: string, mod: string): string =>
           ? `${plugin}({ projectRoot: process.cwd() }).resolver.unstable_allowVirtualModules`
           : entry === "jest"
             ? `typeof ${plugin}.createResolver`
-            : `${plugin}().name`;
+            : entry === "next"
+              ? `typeof ${plugin}({})`
+              : `${plugin}().name`;
 const pluginFact = (entry: string): string =>
-    entry === "bun" || entry === "jest" ? "function" : entry === "metro" ? "true" : "pen-icons";
+    entry === "bun" || entry === "jest" || entry === "next"
+        ? "function"
+        : entry === "metro"
+          ? "true"
+          : "pen-icons";
 
 /** `script` with Node 20.19.0, 22.12.0 (through npx) and this Node, in that order. */
 function onEachNode(dir: string, script: string): ReturnType<typeof node>[] {
@@ -427,5 +444,45 @@ export const App = () => (
             },
         );
         passes(dir);
+    }, 60_000);
+
+    test("a typed next.config.ts with withPenIcons: object and function forms", () => {
+        const dir = project(["typescript", "@types/react", "csstype", "next", "@next"], {
+            "tsconfig.json": {
+                compilerOptions: {
+                    noEmit: true,
+                    target: "ES2023",
+                    lib: ["ES2023"],
+                    module: "esnext",
+                    moduleResolution: "bundler",
+                    strict: true,
+                    skipLibCheck: true,
+                    types: [],
+                },
+                include: ["*.ts"],
+            },
+            "next.config.ts": `import type { NextConfig } from "next";
+import { withPenIcons } from "pen-icons/next";
+
+const config: NextConfig = { reactStrictMode: true, output: "standalone" };
+export const plain = withPenIcons(config, { generate: "check", cacheDir: ".cache/pen-icons" });
+export default withPenIcons(
+    async (phase, { defaultConfig }): Promise<NextConfig> => ({
+        ...defaultConfig,
+        ...config,
+        distDir: phase === "phase-production-build" ? "build" : ".next",
+    }),
+    { config: "pen-icons.config.ts" },
+);
+`,
+        });
+        passes(dir);
+        write(dir, {
+            "wrong.ts":
+                'import { withPenIcons } from "pen-icons/next";\nexport default withPenIcons({ reactStrictMode: "yes" });\n',
+        });
+        const r = tsc(dir);
+        expect(r.status).not.toBe(0);
+        expect(r.output).toContain("wrong.ts");
     }, 60_000);
 });

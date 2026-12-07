@@ -83,7 +83,7 @@ export function run(dir: string, cmd: string[], env: Record<string, string> = {}
 
 /**
  * Copies the project (after `copyFrom`'s files) to a fresh folder under the OS temp folder, materializes its
- * templates, writes the cases modules (cases-native.js for Metro), the shared config, custom icons and check helpers, the expected results and assets
+ * templates, writes the cases modules (raw ones for Next, cases-native.js for Metro), the shared config, custom icons and check helpers, the expected results and assets
  * (expected-url.svg, expected-url16.svg for `?size=16&url`, expected-url-seed2.svg under seed `projects-2`), installs it from
  * its lockfile, and puts the packed package in node_modules/pen-icons. Returns the folder.
  */
@@ -109,6 +109,12 @@ export async function prepare(name: string): Promise<string> {
     writeFileSync(join(dir, "src/cases.mjs"), casesModule("esm"));
     writeFileSync(join(dir, "src/cases.cjs"), casesModule("cjs"));
     writeFileSync(join(dir, "src/cases-listed.mjs"), casesModule("esm", { listedOnly: true }));
+    // the components and strings themselves, for hosts whose pages render them (Next)
+    writeFileSync(join(dir, "src/cases-raw.mjs"), casesModule("esm", { raw: true }));
+    writeFileSync(
+        join(dir, "src/cases-listed-raw.mjs"),
+        casesModule("esm", { listedOnly: true, raw: true }),
+    );
     // Metro's: the React Native components and strings, no `?url`
     writeFileSync(
         join(dir, "src/cases-native.js"),

@@ -93,6 +93,16 @@
                 "default": "./dist/metro.cjs"
             }
         },
+        "./next": {
+            "import": {
+                "types": "./dist/next.d.ts",
+                "default": "./dist/next.js"
+            },
+            "require": {
+                "types": "./dist/next.d.cts",
+                "default": "./dist/next.cjs"
+            }
+        },
         "./jest": {
             "types": "./dist/jest.d.cts",
             "require": "./dist/jest.cjs",
@@ -206,6 +216,9 @@
             "metro": [
                 "dist/metro.d.ts"
             ],
+            "next": [
+                "dist/next.d.ts"
+            ],
             "jest": [
                 "dist/jest.d.cts"
             ]
@@ -234,6 +247,7 @@
         "@types/react-dom": "19.3.0",
         "esbuild": "0.28.2",
         "lucide-static": "1.86.0",
+        "next": "16.5.0",
         "react": "19.3.0",
         "react-dom": "19.3.0",
         "react-native": "0.88.0",
@@ -254,6 +268,7 @@
         "esbuild": ">=0.28.0",
         "jest": ">=30.0.0",
         "metro": ">=0.87.0",
+        "next": ">=16.0.0",
         "react": ">=18.0.0",
         "react-native-svg": ">=15.0.0",
         "rollup": ">=4.0.0",
@@ -271,6 +286,9 @@
             "optional": true
         },
         "metro": {
+            "optional": true
+        },
+        "next": {
             "optional": true
         },
         "react": {

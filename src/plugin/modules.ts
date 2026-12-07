@@ -122,14 +122,27 @@ export function urlModule(urlExpression: string, licence: string, format: Module
 /**
  * The barrel: each icon's per-icon module re-exported as its component name, in the generated `index.ts`'s order.
  * It imports `pen-icons/<target>/<pack>/<name>`, so the bundler shares the per-icon module whichever prefix
- * imported the barrel. In `cjs` each export is a getter that loads its icon when first read.
+ * imported the barrel. In `cjs` each export is a getter that loads its icon when first read. A component named in
+ * `broken` (with its message) is exported once as a component that throws that message when rendered, never at
+ * module evaluation, so the barrel's other names still import (Next's dev server under Turbopack).
  */
 export function barrelModule(
     target: ComponentTarget,
     icons: readonly { pack: string; name: string }[],
     format: ModuleFormat,
+    broken: ReadonlyMap<string, string> = new Map(),
 ): string {
+    const done = new Set<string>();
     const lines = barrelOrder(icons).map(({ icon, component }) => {
+        const message = broken.get(component);
+        if (message !== undefined) {
+            if (done.has(component)) return "";
+            done.add(component);
+            const thrower = `function ${component}() {\n    throw new Error(${JSON.stringify(message)});\n}\n`;
+            return format === "esm"
+                ? `export ${thrower}`
+                : `${thrower}exports.${component} = ${component};\n`;
+        }
         const from = JSON.stringify(`pen-icons/${target}/${icon.pack}/${icon.name}`);
         return format === "esm"
             ? `export { default as ${component} } from ${from};\n`

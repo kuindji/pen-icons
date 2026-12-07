@@ -316,4 +316,26 @@ describe("barrelModule", () => {
         expect(cjs.TablerFilledHeart).toBe("heart");
         expect(cjs.__esModule).toBe(true);
     });
+
+    test("a broken component is exported once and throws its message when rendered, not on import", async () => {
+        const dir = sandbox({ "pen-icons": STANDIN });
+        // two icons sharing a component name, and a healthy one
+        const icons = [...ICONS, { pack: "custom", name: "a-b" }, { pack: "custom", name: "a_b" }];
+        const broken = new Map([["CustomAB", "custom/a-b: its component name collides"]]);
+        write(dir, {
+            "b.mjs": barrelModule("react", icons, "esm", broken),
+            "b.cjs": barrelModule("react", icons, "cjs", broken),
+        });
+        const ns = (await import(join(dir, "b.mjs"))) as Record<string, unknown>;
+        expect(Object.keys(ns)).toEqual(["CustomAB", "LucideCalendar", "TablerFilledHeart"]);
+        expect(ns.LucideCalendar).toBe("calendar");
+        const cjs = createRequire(join(dir, "x.js"))("./b.cjs") as Record<string, unknown>;
+        expect(cjs.TablerFilledHeart).toBe("heart");
+        for (const component of [ns.CustomAB, cjs.CustomAB]) {
+            expect(typeof component).toBe("function");
+            expect(() => (component as () => unknown)()).toThrow(
+                "custom/a-b: its component name collides",
+            );
+        }
+    });
 });

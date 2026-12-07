@@ -1,1 +1,1 @@
-{ "outDir": null, "notice": false, "url": false, "results": null, "checks": [] }
+{ "outDir": null, "notice": false, "url": false, "results": null, "checks": ["check.mjs"] }

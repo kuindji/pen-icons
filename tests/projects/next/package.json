@@ -15,5 +15,8 @@
         "react": "19.3.0",
         "react-dom": "19.3.0",
         "unplugin": "3.7.0"
+    },
+    "devDependencies": {
+        "@types/react": "19.3.3"
     }
 }

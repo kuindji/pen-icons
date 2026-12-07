@@ -119,8 +119,11 @@ interface HostLoaderContext {
     _compilation?: HostCompilation;
 }
 
-/** The virtual id a webpack or Rspack module path stands for (unplugin encodes it as the file's name). */
-function idOfResource(resource: string | undefined): string | undefined {
+/**
+ * The virtual id a webpack or Rspack module path stands for (unplugin encodes it as the file's name), without the
+ * id suffix.
+ */
+function idOfResource(resource: string | undefined, suffix: string): string | undefined {
     if (resource === undefined) return undefined;
     let name = basename(resource.split("?")[0] ?? resource);
     if (name.startsWith("_virtual_")) name = name.slice("_virtual_".length);
@@ -129,7 +132,8 @@ function idOfResource(resource: string | undefined): string | undefined {
     } catch {
         return undefined;
     }
-    return name.startsWith(VIRTUAL_PREFIX) ? name : undefined;
+    if (!name.startsWith(VIRTUAL_PREFIX)) return undefined;
+    return suffix !== "" && name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
 }
 
 /** The modules of a chunk module: itself, or a concatenated module's parts. */
@@ -149,7 +153,7 @@ function assetNames(m: HostModule): string[] {
 }
 
 /** What the build's own outputs are, for the watcher to ignore. */
-interface OwnOutputs {
+export interface OwnOutputs {
     /** Ignored with everything below. */
     dirs: string[];
     files: string[];
@@ -162,11 +166,11 @@ const slashes = (p: string): string => p.replaceAll("\\", "/");
 /**
  * The watcher's `ignored` with the build's own outputs added, keeping the user's entries. Strings, never RegExps:
  * webpack shares one watcher pool between `ignored` arrays with equal JSON, and every RegExp is `{}` in JSON. A plain
- * path is ignored with everything below it on webpack; Rspack's globs need the `/**` form too. A user's function stays
- * a function (an array cannot hold one).
+ * path is ignored with everything below it on webpack; Rspack's globs need the `/**` form too. A user's function or
+ * RegExp (Next's default) becomes a function testing it and ours: an array cannot hold either.
  */
-function withIgnored(user: unknown, own: OwnOutputs): unknown {
-    if (typeof user === "function") {
+export function withIgnored(user: unknown, own: OwnOutputs): unknown {
+    if (typeof user === "function" || user instanceof RegExp) {
         const ownTest = (path: string): boolean => {
             const p = slashes(path);
             return (
@@ -177,7 +181,10 @@ function withIgnored(user: unknown, own: OwnOutputs): unknown {
                 )
             );
         };
-        const userTest = user as (...args: unknown[]) => unknown;
+        const userTest: (...args: unknown[]) => unknown =
+            user instanceof RegExp
+                ? (path) => typeof path === "string" && user.test(path)
+                : (user as (...args: unknown[]) => unknown);
         return (path: string, ...rest: unknown[]) =>
             ownTest(path) || userTest(path, ...rest) === true;
     }
@@ -198,6 +205,9 @@ export function webpackLike(
     framework: "webpack" | "rspack",
 ): Pick<UnpluginOptions, "resolveId" | "load" | "webpack" | "rspack"> {
     const { options } = core;
+    const suffix = options.idSuffix ?? "";
+    const idOf = (resource: string | undefined): string | undefined =>
+        idOfResource(resource, suffix);
 
     /** The outcome of this compiler's last mode B or declaration run, and what selecting the config read. */
     let step: StepResult | undefined;
@@ -310,14 +320,14 @@ export function webpackLike(
         for (const chunk of c.chunks)
             for (const top of c.chunkGraph.getChunkModules(chunk))
                 for (const m of leaves(top)) {
-                    const id = idOfResource(m.resource);
+                    const id = idOf(m.resource);
                     const pack = id === undefined ? undefined : packOfId(id);
                     if (pack !== undefined && !unused(c, m, chunk)) packs.add(pack);
                 }
         const seen = new Set<string>();
         for (const top of c.modules)
             for (const m of leaves(top)) {
-                const id = idOfResource(m.resource);
+                const id = idOf(m.resource);
                 const pack = id === undefined ? undefined : packOfId(id);
                 if (pack === undefined) continue;
                 for (const name of assetNames(m)) {
@@ -412,7 +422,7 @@ export function webpackLike(
         }
         // our modules have no side effects: an import whose value is unused is dropped with its icon
         compiler.options.module.rules.push({
-            test: (path: string) => idOfResource(path) !== undefined,
+            test: (path: string) => idOf(path) !== undefined,
             sideEffects: false,
         });
         compiler.hooks.beforeRun.tapPromise(NAME, (c) => beforeBuild(c, false));
@@ -468,7 +478,8 @@ export function webpackLike(
     return {
         resolveId(source) {
             try {
-                return core.resolveImport(source) ?? null;
+                const id = core.resolveImport(source);
+                return id === undefined ? null : id + suffix;
             } catch (e) {
                 // the message names the specifier as written
                 if (e instanceof SpecifierError) throw new Error(e.message);
@@ -477,7 +488,9 @@ export function webpackLike(
         },
         load: {
             filter: { id: new RegExp(`^${escapeRegExp(VIRTUAL_PREFIX)}`) },
-            async handler(id) {
+            async handler(raw) {
+                const id =
+                    suffix !== "" && raw.endsWith(suffix) ? raw.slice(0, -suffix.length) : raw;
                 if (parsedOf(id) === undefined) return null;
                 const lc = loaderContextOf(this);
                 // the module's inputs are what it was drawn from, not unplugin's in-memory placeholder file, which a
