@@ -12,7 +12,7 @@
     },
     "homepage": "https://pen-icons.bearingkind.com",
     "engines": {
-        "node": ">=20"
+        "node": "^20.19.0 || >=22.12.0"
     },
     "exports": {
         ".": {
@@ -22,6 +22,100 @@
         "./node": {
             "types": "./dist/node.d.ts",
             "default": "./dist/node.js"
+        },
+        "./react": {
+            "bun": "./dist/virtual/pen-icons-plugin-missing/react.js",
+            "default": "./dist/virtual/pen-icons-plugin-missing.react.js"
+        },
+        "./react-native": {
+            "bun": "./dist/virtual/pen-icons-plugin-missing/react-native.js",
+            "default": "./dist/virtual/pen-icons-plugin-missing.react-native.js"
+        },
+        "./react/*": {
+            "bun": "./dist/virtual/pen-icons-plugin-missing/react/*.js",
+            "import": {
+                "types": "./dist/virtual/react-icon.d.ts"
+            },
+            "require": {
+                "types": "./dist/virtual/react-icon.d.cts"
+            },
+            "default": "./dist/virtual/pen-icons-plugin-missing.react.js"
+        },
+        "./react-native/*": {
+            "bun": "./dist/virtual/pen-icons-plugin-missing/react-native/*.js",
+            "import": {
+                "types": "./dist/virtual/react-native-icon.d.ts"
+            },
+            "require": {
+                "types": "./dist/virtual/react-native-icon.d.cts"
+            },
+            "default": "./dist/virtual/pen-icons-plugin-missing.react-native.js"
+        },
+        "./svg/*": {
+            "bun": "./dist/virtual/pen-icons-plugin-missing/svg/*.js",
+            "import": {
+                "types": "./dist/virtual/svg.d.ts"
+            },
+            "require": {
+                "types": "./dist/virtual/svg.d.cts"
+            },
+            "default": "./dist/virtual/pen-icons-plugin-missing.svg.js"
+        },
+        "./types/react": {
+            "import": {
+                "types": "./dist/types/react.d.ts"
+            },
+            "require": {
+                "types": "./dist/types/react.d.cts"
+            }
+        },
+        "./types/react-native": {
+            "import": {
+                "types": "./dist/types/react-native.d.ts"
+            },
+            "require": {
+                "types": "./dist/types/react-native.d.cts"
+            }
+        },
+        "./tilde/react": {
+            "types": "./dist/virtual/tilde-react.d.ts"
+        },
+        "./tilde/react-native": {
+            "types": "./dist/virtual/tilde-react-native.d.ts"
+        },
+        "./tilde/svg": {
+            "types": "./dist/virtual/tilde-svg.d.ts"
+        }
+    },
+    "typesVersions": {
+        "*": {
+            "react/*": [
+                "dist/virtual/react-icon.d.ts"
+            ],
+            "react-native/*": [
+                "dist/virtual/react-native-icon.d.ts"
+            ],
+            "svg/*": [
+                "dist/virtual/svg.d.ts"
+            ],
+            "types/react": [
+                "dist/types/react.d.ts"
+            ],
+            "types/react-native": [
+                "dist/types/react-native.d.ts"
+            ],
+            "tilde/react": [
+                "dist/virtual/tilde-react.d.ts"
+            ],
+            "tilde/react-native": [
+                "dist/virtual/tilde-react-native.d.ts"
+            ],
+            "tilde/svg": [
+                "dist/virtual/tilde-svg.d.ts"
+            ],
+            "node": [
+                "dist/node.d.ts"
+            ]
         }
     },
     "bin": {
@@ -35,7 +129,7 @@
     "scripts": {
         "test": "bun test ./tests",
         "typecheck": "tsc -p tsconfig.json",
-        "build": "tsc -p tsconfig.build.json"
+        "build": "tsc -p tsconfig.build.json && bun scripts/build-static.ts"
     },
     "devDependencies": {
         "@tabler/icons": "3.55.0",

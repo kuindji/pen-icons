@@ -10,13 +10,13 @@ import {
     mkdtempSync,
     readdirSync,
     readFileSync,
-    renameSync,
     rmSync,
     symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { installPacked, must } from "./packed.js";
 
 const repo = resolve(import.meta.dir, "..");
 const tmp = mkdtempSync(join(tmpdir(), "pen-icons-package-"));
@@ -38,11 +38,6 @@ const node = nodePath();
 const runNode = (args: string[], cwd = projectDir) =>
     spawnSync(node, args, { cwd, encoding: "utf8", timeout: 120_000 });
 
-function must(r: ReturnType<typeof spawnSync>, what: string): void {
-    if (r.status !== 0)
-        throw new Error(`${what} failed (${r.status}):\n${String(r.stdout)}\n${String(r.stderr)}`);
-}
-
 const GOLDEN = [
     ...["calendar", "settings", "ellipsis", "chevron-right"].map((n) => ({
         pack: "lucide",
@@ -54,22 +49,8 @@ const GOLDEN = [
 ];
 
 beforeAll(() => {
-    rmSync(join(repo, "dist"), { recursive: true, force: true });
-    must(spawnSync("bun", ["run", "build"], { cwd: repo, encoding: "utf8" }), "bun run build");
-    const packDir = join(tmp, "pack");
-    mkdirSync(packDir);
-    const packed = spawnSync("npm", ["pack", "--json", "--pack-destination", packDir], {
-        cwd: repo,
-        encoding: "utf8",
-    });
-    must(packed, "npm pack");
-    const [info] = JSON.parse(packed.stdout) as { filename: string }[];
-    must(
-        spawnSync("tar", ["-xzf", join(packDir, info!.filename), "-C", packDir]),
-        "unpacking the tarball",
-    );
+    installPacked(projectDir);
     mkdirSync(join(nodeModules, ".bin"), { recursive: true });
-    renameSync(join(packDir, "package"), join(nodeModules, "pen-icons"));
     for (const dep of ["clipper-lib", "fast-xml-parser", "jiti", "lucide-static", "@tabler"])
         symlinkSync(join(repo, "node_modules", dep), join(nodeModules, dep));
     symlinkSync("../pen-icons/dist/cli/bin.js", join(nodeModules, ".bin/pen-icons"));
