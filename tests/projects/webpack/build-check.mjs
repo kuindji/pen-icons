@@ -19,9 +19,9 @@ import {
     same,
     shared,
     write,
+    HAND_WRITTEN,
 } from "./check-lib.mjs";
 
-const HAND_WRITTEN = "# my own notes\n";
 const ICON_ONLY = 'import Cal from "pen-icons/react/lucide/calendar";\nconsole.log(typeof Cal);\n';
 const NO_ICON = 'console.log("no icons");\n';
 

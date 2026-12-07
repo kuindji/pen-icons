@@ -1,0 +1,14 @@
+{
+    "outDir": "dist",
+    "notice": true,
+    "url": true,
+    "templates": {
+        "src/cases.bun.tmpl.mjs": "src/cases.test.mjs",
+        "src/unlisted.bun.tmpl.mjs": "src/unlisted.test.mjs"
+    },
+    "results": [
+        { "source": "render", "cases": "full" },
+        { "source": "bun-test-results.json", "cases": "listed", "run": "bun test" }
+    ],
+    "checks": ["build-check.mjs"]
+}

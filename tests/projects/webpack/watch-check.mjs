@@ -34,6 +34,7 @@ import {
     withWatch,
     write,
     writeConfig,
+    equals,
 } from "./check-lib.mjs";
 
 const SEED2 = { ...shared, seed: "projects-2" };
@@ -74,10 +75,6 @@ async function started(session, dir, what, failing) {
     await session.settle();
     return r;
 }
-
-/** A results test: `key` equals `want`'s. */
-const equals = (key, want, what) => (r) =>
-    same(r[key], want[key]) ? undefined : `${what}: ${key} differs`;
 
 /** The edit-and-repair checks of a config that reads its seed from a helper file (mode B, generated-only entry). */
 async function helperEdits(dir, helper, seedText, broken) {

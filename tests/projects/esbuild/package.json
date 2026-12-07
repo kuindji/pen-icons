@@ -1,0 +1,23 @@
+{
+    "name": "pen-icons-project-esbuild",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "node build.mjs",
+        "render": "node build.mjs node && node dist-node/main.js"
+    },
+    "dependencies": {
+        "@tabler/icons": "3.55.0",
+        "clipper-lib": "6.4.2",
+        "fast-xml-parser": "5.12.1",
+        "jiti": "2.7.0",
+        "lucide-static": "1.86.0",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+        "unplugin": "3.7.0"
+    },
+    "devDependencies": {
+        "@types/react": "19.3.3",
+        "esbuild": "0.28.2"
+    }
+}

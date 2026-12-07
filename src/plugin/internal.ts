@@ -25,6 +25,7 @@ import {
 import { esbuildPlugin, bunPlugin } from "./esbuild-like.js";
 import { urlModule } from "./modules.js";
 import type { PenIconsOptions } from "./options.js";
+import { outputDir, outputsOf, uncoveredOutputs } from "./rollup-watch.js";
 import { serialRunner } from "./serial.js";
 import { IconLoadError, type Served } from "./server.js";
 import { SpecifierError } from "./specifier.js";
@@ -96,20 +97,6 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
         if (pack !== undefined) emitted.set(ref, { pack, source: asset.source });
         return urlModule(`import.meta.ROLLUP_FILE_URL_${ref}`, asset.licence, "esm");
     }
-
-    /**
-     * The output directory of a Rollup output: a relative `dir` or `file` is relative to the working directory, as the
-     * bundler writes it (Vite's own `build.outDir` reaches the output options absolute).
-     */
-    const outputDir = (o: {
-        dir?: string | undefined;
-        file?: string | undefined;
-    }): string | undefined =>
-        o.dir !== undefined
-            ? resolve(o.dir)
-            : o.file !== undefined
-              ? dirname(resolve(o.file))
-              : undefined;
 
     /** Build start in a build (any watch rebuild included): mode B, or the declaration file in watch mode. */
     async function startBuild(ctx: {
@@ -381,11 +368,8 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
                     (user.build as { rolldownOptions?: { output?: unknown } } | undefined)
                         ?.rolldownOptions?.output,
                 ];
-                for (const o of outputs.flatMap((x) =>
-                    x === undefined ? [] : Array.isArray(x) ? x : [x],
-                )) {
-                    if (typeof o !== "object" || o === null) continue;
-                    const dir = outputDir(o as { dir?: string; file?: string });
+                for (const o of outputs.flatMap(outputsOf)) {
+                    const dir = outputDir(o);
                     if (dir !== undefined) dirs.push(dir);
                 }
                 const patterns = dirs.map((d) => new RegExp(`^${escapeRegExp(d)}(?:[\\\\/]|$)`));
@@ -497,8 +481,26 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
         },
     };
 
-    // the hooks use only what Rollup's own plugin context has too (Vite types it as Rolldown's)
-    return { vite: vitePlugin, rollup: rollupLike as unknown as Partial<RollupPlugin> };
+    const rollupPlugin: Partial<RollupPlugin> = {
+        // the hooks use only what Rollup's own plugin context has too (Vite types it as Rolldown's)
+        ...(rollupLike as unknown as Partial<RollupPlugin>),
+
+        async options(raw) {
+            if (!this.meta.watchMode) return null;
+            const c = await iconServer()
+                .config()
+                .catch(() => undefined); // a failing config is reported by the build
+            if (c === undefined) return null;
+            const message = uncoveredOutputs(
+                c,
+                generateMode,
+                raw as { output?: unknown; watch?: unknown },
+            );
+            if (message !== undefined) throw new Error(message);
+            return null;
+        },
+    };
+    return { vite: vitePlugin, rollup: rollupPlugin };
 }
 
 /**

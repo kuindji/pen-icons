@@ -82,7 +82,8 @@ export function run(dir: string, cmd: string[], env: Record<string, string> = {}
 
 /**
  * Copies the project (after `copyFrom`'s files) to a fresh folder under the OS temp folder, materializes its
- * templates, writes the cases modules, the shared config and custom icons and the expected results, installs it from
+ * templates, writes the cases modules, the shared config, custom icons and check helpers, the expected results and assets
+ * (expected-url.svg, and expected-url16.svg for `?size=16&url`), installs it from
  * its lockfile, and puts the packed package in node_modules/pen-icons. Returns the folder.
  */
 export async function prepare(name: string): Promise<string> {
@@ -108,12 +109,14 @@ export async function prepare(name: string): Promise<string> {
     writeFileSync(join(dir, "src/cases-listed.mjs"), casesModule("esm", { listedOnly: true }));
     cpSync(join(projects, "shared/pen-icons.config.ts"), join(dir, "pen-icons.config.ts"));
     cpSync(join(projects, "shared/custom"), join(dir, "custom"), { recursive: true });
+    cpSync(join(projects, "shared/check-common.mjs"), join(dir, "check-common.mjs"));
     writeFileSync(join(dir, "expected.json"), JSON.stringify(await expectedResults()));
     writeFileSync(
         join(dir, "expected-seed2.json"),
         JSON.stringify(await expectedResults("projects-2")),
     );
     writeFileSync(join(dir, "expected-url.svg"), await expectedAsset());
+    writeFileSync(join(dir, "expected-url16.svg"), await expectedAsset(16));
     run(dir, ["bun", "install", "--frozen-lockfile"]);
     const target = join(dir, "node_modules/pen-icons");
     rmSync(target, { recursive: true, force: true });

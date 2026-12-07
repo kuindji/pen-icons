@@ -159,7 +159,14 @@ describe("without a plugin, under Node", () => {
 });
 
 /** The bundler entries with a plugin function as their default export and their `require()` value. */
-const BUNDLER_ENTRIES = ["vite", "webpack", "rspack"];
+const BUNDLER_ENTRIES = ["vite", "webpack", "rspack", "rollup", "esbuild", "bun"];
+/**
+ * What a script prints about an entry's plugin: its name, except for Bun's, which cannot be created under Node (it
+ * loads, and so does `registerForBunTest`).
+ */
+const pluginFacts = (entry: string, plugin: string, mod: string): string =>
+    entry === "bun" ? `typeof ${mod}.registerForBunTest` : `${plugin}().name`;
+const pluginFact = (entry: string): string => (entry === "bun" ? "function" : "pen-icons");
 
 /** `script` with Node 20.19.0, 22.12.0 (through npx) and this Node, in that order. */
 function onEachNode(dir: string, script: string): ReturnType<typeof node>[] {
@@ -181,12 +188,12 @@ describe("bundler entries load by import and by require()", () => {
         const files: Record<string, string> = {};
         for (const entry of BUNDLER_ENTRIES) {
             files[`import-${entry}.mjs`] =
-                `import penIcons, { penIcons as named } from "pen-icons/${entry}";\n` +
-                "console.log(process.version, typeof penIcons, penIcons === named, penIcons().name);\n";
+                `import * as mod from "pen-icons/${entry}";\nimport penIcons, { penIcons as named } from "pen-icons/${entry}";\n` +
+                `console.log(process.version, typeof penIcons, penIcons === named, ${pluginFacts(entry, "penIcons", "mod")});\n`;
             // no try/catch: Node 22.12 reports an error thrown while require() evaluates an ES module as uncaught
             files[`require-${entry}.cjs`] =
                 `const penIcons = require("pen-icons/${entry}");\n` +
-                "console.log(process.version, typeof penIcons, penIcons().name);\n";
+                `console.log(process.version, typeof penIcons, ${pluginFacts(entry, "penIcons", "penIcons")});\n`;
         }
         dir = project([], files);
     });
@@ -200,13 +207,13 @@ describe("bundler entries load by import and by require()", () => {
                 expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
                 const [version, ...rest] = r.stdout.trim().split(" ");
                 if (i < 2) expect(version).toBe(versions[i]);
-                expect(rest).toEqual(["function", "true", "pen-icons"]);
+                expect(rest).toEqual(["function", "true", pluginFact(entry)]);
             }
             for (const [i, r] of required.entries()) {
                 expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
                 const [version, ...rest] = r.stdout.trim().split(" ");
                 if (i < 2) expect(version).toBe(versions[i]);
-                expect(rest).toEqual(["function", "pen-icons"]);
+                expect(rest).toEqual(["function", pluginFact(entry)]);
             }
         }, 240_000);
 });

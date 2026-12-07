@@ -1,0 +1,6 @@
+{
+    "outDir": "dist",
+    "notice": true,
+    "url": true,
+    "checks": ["build-check.mjs", "watch-check.mjs"]
+}
