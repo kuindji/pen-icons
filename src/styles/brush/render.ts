@@ -2,9 +2,9 @@
 // brushed outline, fills and filled bodies are solid under a brushed edge. Ink is currentColor; deterministic.
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
 import { hypot } from "../../math.js";
-import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
+import { type Canvas, clipDef, finish, layered, newCanvas } from "../shared/canvas.js";
 import { strokeOutline } from "../shared/outline.js";
-import { curve, f, resample, resampleCount, wander } from "../shared/path.js";
+import { bbox, curve, f, resample, resampleCount, wander } from "../shared/path.js";
 
 /** The brush in the art's units, as `brushForSize` makes it for one size. */
 export interface Brush {
@@ -79,14 +79,31 @@ function brushStroke(
         const [x, y] = line[0] ?? [0, 0];
         return line.length === 0 ? "" : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(hw[0] ?? 0)}"/>`;
     }
+    if (closed) {
+        // a loop no wider than the brush is a blot: its outline would retrace itself or leave a hole in the middle
+        const [x0, y0, x1, y1] = bbox([line]),
+            size = Math.max(x1 - x0, y1 - y0),
+            half = Math.max(...hw);
+        if (size <= 2 * half)
+            return `<circle cx="${f((x0 + x1) / 2)}" cy="${f((y0 + y1) / 2)}" r="${f(size / 2 + half)}"/>`;
+    }
     return `<path d="${strokeOutline(line, closed, hw)}"/>`;
 }
 
-/** A shape's rings drifted, as one even-odd path's data. */
-const shapeD = (c: Canvas, s: Shape, amp: number): string =>
-    rings(s)
-        .map((r) => curve(wander(resample(r, true), c.rnd, amp), true))
-        .join("");
+/** A shape's rings drifted, each ring's path data. */
+const ringDs = (c: Canvas, s: Shape, amp: number): string[] =>
+    rings(s).map((r) => curve(wander(resample(r, true), c.rnd, amp), true));
+
+/** Whether a hole of `s` comes within `margin` of its outer ring's box: an edge round the outer ring may reach it. */
+function holeNearEdge(s: Shape, margin: number): boolean {
+    const [outer, ...holes] = rings(s);
+    if (outer === undefined || holes.length === 0) return false;
+    const [x0, y0, x1, y1] = bbox([outer]);
+    return holes.some((h) => {
+        const [hx0, hy0, hx1, hy1] = bbox([h]);
+        return hx0 < x0 + margin || hy0 < y0 + margin || hx1 > x1 - margin || hy1 > y1 - margin;
+    });
+}
 
 function inkArt(c: Canvas, a: Art, p: Brush): string {
     const wk = a.wk ?? 1,
@@ -98,16 +115,25 @@ function inkArt(c: Canvas, a: Art, p: Brush): string {
     // a solid shape: its rings filled even-odd with less drift, a brushed edge round its outer ring only (an edge
     // on a hole would close up the detail inside a filled shape)
     const solid = (s: Shape): void => {
-        under.push(`<path fill-rule="evenodd" d="${shapeD(c, s, p.wobble * SOLID_DRIFT)}"/>`);
+        const ds = ringDs(c, s, p.wobble * SOLID_DRIFT);
+        under.push(`<path fill-rule="evenodd" d="${ds.join("")}"/>`);
         const outer = rings(s)[0];
-        if (outer !== undefined) edges.push(brushStroke(c, outer, true, width * wk * EDGE, p));
+        if (outer === undefined) return;
+        const edgeW = width * wk * EDGE;
+        const edge = brushStroke(c, outer, true, edgeW, p);
+        // a hole close to the outer ring stays open: the edge is clipped to everything but the holes
+        const reach = (edgeW / 2) * (1 + 0.5 * p.pressure) + 3 * p.wobble + 0.1;
+        if (holeNearEdge(s, reach)) {
+            const id = clipDef(c, `M-4 -4H28V28H-4Z${ds.slice(1).join("")}`);
+            edges.push(`<g clip-path="url(#${id})">${edge}</g>`);
+        } else edges.push(edge);
     };
     (a.bodies ?? []).forEach((b, n) => {
         if (filled.has(n)) return solid(b);
         // a wash under a stroked body's brushed rings
         if (p.wash > 0)
             under.push(
-                `<path fill-rule="evenodd" fill-opacity="${f(p.wash)}" d="${shapeD(c, b, p.wobble)}"/>`,
+                `<path fill-rule="evenodd" fill-opacity="${p.wash}" d="${ringDs(c, b, p.wobble).join("")}"/>`,
             );
         for (const r of rings(b)) strokes.push(brushStroke(c, r, true, width * wk, p));
     });
@@ -139,15 +165,18 @@ const shapeWork = (s: Shape): number =>
 export function brushWork(art: Art, p: Brush): number {
     let n = 0;
     for (const b of art.bodies ?? []) {
-        n += shapeWork(b);
+        n += shapeWork(b) * 2 + 4;
         for (const r of rings(b)) n += strokeWork(r, true);
     }
     for (const fl of art.fills ?? []) {
-        n += shapeWork(fl);
+        // the solid, and the clip its holes may need
+        n += shapeWork(fl) * 2 + 4;
         for (const r of rings(fl)) n += strokeWork(r, true);
     }
     for (const l of art.lines ?? []) n += strokeWork(l.pts, l.closed === true);
     n += (art.dots?.length ?? 0) * 3;
+    // the mask's box and white rect, then each region
+    if (art.clear?.length) n += 8;
     for (const c of art.clear ?? []) n += c.length * 3 + 1;
     return n + (art.over ? brushWork(art.over, p) : 0);
 }

@@ -574,6 +574,17 @@ describe("review regressions", () => {
     });
 });
 
+test("a stroke wider than twice the box is out of range", () => {
+    const at = (w: string) =>
+        failure(() => collectShapes(svg(`<path d="M10 12h4" stroke-width="${w}" stroke="#000"/>`)))
+            .code;
+    expect(at("1e308")).toBe("out-of-range");
+    expect(at("48.5")).toBe("out-of-range");
+    expect(collectShapes(svg('<path d="M10 12h4" stroke-width="48" stroke="#000"/>')).length).toBe(
+        1,
+    );
+});
+
 test("an infinite stroke width is out of range", () => {
     expect(
         failure(() =>

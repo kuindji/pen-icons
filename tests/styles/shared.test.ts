@@ -172,16 +172,30 @@ describe("outline", () => {
         const xs = rings[0]!.map((p) => p[0]);
         expect(Math.min(...xs)).toBe(0);
         expect(Math.max(...xs)).toBe(10);
-        const d = strokeOutline(
+        // the emitted path, flattened: within the half width (and a little round the ends, where the curve turns)
+        const { resample } = await import("../../src/styles/shared/path.js");
+        const { flattenPath } = await import("../../src/svg/path.js");
+        const line = resample(
             [
                 [0, 0],
                 [10, 0],
             ],
             false,
-            [1, 1],
+            0.45,
         );
-        expect(d.startsWith("M")).toBe(true);
-        expect(d.endsWith("Z")).toBe(true);
+        const d = strokeOutline(
+            line,
+            false,
+            line.map(() => 1),
+        );
+        const flat = flattenPath(d).flatMap((s) => s.pts);
+        expect(flat.length).toBeGreaterThan(40);
+        for (const [x, y] of flat) {
+            // along the body the half width; at the end corners the curve swings out by up to 15 % of it
+            expect(Math.abs(y)).toBeLessThanOrEqual(x > 0.5 && x < 9.5 ? 1.02 : 1.15);
+            expect(x).toBeGreaterThanOrEqual(-0.1);
+            expect(x).toBeLessThanOrEqual(10.1);
+        }
     });
     test("a closed square gives two rings; fewer than two points none", async () => {
         const { outlineRings } = await import("../../src/styles/shared/outline.js");
@@ -206,5 +220,18 @@ describe("outline", () => {
             for (const step of [0.45, 0.55, 2])
                 expect(resampleCount(pts, closed, step)).toBe(resample(pts, closed, step).length);
         expect(resampleCount([], false)).toBe(0);
+    });
+});
+
+describe("rings", () => {
+    test("a shape whose first ring is empty is a list of rings", async () => {
+        const { rings } = await import("../../src/geom/types.js");
+        const sq: P[] = [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+        ];
+        expect(rings([[], sq])).toEqual([[], sq]);
+        expect(rings(sq)).toEqual([sq]);
     });
 });

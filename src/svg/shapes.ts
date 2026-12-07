@@ -39,6 +39,8 @@ const OPACITY = new RegExp(`^(${NUMBER_SOURCE})(%?)$`);
 const BOX = 24;
 const MIN_COORD = -48;
 const MAX_COORD = 72;
+/** A stroke wider than this (box units, twice the box) is a mistake; it would overflow the styles' widths. */
+const MAX_STROKE_WIDTH = 48;
 const MAX_POINTS = 20_000;
 
 const SHAPES = new Set(["path", "circle", "ellipse", "rect", "line", "polyline", "polygon"]);
@@ -557,8 +559,11 @@ export function collectShapes(svgText: string): SourceShape[] {
         const subpaths = flattenPath(d, MAX_POINTS - points);
         if (subpaths.length === 0) return;
         if (stroke && inh.dashed) throw props.refuse("dashed strokes are not supported");
-        if (stroke && !Number.isFinite(strokeWidth))
-            throw new SvgError("out-of-range", "the stroke width is out of range");
+        if (stroke && !(strokeWidth <= MAX_STROKE_WIDTH))
+            throw new SvgError(
+                "out-of-range",
+                `the stroke width is out of range (at most ${MAX_STROKE_WIDTH} in the 24 box)`,
+            );
         for (const sp of subpaths) {
             points += sp.pts.length;
             sp.pts = sp.pts.map((p): P => {

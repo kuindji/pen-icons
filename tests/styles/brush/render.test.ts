@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { resolveConfig } from "../../../src/config/schema.js";
+import type { Art, P } from "../../../src/geom/types.js";
 import { drawIcon } from "../../../src/draw.js";
 import { drawRequestFor } from "../../../src/generate/request.js";
 import { BRUSH_DEFAULTS, brushForSize } from "../../../src/styles/brush/style.js";
-import { brushBody } from "../../../src/styles/brush/render.js";
+import { brushBody, brushWork } from "../../../src/styles/brush/render.js";
 import { flattenPath } from "../../../src/svg/path.js";
 import { importSvg } from "../../../src/svg/import.js";
 import type { SvgNode } from "../../../src/svg/xml.js";
 import { LUCIDE_CALENDAR, TABLER_FILLED_HEART, type StyleCase } from "../cases.js";
-import { all, drawCase, parseBody, readCase } from "../helpers.js";
+import { all, drawCase, numberCount, parseBody, readCase } from "../helpers.js";
 
 const body = (c: StyleCase, settings: object = {}): SvgNode =>
     parseBody(drawCase("brush", c, { settings }).drawings[0]!.body);
@@ -98,5 +99,72 @@ describe("brush", () => {
             drawRequestFor(config, "lucide", "calendar", readCase(LUCIDE_CALENDAR)),
         );
         expect(washes(parseBody(icon.drawings[0]!.body))).toEqual([]);
+    });
+});
+
+describe("brush review (section 2)", () => {
+    const p = (over: object = {}) => ({ ...brushForSize(BRUSH_DEFAULTS, undefined), ...over });
+    const draw = (art: Art, over: object = {}): string =>
+        brushBody(art, { seed: "s", idPrefix: "p", p: p(over) });
+    const sq = (x0: number, y0: number, x1: number, y1: number): P[] => [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+    ];
+
+    test("an edge near a hole is clipped to keep the hole open; a hole far inside needs no clip", () => {
+        const near: Art = { fills: [[sq(3, 3, 21, 21), sq(6, 3.15, 18, 3.7)]] };
+        const n = parseBody(draw(near, { width: 4, wobble: 0, pressure: 0 }));
+        const clip = all(n, "clipPath")[0]!;
+        // the clip is everything but the hole
+        expect(flattenPath(all(clip, "path")[0]!.attrs.d!).length).toBe(2);
+        const clipped = all(n, "g").filter((g) => g.attrs["clip-path"] !== undefined);
+        expect(clipped.length).toBe(1);
+        expect(all(clipped[0]!, "path").length).toBe(1);
+        const far: Art = { fills: [[sq(3, 3, 21, 21), sq(9, 9, 15, 15)]] };
+        expect(all(parseBody(draw(far)), "clipPath")).toEqual([]);
+    });
+
+    test("a closed loop no wider than the brush is a blot", () => {
+        const tiny: Art = {
+            lines: [
+                {
+                    pts: [
+                        [11.9, 12],
+                        [12.1, 12],
+                    ],
+                    w: 2.2,
+                    closed: true,
+                },
+            ],
+        };
+        const circles = all(parseBody(draw(tiny)), "circle");
+        expect(circles.length).toBe(1);
+        expect(Number(circles[0]!.attrs.r)).toBeGreaterThanOrEqual(1);
+        const square: Art = { lines: [{ pts: sq(11.5, 11.5, 12.5, 12.5), w: 2.2, closed: true }] };
+        expect(all(parseBody(draw(square, { wobble: 0, pressure: 0 })), "circle").length).toBe(1);
+    });
+
+    test("a shape whose first ring is empty still draws its other rings", () => {
+        const art: Art = { fills: [[[], sq(3, 3, 21, 21)]] };
+        const solid = all(parseBody(draw(art)), "path")[0]!;
+        expect(solid.attrs.d).not.toBe("");
+        expect(Number.isFinite(brushWork(art, p()))).toBe(true);
+    });
+
+    test("work covers empty clear layers", () => {
+        let art: Art = { dots: [[12, 12, 1]] };
+        for (let i = 0; i < 200; i++) art = { clear: [[]], over: art };
+        expect(numberCount(draw(art)) / 2).toBeLessThanOrEqual(4 * brushWork(art, p()) + 64);
+    });
+
+    test("a small wash keeps its opacity", () => {
+        const w = washes(
+            parseBody(
+                drawCase("brush", LUCIDE_CALENDAR, { settings: { wash: 0.004 } }).drawings[0]!.body,
+            ),
+        );
+        expect(w[0]!.attrs["fill-opacity"]).toBe("0.004");
     });
 });

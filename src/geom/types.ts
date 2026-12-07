@@ -35,7 +35,9 @@ export interface Art {
     hatch?: number;
 }
 
+// a point is two numbers, so a first element that is an empty list is an (empty) ring
 const isRings = (s: Shape): s is P[][] =>
-    Array.isArray(s[0]) && Array.isArray((s[0] as unknown[])[0]);
+    Array.isArray(s[0]) &&
+    ((s[0] as unknown[]).length === 0 || Array.isArray((s[0] as unknown[])[0]));
 /** A shape's rings: itself when it is one polygon. */
 export const rings = (s: Shape): P[][] => (isRings(s) ? s : [s as P[]]);
