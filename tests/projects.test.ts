@@ -5,7 +5,14 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expectedResults, normalizeIds, type Results } from "./projects/expected.js";
-import { checkOutput, prepare, projectNames, projectSpec, run } from "./projects/harness.js";
+import {
+    checkOutput,
+    checkWarmCache,
+    prepare,
+    projectNames,
+    projectSpec,
+    run,
+} from "./projects/harness.js";
 
 const enabled = process.env.PROJECTS === "1";
 const only = process.env.PROJECT;
@@ -55,6 +62,7 @@ describe.skipIf(!enabled)("test projects", () => {
                         results: normalized(await expectedResults(undefined, s.cases)),
                     });
                 }
+                await checkWarmCache(dir, spec);
                 for (const check of spec.checks ?? []) {
                     const out = run(dir, ["node", check]).trim();
                     if (out !== "") console.log(out);

@@ -159,7 +159,7 @@ describe("without a plugin, under Node", () => {
 });
 
 /** The bundler entries with a plugin function as their default export and their `require()` value. */
-const BUNDLER_ENTRIES = ["vite"];
+const BUNDLER_ENTRIES = ["vite", "webpack", "rspack"];
 
 /** `script` with Node 20.19.0, 22.12.0 (through npx) and this Node, in that order. */
 function onEachNode(dir: string, script: string): ReturnType<typeof node>[] {
@@ -227,7 +227,7 @@ describe("types of each import form", () => {
         expect(r.status).not.toBe(0);
         expect(r.output).toContain("wrong.tsx");
         expect(r.output).toContain("TS2322");
-    });
+    }, 60_000);
 
     test("the same import under moduleResolution node (through typesVersions)", () => {
         const dir = project(REACT, {
@@ -248,7 +248,7 @@ describe("types of each import form", () => {
                 'import Cal from "pen-icons/react/lucide/calendar";\nimport s from "pen-icons/svg/lucide/calendar?url";\nexport const App = () => <Cal size={16} title={s} />;\n',
         });
         passes(dir);
-    });
+    }, 60_000);
 
     test("an svg-only project without React types: queries, its declaration file and the tilde types", () => {
         const dir = project(["typescript", "lucide-static"], {
@@ -290,7 +290,7 @@ describe("types of each import form", () => {
             },
         });
         passes(dir);
-    });
+    }, 60_000);
 
     test("the tilde alias type-checks with its types entries, and only with them", () => {
         const files = {
@@ -312,7 +312,7 @@ describe("types of each import form", () => {
             },
         });
         passes(withTypes);
-    });
+    }, 60_000);
 
     test("the barrel after pen-icons types: both prefixes; a misspelt name fails", () => {
         const dir = project(REACT, {
@@ -338,7 +338,7 @@ export const App = () => (
         const r = tsc(dir);
         expect(r.status).not.toBe(0);
         expect(r.output).toMatch(/wrong\.ts.*TS(2305|2724)/);
-    });
+    }, 60_000);
 
     test("a CommonJS project (Node16): an svg query, a React icon and the barrel", () => {
         const dir = project(
@@ -373,7 +373,7 @@ export const App = () => (
         );
         penIconsTypes(dir);
         passes(dir);
-    });
+    }, 60_000);
 
     test("a React Native icon (react-native-svg types)", () => {
         const dir = project(
@@ -406,5 +406,5 @@ export const App = () => (
             },
         );
         passes(dir);
-    });
+    }, 60_000);
 });

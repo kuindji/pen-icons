@@ -37,6 +37,12 @@ export interface ProjectSpec {
     results?: { source: string; cases: "full" | "listed"; run?: string }[] | null;
     /** Scripts run with node after the rest, each exiting non-zero on failure. */
     checks?: string[];
+    /**
+     * The build keeps a persistent cache: after the first build the harness empties the output folder, builds again
+     * in a new process and checks the output again, and the build's `cached-modules.json` must list the React
+     * calendar and the `?url` module as restored from the cache, not built.
+     */
+    warmCache?: boolean;
 }
 
 /** The project's spec, merged over the one it copies from. */
@@ -176,4 +182,23 @@ export async function checkOutput(dir: string, project: ProjectSpec): Promise<vo
     if (!texts.some((t) => property.test(t)))
         problems.push("the calendar's path is not in the output");
     if (problems.length > 0) throw new Error(`${dir}:\n  ${problems.join("\n  ")}`);
+}
+
+/** Whether a module id from a build's module list is the Pen Icons module of the `?url` calendar. */
+const isUrlCalendar = (id: string): boolean => /pen-icons:svg\/lucide\/calendar\?url$/.test(id);
+
+/**
+ * The warm-cache build (`warmCache`): empties the output folder, builds again in a new process, checks the output,
+ * and checks that the calendar and `?url` modules came from the persistent cache.
+ */
+export async function checkWarmCache(dir: string, project: ProjectSpec): Promise<void> {
+    if (project.warmCache !== true || project.outDir === null) return;
+    rmSync(join(dir, project.outDir), { recursive: true, force: true });
+    run(dir, ["bun", "run", "build"]);
+    await checkOutput(dir, project);
+    const cached = JSON.parse(readFileSync(join(dir, "cached-modules.json"), "utf8")) as string[];
+    const problems: string[] = [];
+    if (!cached.some(isReactCalendar)) problems.push("the React calendar was built again");
+    if (!cached.some(isUrlCalendar)) problems.push("the ?url calendar was built again");
+    if (problems.length > 0) throw new Error(`${dir} (warm cache):\n  ${problems.join("\n  ")}`);
 }

@@ -1,0 +1,22 @@
+{
+    "name": "pen-icons-project-rspack",
+    "private": true,
+    "scripts": {
+        "build": "node build.cjs",
+        "render": "node build.cjs node && node dist-node/main.js"
+    },
+    "dependencies": {
+        "@tabler/icons": "3.55.0",
+        "clipper-lib": "6.4.2",
+        "fast-xml-parser": "5.12.1",
+        "jiti": "2.7.0",
+        "lucide-static": "1.86.0",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+        "unplugin": "3.7.0"
+    },
+    "devDependencies": {
+        "@rspack/core": "2.3.6",
+        "@types/react": "19.3.3"
+    }
+}

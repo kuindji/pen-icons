@@ -3,86 +3,36 @@
 // the entries (`pen-icons/vite`, …) wrap `penIcons` with their own host's types.
 
 import { lstat, readFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { Plugin as RollupPlugin } from "rollup";
 import { createUnplugin, type UnpluginInstance, type UnpluginOptions } from "unplugin";
 import type { Plugin as VitePlugin, UserConfig, ViteDevServer } from "vite";
-import { ConfigError } from "../config/errors.js";
 import { declarationPath } from "../config/load.js";
 import { NOTICE_ASSET, NOTICE_HEADER } from "../generate/outputs.js";
-import { configInputs } from "../generate/project.js";
-import { failureLine, generate } from "../generate/run.js";
-import { writeTypes } from "../generate/types-file.js";
 import { inspectOwnedFile, OutputError, removeOwnedFile } from "../generate/write.js";
 import type { PackId } from "../packs/ids.js";
+import {
+    collision,
+    createPluginCore,
+    describe,
+    escapeRegExp,
+    type InternalOptions,
+    packOfId,
+    type PluginCore,
+    VIRTUAL_PREFIX,
+    within,
+} from "./core.js";
+import { esbuildPlugin, bunPlugin } from "./esbuild-like.js";
 import { urlModule } from "./modules.js";
 import type { PenIconsOptions } from "./options.js";
 import { serialRunner } from "./serial.js";
-import { createIconServer, IconLoadError, type IconServer, type Served } from "./server.js";
-import { moduleKey, type ParsedImport, parseSpecifier, SpecifierError } from "./specifier.js";
+import { IconLoadError, type Served } from "./server.js";
+import { SpecifierError } from "./specifier.js";
 import { watchConfigInputs } from "./watch-config.js";
-import { mergeWatch, type WatchInputs } from "./watch.js";
+import type { WatchInputs } from "./watch.js";
+import { webpackLike } from "./webpack-like.js";
 
-export interface InternalOptions extends PenIconsOptions {
-    /** Write (or, with `generate: "check"`, check) the declaration file in dev and watch mode; default true. */
-    declaration?: boolean;
-    /** Where a `?url` asset goes and how its module names it (webpack and Rspack; Section 4). */
-    assetPlacement?: (ctx: { compilerName: string | undefined; fileName: string }) => {
-        emitName: string;
-        publicUrlExpression: string;
-    };
-    /** Receives the packs of each emitted compilation, instead of the plugin emitting the notice (Next). */
-    onPacks?: (compilerName: string | undefined, packs: PackId[]) => void | Promise<void>;
-    /** The config lookup root, instead of the bundler's. */
-    root?: string;
-}
-
-/** The id of every module Pen Icons serves: one per import, whichever prefix named it. */
-export const VIRTUAL_PREFIX = "\0pen-icons:";
-
-const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-/** The import a virtual id stands for. */
-function parsedOf(id: string): { specifier: string; parsed: ParsedImport } | undefined {
-    if (!id.startsWith(VIRTUAL_PREFIX)) return undefined;
-    const specifier = `pen-icons/${id.slice(VIRTUAL_PREFIX.length)}`;
-    try {
-        const parsed = parseSpecifier(specifier);
-        return parsed === undefined ? undefined : { specifier, parsed };
-    } catch {
-        return undefined;
-    }
-}
-
-/** The pack of a virtual id's icon (undefined for a barrel or any other id). */
-export function packOfId(id: string): PackId | undefined {
-    const p = parsedOf(id)?.parsed;
-    return p === undefined || p.kind === "barrel" ? undefined : p.pack;
-}
-
-/** Whether `path` is `dir` or inside it. */
-const within = (path: string, dir: string): boolean => {
-    const rel = relative(dir, path);
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-};
-
-const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** A step's outcome: what it read (to watch), and its failure message or its success line. */
-interface StepResult {
-    inputs: WatchInputs;
-    error?: string;
-    line?: string;
-}
-
-interface Logger {
-    info(line: string): void;
-    warn(line: string): void;
-    error(line: string): void;
-}
-
-/** A failure of a file Pen Icons emits into an output directory. */
-const collision = (path: string, why: string): string =>
-    `Pen Icons: ${path} ${why}; Pen Icons never replaces a file it did not write. Move it away and build again.`;
+export { type InternalOptions, packOfId, VIRTUAL_PREFIX } from "./core.js";
 
 /** The Vite hooks also serve Rollup, whose plugin context they share. */
 type RollupLikeHooks = Pick<
@@ -90,141 +40,20 @@ type RollupLikeHooks = Pick<
     "resolveId" | "load" | "buildStart" | "generateBundle" | "writeBundle"
 >;
 
-function penIconsPlugin(options: InternalOptions): UnpluginOptions {
-    let root = options.root === undefined ? undefined : resolve(options.root);
-    const rootOf = (): string => root ?? process.cwd();
-    /** The bundler's root, unless `options.root` overrides it; a new root gets a new icon server. */
-    const bundlerRoot = (r: string): void => {
-        if (options.root !== undefined || resolve(r) === root) return;
-        root = resolve(r);
-        server = undefined;
+/** The Rollup and Vite plugin. */
+function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup"> {
+    const { options, rootOf, generateMode, checkOnly, declarationOn } = core;
+    const iconServer = () => core.iconServer();
+    const logger = {
+        info: (line: string) => core.logger.info(line),
+        warn: (line: string) => core.logger.warn(line),
+        error: (line: string) => core.logger.error(line),
     };
-    let logger: Logger = {
-        info: (line) => console.log(line),
-        warn: (line) => console.warn(line),
-        error: (line) => console.error(line),
-    };
-    let server: IconServer | undefined;
-    const iconServer = (): IconServer => {
-        if (server === undefined)
-            server = createIconServer({
-                root: rootOf(),
-                ...(options.config === undefined ? {} : { config: options.config }),
-                log: (line) => logger.warn(line),
-            });
-        return server;
-    };
-    const generateMode = options.generate === true || options.generate === "check";
-    const checkOnly = options.generate === "check";
-    const declarationOn = options.declaration !== false;
-
-    const printed = new Set<string>();
-    const note = (line: string): void => {
-        if (printed.has(line)) return;
-        printed.add(line);
-        logger.warn(`Pen Icons: ${line}`);
-    };
-
-    /** Prints the config's notes once each (a failing config prints nothing here). */
-    async function printNotes(): Promise<void> {
-        try {
-            for (const line of (await iconServer().config()).notes) note(line);
-        } catch {
-            // reported where the config is used
-        }
-    }
-
-    /** What the config file selection depends on, before anything is evaluated. */
-    const discoveryInputs = (): Promise<WatchInputs> => configInputs(rootOf(), options.config, []);
-
-    /** Mode B: `generate` (or `generate --check`); `watching` writes the declaration file too. */
-    async function runGenerate(watching: boolean): Promise<StepResult> {
-        try {
-            const report = await generate({
-                cwd: rootOf(),
-                ...(options.config === undefined ? {} : { configPath: options.config }),
-                check: checkOnly,
-                declaration: checkOnly ? "check" : watching ? "write" : "skip",
-            });
-            for (const line of report.notes) note(line);
-            const outDir = relative(rootOf(), report.outDir) || ".";
-            if (report.failures.length > 0)
-                return {
-                    inputs: report.inputs,
-                    error: `Pen Icons: generate failed; nothing was written.\n${report.failures.map(failureLine).join("\n")}`,
-                };
-            if (checkOnly) {
-                const differ = [
-                    ...report.changed.map((p) => join(outDir, p)),
-                    ...report.removed.map((p) => join(outDir, p)),
-                    ...(report.declaration?.changed === true
-                        ? [relative(rootOf(), report.declaration.path)]
-                        : []),
-                ];
-                if (differ.length > 0)
-                    return {
-                        inputs: report.inputs,
-                        error: `Pen Icons: generated files are out of date (run pen-icons generate):\n${differ.map((p) => `  differs: ${p}`).join("\n")}`,
-                    };
-                return {
-                    inputs: report.inputs,
-                    line: `Pen Icons: checked ${report.total} files in ${outDir}`,
-                };
-            }
-            return {
-                inputs: report.inputs,
-                line: `Pen Icons: generated ${report.changed.length} of ${report.total} files in ${outDir}`,
-            };
-        } catch (e) {
-            const inputs = mergeWatch(await discoveryInputs(), {
-                files: e instanceof ConfigError ? [...e.dependencies] : [],
-            });
-            return { inputs, error: `Pen Icons: ${describe(e)}` };
-        }
-    }
-
-    /**
-     * The declaration file without mode B: written (or checked). Skipped without a config file, without `icons`, or
-     * with `types: false`.
-     */
-    async function runDeclaration(check: boolean): Promise<StepResult> {
-        let inputs = await discoveryInputs();
-        try {
-            const c = await iconServer().config();
-            inputs = mergeWatch(inputs, { files: c.dependencies });
-            if (
-                c.path === undefined ||
-                c.config.icons === undefined ||
-                declarationPath(c) === undefined
-            )
-                return { inputs };
-            const report = await writeTypes({
-                cwd: rootOf(),
-                ...(options.config === undefined ? {} : { configPath: options.config }),
-                check,
-                log: note,
-            });
-            if (report === undefined) return { inputs };
-            inputs = mergeWatch(inputs, report.inputs);
-            const path = relative(rootOf(), report.path);
-            if (report.failures.length > 0)
-                return {
-                    inputs,
-                    error: `Pen Icons: ${path} was not written:\n${report.failures.map(failureLine).join("\n")}`,
-                };
-            if (check && report.changed)
-                return {
-                    inputs,
-                    error: `Pen Icons: ${path} is out of date (run pen-icons types).`,
-                };
-            return { inputs };
-        } catch (e) {
-            // a config that fails to load is watched through every file it reached
-            if (e instanceof ConfigError)
-                inputs = mergeWatch(inputs, { files: [...e.dependencies] });
-            return { inputs, error: `Pen Icons: ${describe(e)}` };
-        }
-    }
+    const printNotes = () => core.printNotes();
+    const discoveryInputs = () => core.discoveryInputs();
+    const runGenerate = (watching: boolean) => core.runGenerate(watching);
+    const runDeclaration = (check: boolean) => core.runDeclaration(check);
+    const bundlerRoot = (r: string) => core.bundlerRoot(r);
 
     // ---- Rollup and Vite ----
 
@@ -234,9 +63,6 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
     let vite: ViteDevServer | undefined;
     // the `?url` assets emitted in the current build: reference → pack and bytes
     const emitted = new Map<string, { pack: PackId; source: string }>();
-    // each virtual id's specifier as an import first wrote it, so a failure names what the user wrote
-    const written = new Map<string, string>();
-
     const watchAll = (ctx: { addWatchFile(id: string): void }, inputs: WatchInputs): void => {
         for (const p of [...inputs.files, ...inputs.dirs, ...inputs.missing]) ctx.addWatchFile(p);
     };
@@ -249,15 +75,14 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
         },
         id: string,
     ): Promise<string | undefined> {
-        const of = parsedOf(id);
-        if (of === undefined) return undefined;
-        let served: Served;
+        let served: Served | undefined;
         try {
-            served = await iconServer().load(written.get(id) ?? of.specifier, of.parsed, "esm");
+            served = await core.serve(id);
         } catch (e) {
             if (e instanceof IconLoadError) watchAll(ctx, e.watch);
             throw e;
         }
+        if (served === undefined) return undefined;
         watchAll(ctx, served.watch);
         if ("code" in served) return served.code;
         const { asset } = served;
@@ -267,8 +92,8 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
             return urlModule(JSON.stringify(url), asset.licence, "esm");
         }
         const ref = ctx.emitFile({ type: "asset", name: asset.name, source: asset.source });
-        if (of.parsed.kind !== "barrel")
-            emitted.set(ref, { pack: of.parsed.pack, source: asset.source });
+        const pack = packOfId(id);
+        if (pack !== undefined) emitted.set(ref, { pack, source: asset.source });
         return urlModule(`import.meta.ROLLUP_FILE_URL_${ref}`, asset.licence, "esm");
     }
 
@@ -311,17 +136,12 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
 
     const rollupLike: RollupLikeHooks = {
         resolveId(source) {
-            let parsed: ParsedImport | undefined;
             try {
-                parsed = parseSpecifier(source);
+                return core.resolveImport(source) ?? null;
             } catch (e) {
                 if (e instanceof SpecifierError) this.error(e.message);
                 throw e;
             }
-            if (parsed === undefined) return null;
-            const id = VIRTUAL_PREFIX + moduleKey(parsed);
-            if (!written.has(id)) written.set(id, source);
-            return id;
         },
 
         async load(id) {
@@ -594,7 +414,7 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
 
         async configResolved(config) {
             bundlerRoot(config.root);
-            logger = {
+            core.logger = {
                 info: (line) => config.logger.info(line),
                 warn: (line) => config.logger.warn(line),
                 error: (line) => config.logger.error(line),
@@ -677,22 +497,30 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
         },
     };
 
-    return {
-        name: "pen-icons",
-        enforce: "pre",
-        vite: vitePlugin,
-        rollup: rollupLike,
-    };
+    // the hooks use only what Rollup's own plugin context has too (Vite types it as Rolldown's)
+    return { vite: vitePlugin, rollup: rollupLike as unknown as Partial<RollupPlugin> };
 }
 
 /**
  * The plugin with `base` options under the user's: what `penIcons` is with the defaults, and what `pen-icons/next`
- * builds with its own.
+ * builds with its own. Each bundler gets its own hooks over one core per plugin instance.
  */
 export function createPenIcons(
     base: InternalOptions,
 ): UnpluginInstance<PenIconsOptions | undefined, false> {
-    return createUnplugin<PenIconsOptions | undefined, false>((user) =>
-        penIconsPlugin({ ...base, ...user }),
-    );
+    return createUnplugin<PenIconsOptions | undefined, false>((user, meta): UnpluginOptions => {
+        const core = createPluginCore({ ...base, ...user });
+        const named = { name: "pen-icons", enforce: "pre" as const };
+        switch (meta.framework) {
+            case "webpack":
+            case "rspack":
+                return { ...named, ...webpackLike(core, meta.framework) };
+            case "esbuild":
+                return { ...named, esbuild: esbuildPlugin(core) };
+            case "bun":
+                return { ...named, bun: bunPlugin(core) };
+            default:
+                return { ...named, ...rollupAndVite(core) };
+        }
+    });
 }

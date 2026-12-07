@@ -1,0 +1,7 @@
+{
+    "outDir": "dist",
+    "notice": true,
+    "url": true,
+    "warmCache": true,
+    "checks": ["build-check.mjs", "cache-check.mjs", "watch-check.mjs"]
+}

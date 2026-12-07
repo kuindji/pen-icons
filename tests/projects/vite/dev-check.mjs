@@ -329,10 +329,15 @@ const checks = [
                         read(dir, "pen-icons.d.ts").includes("CustomStar"),
                     );
                     unlinkSync(join(dir, "custom/star.svg"));
-                    await waitFor(
-                        "CustomStar gone from the barrel",
-                        async () => !(await names()).includes("CustomStar"),
-                    );
+                    // until Vite drops the barrel, it may still import the removed icon
+                    await waitFor("CustomStar gone from the barrel", async () => {
+                        try {
+                            return !(await names()).includes("CustomStar");
+                        } catch (e) {
+                            if (String(e).includes('no icon "star"')) return false;
+                            throw e;
+                        }
+                    });
                     await waitFor(
                         "CustomStar gone from the declaration",
                         () => !read(dir, "pen-icons.d.ts").includes("CustomStar"),
