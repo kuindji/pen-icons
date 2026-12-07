@@ -9,3 +9,4 @@ sample-sheet.html
 .expo/
 tests/projects/next/AGENTS.md
 tests/projects/next/.next*/
+dist-pack/
