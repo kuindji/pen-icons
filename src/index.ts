@@ -41,6 +41,7 @@ export {
     type DrawRequest,
     drawIcon,
     importOptionsFor,
+    MARKUP_BUDGET,
     pickDrawing,
     reprefixIds,
     svgDocument,

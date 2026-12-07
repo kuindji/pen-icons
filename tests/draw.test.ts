@@ -4,13 +4,15 @@ import { ConfigError } from "../src/config/errors.js";
 import {
     type DrawRequest,
     drawIcon,
+    MARKUP_BUDGET,
     reprefixIds,
     svgDocument,
     validateSizes,
+    WORK_BUDGET,
 } from "../src/draw.js";
 import { SvgError } from "../src/svg/errors.js";
 import { importSvg } from "../src/svg/import.js";
-import { bindStyle } from "../src/styles/index.js";
+import { type BoundStyle, bindStyle } from "../src/styles/index.js";
 import { penWork } from "../src/styles/pen/render.js";
 import { PEN_DEFAULTS, penForSize } from "../src/styles/pen/style.js";
 
@@ -105,7 +107,10 @@ describe("drawIcon", () => {
                 style: bindStyle("pen", { hatch: { spacing: 0.5, coverage } }),
             });
         tooComplex(() => drawIcon(req(0.55)));
-        expect(drawIcon(req(0)).drawings[0]!.body).toContain("<path");
+        // without hatching the work is within budget (the drawing itself is over the markup budget)
+        const { art } = importSvg(svg, { lineWidth: 1.75 });
+        expect(req(0).style.work(art, undefined)).toBeLessThanOrEqual(WORK_BUDGET);
+        expect((thrown(() => drawIcon(req(0))) as Error).message).toContain("characters");
     });
 });
 
@@ -180,5 +185,34 @@ describe("markup helpers", () => {
         expect(reprefixIds('<clipPath id="p-h0"/><g clip-path="url(#p-h0)"/>', "p", "q$1")).toBe(
             '<clipPath id="q$1-h0"/><g clip-path="url(#q$1-h0)"/>',
         );
+    });
+});
+
+describe("the markup budget", () => {
+    /** A style that draws `k` characters for 1 point of work. */
+    const sized = (k: number): BoundStyle => ({
+        name: "pen",
+        settings: {},
+        lineWidth: 1.75,
+        draw: () => "x".repeat(k),
+        work: () => 1,
+    });
+    test("a body of exactly the budget draws", () => {
+        const icon = drawIcon(request({ style: sized(MARKUP_BUDGET) }));
+        expect(icon.drawings[0]!.body.length).toBe(MARKUP_BUDGET);
+    });
+    test("one character over fails the icon as too complex", () => {
+        const e = thrown(() => drawIcon(request({ style: sized(MARKUP_BUDGET + 1) })));
+        expect(e).toBeInstanceOf(SvgError);
+        expect((e as SvgError).code).toBe("too-complex");
+        expect((e as SvgError).message).toContain("262144");
+        expect((e as SvgError).message).not.toContain(" px");
+    });
+    test("with sizes, the message names the size", () => {
+        const e = thrown(() =>
+            drawIcon(request({ style: sized(MARKUP_BUDGET + 1), sizes: [16, 24] })),
+        );
+        expect((e as SvgError).code).toBe("too-complex");
+        expect((e as SvgError).message).toContain("at 16 px");
     });
 });

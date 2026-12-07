@@ -39,6 +39,9 @@ export interface DrawnIcon {
 /** Points one drawing may take, as the style estimates them. */
 export const WORK_BUDGET = 200_000;
 
+/** Characters one drawing's body may take: droplets, speckles and fibres cannot make files huge. */
+export const MARKUP_BUDGET = 262_144;
+
 const MIN_SIZE = 8;
 const MAX_SIZE = 256;
 
@@ -87,7 +90,13 @@ export function drawIcon(req: DrawRequest): DrawnIcon {
         name: req.name,
         drawings: list.map((size) => {
             const idPrefix = size === undefined ? req.idPrefix : `${req.idPrefix}-${size}`;
-            return { size, idPrefix, body: req.style.draw(art, { seed, size, idPrefix }) };
+            const body = req.style.draw(art, { seed, size, idPrefix });
+            if (body.length > MARKUP_BUDGET)
+                throw new SvgError(
+                    "too-complex",
+                    `its drawing takes ${body.length} characters${size === undefined ? "" : ` at ${size} px`}, over the budget of ${MARKUP_BUDGET}`,
+                );
+            return { size, idPrefix, body };
         }),
     };
 }

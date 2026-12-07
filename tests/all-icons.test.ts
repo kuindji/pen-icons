@@ -1,4 +1,5 @@
-// The sample lists name real icons; and every icon of every pack generates (ALL_ICONS=1: it draws about 8 700).
+// The sample lists name real icons; and every icon of every pack generates (ALL_ICONS=1: it draws about 8 700), and
+// draws in every style within both budgets (`STYLES=<id>[,<id>…]` limits the styles).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -14,7 +15,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { drawIcon } from "../src/draw.js";
 import { componentName } from "../src/generate/names.js";
+import { bindStyle, STYLE_NAMES, type StyleName } from "../src/styles/index.js";
 
 const repo = resolve(import.meta.dir, "..");
 const PACK_DIRS = {
@@ -172,4 +175,68 @@ describe.skipIf(!ALL)("every icon", () => {
         },
         30 * 60_000,
     );
+});
+
+/** The styles `STYLES` lists (all registered when unset). */
+function listedStyles(): StyleName[] {
+    const raw = process.env.STYLES;
+    if (raw === undefined || raw.trim() === "") return [...STYLE_NAMES];
+    return raw.split(",").map((s) => {
+        const id = STYLE_NAMES.find((n) => n === s.trim());
+        if (id === undefined) throw new Error(`STYLES: unknown style ${s}`);
+        return id;
+    });
+}
+
+/** The value at quantile `q` of sorted numbers. */
+const quantile = (sorted: readonly number[], q: number): number =>
+    sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
+
+describe.skipIf(!ALL)("every style", () => {
+    for (const style of ALL ? listedStyles() : [])
+        test(
+            `${style}: every icon of every pack draws within both budgets (sizes 16 and 24)`,
+            () => {
+                const bound = bindStyle(style, {});
+                const failures: string[] = [];
+                for (const pack of PACKS) {
+                    const lengths: number[] = [];
+                    let max = 0,
+                        maxName = "";
+                    const names = packNames(pack);
+                    for (const name of names) {
+                        const svg = readFileSync(
+                            join(repo, PACK_DIRS[pack], `${name}.svg`),
+                            "utf8",
+                        );
+                        try {
+                            const icon = drawIcon({
+                                svg,
+                                pack,
+                                name,
+                                style: bound,
+                                seed: "all",
+                                sizes: [16, 24],
+                                idPrefix: `pi-${pack}-${name}`,
+                            });
+                            for (const d of icon.drawings) {
+                                lengths.push(d.body.length);
+                                if (d.body.length > max) {
+                                    max = d.body.length;
+                                    maxName = name;
+                                }
+                            }
+                        } catch (e) {
+                            failures.push(`${pack}/${name}: ${(e as Error).message}`);
+                        }
+                    }
+                    lengths.sort((a, b) => a - b);
+                    console.log(
+                        `${style} ${pack}: ${names.length} icons, markup median ${quantile(lengths, 0.5)}, p95 ${quantile(lengths, 0.95)}, max ${max} (${maxName})`,
+                    );
+                }
+                expect(failures).toEqual([]);
+            },
+            30 * 60_000,
+        );
 });
