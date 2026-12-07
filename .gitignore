@@ -10,3 +10,6 @@ sample-sheet.html
 tests/projects/next/AGENTS.md
 tests/projects/next/.next*/
 dist-pack/
+sample-sheet-*.html
+spot-sheet-*.html
+style-sheet.html
