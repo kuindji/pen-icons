@@ -388,3 +388,44 @@ describe("importSvg", () => {
         expect(roles(r)).toEqual(["body", "line"]);
     });
 });
+
+describe("filled bodies", () => {
+    const custom = (name: string): string =>
+        readFileSync(new URL(`../fixtures/custom/${name}.svg`, import.meta.url), "utf8");
+    const mixed = svg(
+        '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor"/><rect x="2" y="2" width="8" height="8" fill="currentColor"/>',
+    );
+
+    test("Tabler filled heart: its one body is filled", () => {
+        const { art } = run(tabler("filled/heart"));
+        expect(art.bodies?.length).toBe(1);
+        expect(art.filled).toEqual([0]);
+    });
+    test("custom ring: its body is filled", () => {
+        expect(run(custom("ring")).art.filled).toEqual([0]);
+    });
+    test("Lucide calendar: a stroked body is not filled", () => {
+        expect(run(lucide("calendar")).art.filled).toBeUndefined();
+        expect(run(lucide("calendar"), "all").art.filled).toBeUndefined();
+    });
+    test("indices follow the sorted bodies", () => {
+        const { art } = run(mixed);
+        expect(art.bodies?.length).toBe(2);
+        expect(art.filled).toEqual([1]);
+    });
+    test("hatch none: no bodies, no filled marker", () => {
+        const { art } = run(tabler("filled/heart"), "none");
+        expect(art.bodies).toBeUndefined();
+        expect(art.filled).toBeUndefined();
+        expect(art.fills?.length).toBe(1);
+    });
+    test("hatch by index: a listed fill is a filled body, a listed ring is not", () => {
+        const rect = run(mixed, [1]).art;
+        expect(rect.bodies?.length).toBe(1);
+        expect(rect.filled).toEqual([0]);
+        const circle = run(mixed, [0]).art;
+        expect(circle.bodies?.length).toBe(1);
+        expect(circle.filled).toBeUndefined();
+        expect(circle.fills?.length).toBe(1);
+    });
+});

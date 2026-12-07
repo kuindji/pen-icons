@@ -281,18 +281,18 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
         }
     }
 
-    const bodies: { key: number; shape: Shape }[] = [];
+    const bodies: { key: number; shape: Shape; filled: boolean }[] = [];
     const fills: { key: number; shape: Shape }[] = [];
     regions.forEach((g, n) => {
         if (regionBody[n]) {
-            bodies.push({ key: g.key, shape: g.shape });
+            bodies.push({ key: g.key, shape: g.shape, filled: true });
             for (const s of g.sources) info(s).role = "body";
         } else fills.push({ key: g.key, shape: g.shape });
     });
     candidates.forEach((c, n) => {
         const si = info(c.index);
         if (candidateBody[n]) {
-            bodies.push({ key: c.index, shape: c.ring });
+            bodies.push({ key: c.index, shape: c.ring, filled: false });
             si.role = "body";
         } else {
             lines.push({ key: c.index, line: { pts: c.ring, w: c.w, closed: true } });
@@ -303,7 +303,13 @@ export function importSvg(svgText: string, opts: ImportOptions): ImportResult {
     const sorted = <T extends { key: number }>(items: T[]): T[] =>
         [...items].sort((a, b) => a.key - b.key);
     const art: Art = {};
-    if (bodies.length) art.bodies = sorted(bodies).map((b) => b.shape);
+    if (bodies.length) {
+        const list = sorted(bodies);
+        art.bodies = list.map((b) => b.shape);
+        // indices into the sorted bodies of those that came from a fill
+        const filled = list.flatMap((b, n) => (b.filled ? [n] : []));
+        if (filled.length) art.filled = filled;
+    }
     if (fills.length) art.fills = sorted(fills).map((f) => f.shape);
     if (lines.length) art.lines = sorted(lines).map((l) => l.line);
     if (dots.length) art.dots = sorted(dots).map((d) => d.dot);

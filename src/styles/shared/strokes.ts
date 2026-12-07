@@ -16,9 +16,11 @@ export interface Stroke {
 export function strokesOf(art: Art, width: number): Stroke[] {
     const wk = art.wk ?? 1,
         out: Stroke[] = [];
-    for (const b of art.bodies ?? [])
+    const filled = new Set(art.filled ?? []);
+    (art.bodies ?? []).forEach((b, n) => {
         for (const r of rings(b))
-            out.push({ pts: r, closed: true, w: width * wk, body: true, filled: false });
+            out.push({ pts: r, closed: true, w: width * wk, body: true, filled: filled.has(n) });
+    });
     for (const l of art.lines ?? [])
         out.push({
             pts: l.pts,

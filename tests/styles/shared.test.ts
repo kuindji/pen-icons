@@ -128,3 +128,26 @@ describe("path", () => {
         ).toEqual([-2, -1, 3, 5]);
     });
 });
+
+describe("strokes of filled bodies", () => {
+    test("the importer's filled marker reaches the strokes", async () => {
+        const { readFileSync } = await import("node:fs");
+        const { importSvg } = await import("../../src/svg/import.js");
+        const text = readFileSync(
+            new URL("../../node_modules/@tabler/icons/icons/filled/heart.svg", import.meta.url),
+            "utf8",
+        );
+        const strokes = strokesOf(importSvg(text, { lineWidth: 1.75 }).art, 1.75);
+        expect(strokes.length).toBeGreaterThan(0);
+        expect(strokes.every((s) => s.body && s.filled)).toBe(true);
+    });
+    test("only the listed bodies are filled", () => {
+        const sq: P[] = [
+            [0, 0],
+            [4, 0],
+            [4, 4],
+        ];
+        const s = strokesOf({ bodies: [sq, sq], filled: [1] }, 2);
+        expect(s.map((x) => x.filled)).toEqual([false, true]);
+    });
+});

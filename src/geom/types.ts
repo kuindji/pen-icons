@@ -21,6 +21,11 @@ export interface Art {
     /** Regions erased from this art before `over` is drawn on top (a badge on a person). */
     clear?: P[][];
     over?: Art;
+    /**
+     * Indices into `bodies` (ascending) of the bodies that came from a filled region; absent when none. Solid in every
+     * style but Pen (which hatches them as before) and Neon.
+     */
+    filled?: number[];
     /** Line-width factor for this level (a scaled-down badge keeps its strokes proportionate). */
     wk?: number;
     /**
