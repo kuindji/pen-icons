@@ -27,7 +27,7 @@ export interface InternalOptions extends PenIconsOptions {
         emitName: string;
         publicUrlExpression: string;
     };
-    /** Receives the packs of each emitted compilation, instead of the plugin emitting the notice (Next). */
+    /** Receives the packs of each compilation emitted without errors, instead of the plugin emitting the notice (Next). */
     onPacks?: (compilerName: string | undefined, packs: PackId[]) => void | Promise<void>;
     /** The config lookup root, instead of the bundler's. */
     root?: string;

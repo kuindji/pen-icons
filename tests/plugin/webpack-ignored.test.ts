@@ -15,6 +15,10 @@ describe("withIgnored", () => {
         expect(test("/app/pen-icons.d.ts")).toBe(true);
         expect(test("/app/.pen-icons-0a1b.tmp")).toBe(true);
         expect(test("/app/src/index.js")).toBe(false);
+        // watchpack tests a RegExp on the path with forward slashes, Windows paths included
+        expect(
+            (withIgnored(/\/node_modules\//, own) as typeof test)("C:\\app\\node_modules\\a.js"),
+        ).toBe(true);
     });
 
     test("a function keeps answering for its own paths", () => {

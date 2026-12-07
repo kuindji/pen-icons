@@ -4,7 +4,6 @@
 // there. Mode B, the declaration file and the dev-time watcher run once per build or dev server, in the first config
 // run of its process tree. Typed with Next's types only (`import type`: nothing of `next` loads at runtime).
 
-import { lstat, readdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
@@ -14,11 +13,17 @@ import { NOTICE_ASSET, NOTICE_HEADER } from "./generate/outputs.js";
 import { checkConfiguredIcons, failureLine, openConfiguredPacks } from "./generate/run.js";
 import { applyOwnedFile, OutputError, removeOwnedFile } from "./generate/write.js";
 import { packageLookup } from "./packs/index.js";
-import { PACK_IDS, type PackId } from "./packs/ids.js";
-import { defaultCacheDir, makeCacheFolder, writeCacheFile } from "./plugin/cache.js";
-import { collision, createPluginCore, describe, escapeRegExp } from "./plugin/core.js";
+import { defaultCacheDir, writeCacheFile } from "./plugin/cache.js";
+import { collision, createPluginCore, describe } from "./plugin/core.js";
 import { createPenIcons } from "./plugin/internal.js";
 import { barrelModule } from "./plugin/modules.js";
+import {
+    cacheModulePattern,
+    noticeRoot,
+    readRecords,
+    removeRecords,
+    writeRecord,
+} from "./plugin/next-parts.js";
 import type { PenIconsOptions } from "./plugin/options.js";
 import { serialRunner } from "./plugin/serial.js";
 import { createIconServer, IconLoadError, type IconServer } from "./plugin/server.js";
@@ -199,28 +204,9 @@ const recordFolder = (options: PenIconsNextOptions, projectDir: string, token: s
     return { folder: join(dir, `next-notice-${token}`), base };
 };
 
-/** Writes one compiler's packs into the build's record folder, as `<compiler name>.json`. */
-async function writeRecord(
-    options: PenIconsNextOptions,
-    projectDir: string,
-    token: string,
-    compiler: string | undefined,
-    packs: readonly PackId[],
-): Promise<void> {
-    const { folder, base } = recordFolder(options, projectDir, token);
-    await makeCacheFolder(base, folder);
-    const target = join(folder, `${compiler ?? "compiler"}.json`);
-    const s = await lstat(target).catch(() => undefined);
-    if (s !== undefined && !s.isFile())
-        throw new Error(`Pen Icons: ${target} exists and is not a file`);
-    await writeFile(target, JSON.stringify(packs));
-}
-
-const isPackId = (v: unknown): v is PackId => PACK_IDS.some((p) => p === v);
-
 /**
  * After every compiler succeeded: the union of the build's records rendered into `<distDir>/static/` (an empty union
- * removes an owned notice there); then the record folder is removed (its record files only).
+ * removes an owned notice there); then the record files read are removed, and the folder when it is left empty.
  */
 async function publishNotice(
     root: string,
@@ -229,40 +215,22 @@ async function publishNotice(
     meta: { projectDir: string; distDir: string },
 ): Promise<void> {
     const { folder } = recordFolder(options, meta.projectDir, token);
-    let names: string[] = [];
+    const { packs, files } = await readRecords(folder);
     try {
-        names = (await readdir(folder)).filter((n) => n.endsWith(".json"));
-    } catch (e) {
-        if (!(e instanceof Error && "code" in e && e.code === "ENOENT")) throw e;
-    }
-    try {
-        const packs = new Set<PackId>();
-        for (const name of names) {
-            const list: unknown = JSON.parse(await readFile(join(folder, name), "utf8"));
-            if (Array.isArray(list)) for (const p of list) if (isPackId(p)) packs.add(p);
-        }
         const target = join(meta.distDir, "static", NOTICE_ASSET);
         const text =
-            packs.size === 0
-                ? undefined
-                : await serverFor(root, options.config).noticeFor([...packs]);
+            packs.length === 0 ? undefined : await serverFor(root, options.config).noticeFor(packs);
+        const from = noticeRoot(meta.projectDir, meta.distDir);
         try {
-            if (text === undefined) await removeOwnedFile(meta.distDir, target, NOTICE_HEADER);
-            else
-                await applyOwnedFile(meta.distDir, target, text, {
-                    check: false,
-                    header: NOTICE_HEADER,
-                });
+            if (text === undefined) await removeOwnedFile(from, target, NOTICE_HEADER);
+            else await applyOwnedFile(from, target, text, { check: false, header: NOTICE_HEADER });
         } catch (e) {
             if (e instanceof OutputError)
                 throw new Error(collision(target, "exists and was not written by Pen Icons"));
             throw e;
         }
     } finally {
-        if (process.env[KEEP_ENV] !== "1") {
-            for (const name of names) await unlink(join(folder, name)).catch(() => undefined);
-            await rmdir(folder).catch(() => undefined);
-        }
+        if (process.env[KEEP_ENV] !== "1") await removeRecords(folder, files);
     }
 }
 
@@ -277,9 +245,14 @@ function withWebpack(
     const token = dev ? undefined : process.env[BUILD_ENV];
     const config: NextConfig = {
         ...user,
-        webpack(webpackConfig: WebpackConfigLike, ctx: WebpackContext): WebpackConfigLike {
+        webpack(
+            this: NextConfig,
+            webpackConfig: WebpackConfigLike,
+            ctx: WebpackContext,
+        ): WebpackConfigLike {
             const out: WebpackConfigLike =
-                typeof own === "function" ? own(webpackConfig, ctx) : webpackConfig;
+                // Next calls it as a method of the config
+                typeof own === "function" ? own.call(this, webpackConfig, ctx) : webpackConfig;
             const client = !ctx.isServer;
             // where Next's image loader puts its files: the client's static/media, reached from a server compiler's
             // output folder (`server/chunks` in a production build, `server` in dev and for edge)
@@ -303,8 +276,10 @@ function withWebpack(
                 onPacks:
                     token === undefined
                         ? () => undefined
-                        : (compiler, packs) =>
-                              writeRecord(options, ctx.dir, token, compiler, packs),
+                        : (compiler, packs) => {
+                              const { folder, base } = recordFolder(options, ctx.dir, token);
+                              return writeRecord(base, folder, compiler, packs);
+                          },
             }).webpack();
             out.plugins = [...(out.plugins ?? []), plugin];
             return out;
@@ -329,9 +304,12 @@ type TurbopackOptions = NonNullable<NextConfig["turbopack"]>;
 type TurbopackRules = NonNullable<TurbopackOptions["rules"]>;
 type TurbopackRule = Extract<TurbopackRules[string], unknown[]>[number];
 
-/** A module that throws `message` when evaluated (an icon Next's dev server cannot serve). */
+/**
+ * A module that throws `message` when evaluated (an icon Next's dev server cannot serve). It has the default export
+ * a served module has, so an import links and reaches the throw.
+ */
 const errorModule = (message: string): string =>
-    `/*! Pen Icons https://pen-icons.bearingkind.com: this icon failed */\nthrow new Error(${JSON.stringify(message)});\n`;
+    `/*! Pen Icons https://pen-icons.bearingkind.com: this icon failed */\nthrow new Error(${JSON.stringify(message)});\nexport default undefined;\n`;
 
 /** An alias target: the file relative to Next's project directory, as Turbopack wants it. */
 function aliasTarget(projectDir: string, file: string): string {
@@ -340,25 +318,14 @@ function aliasTarget(projectDir: string, file: string): string {
 }
 
 /** The rule failing any request with a query that reaches a cache module (Turbopack keeps it on an alias target). */
-function queryRule(
+const queryRule = (
     projectDir: string,
     cacheDir: string,
     files: Record<string, string>,
-): TurbopackRule {
-    const parts = relative(projectDir, cacheDir)
-        .split(sep)
-        .filter((p) => p !== ".." && p !== "");
-    const folder = parts.map(escapeRegExp).join("[\\\\/]");
-    return {
-        condition: {
-            all: [
-                { path: new RegExp(`(?:^|[\\\\/])${folder}[\\\\/][0-9a-f]{16}\\.mjs$`) },
-                { query: /./ },
-            ],
-        },
-        loaders: [{ loader: QUERY_LOADER, options: { files } }],
-    };
-}
+): TurbopackRule => ({
+    condition: { all: [{ path: cacheModulePattern(projectDir, cacheDir) }, { query: /./ }] },
+    loaders: [{ loader: QUERY_LOADER, options: { files } }],
+});
 
 /**
  * The listed icons drawn into the cache folder for Turbopack: each icon's `react`, `react-native` (when

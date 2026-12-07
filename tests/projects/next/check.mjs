@@ -269,7 +269,14 @@ const noticeOf = (dist, base = project) => {
 function noticeHas(dist, packs, base = project) {
     const text = noticeOf(dist, base);
     ok(text !== undefined, `${dist}/static/pen-icons-NOTICE.md is missing`);
-    for (const p of packs) ok(text.includes(`## ${p}`), `the notice in ${dist} has no ## ${p}`);
+    const sections = text
+        .split("\n")
+        .filter((l) => l.startsWith("## "))
+        .map((l) => l.slice(3));
+    ok(
+        JSON.stringify(sections) === JSON.stringify(packs),
+        `the notice in ${dist} has the sections ${sections.join(", ")}, not ${packs.join(", ")}`,
+    );
 }
 
 /** The record folders `pen-icons/next` left in a cache folder. */
@@ -322,10 +329,10 @@ function checkWebpackOutput(dist) {
 }
 
 /** `next start` on a webpack build: the page's image (imported only by the Server Component) is the asset. */
-async function checkAsset(dist, nextConfig, base = "") {
+async function checkAsset(dist, nextConfig, base = "", options = undefined) {
     await withServer(
         ["start"],
-        { dist, nextConfig },
+        { dist, nextConfig, options },
         async (s) => {
             const page = await pageWhen(s, base === "" ? "/" : base, "the page");
             const src = casesOf(page).url;
@@ -408,7 +415,8 @@ const webpackBuild = async () => {
         ok(generated !== "absent", "mode B wrote nothing");
         renameSync(join(project, "pen-icons.config.ts"), join(project, "config.away"));
         try {
-            await checkAsset(dist);
+            // with the build's own options: next start does no Pen Icons work whatever they are
+            await checkAsset(dist, undefined, "", { generate: true });
         } finally {
             renameSync(join(project, "config.away"), join(project, "pen-icons.config.ts"));
         }
@@ -439,7 +447,7 @@ const noticeRecords = async () => {
         const records = Object.fromEntries(
             readdirSync(join(cacheDir, folder)).map((n) => [
                 n,
-                JSON.parse(readFileSync(join(cacheDir, folder, n), "utf8")),
+                JSON.parse(readFileSync(join(cacheDir, folder, n), "utf8")).packs,
             ]),
         );
         ok(
@@ -480,6 +488,10 @@ const noticeLifecycle = async () => {
     );
     mustFail("a webpack build importing a missing module", dist, opts, "missing-module");
     ok(noticeOf(dist) === notice, "a failed build changed the notice");
+    ok(
+        recordFolders(join(project, "node_modules/.cache/pen-icons")).length === 0,
+        "a failed build left a notice record",
+    );
     pageSource("export default function Page() {\n    return <p>no icons</p>;\n}\n");
     mustBuild("a webpack build without icons", dist, opts);
     ok(noticeOf(dist) === undefined, "a build without icons left the notice");
@@ -518,12 +530,16 @@ const brokenIcons = async () => {
             {},
             "custom/bell-broken.svg",
         );
-        await devStartsDespite("a broken icon", "custom/bell-broken.svg");
+        await devStartsDespite(
+            "a broken icon",
+            "custom/bell-broken.svg",
+            pageUsing('import Bell from "pen-icons/react/custom/bell-broken";', "<Bell />"),
+        );
     });
 };
 
 /** `next dev` (Turbopack) with a problem in the config: it prints `message`, and a Lucide-only page renders. */
-async function devStartsDespite(what, message) {
+async function devStartsDespite(what, message, broken) {
     pageSource(LUCIDE_PAGE);
     await withServer(["dev"], { dist: ".next-dev-broken" }, async (s) => {
         const html = await pageWhen(s, "/", `the page with ${what}`, (h) =>
@@ -536,8 +552,26 @@ async function devStartsDespite(what, message) {
             s.output().includes(message),
             `with ${what}: next dev did not print ${JSON.stringify(message)}`,
         );
+        // a page using the failing icon fails with its message; the healthy page then renders again
+        pageSource(broken);
+        await waitFor(
+            `with ${what}: a page using the failing icon to fail`,
+            async () => {
+                const r = await s.get("/");
+                return r !== undefined && r.status === 500 && r.text.includes(message);
+            },
+            60_000,
+        );
+        pageSource(LUCIDE_PAGE);
+        await pageWhen(s, "/", `with ${what}: the healthy page again`, (h) =>
+            h.includes(CALENDAR_PATH),
+        );
     });
 }
+
+/** A page with `importLine` rendering `element`. */
+const pageUsing = (importLine, element) =>
+    `${importLine}\nexport default function Page() {\n    return <div>${element}</div>;\n}\n`;
 
 const devMissingPack = async () => {
     const config = { ...shared, icons: { ...shared.icons, tabler: ["home"] } };
@@ -545,7 +579,11 @@ const devMissingPack = async () => {
     await scenario({ config }, async () => {
         renameSync(tabler, join(project, "node_modules/.tabler-away"));
         try {
-            await devStartsDespite("@tabler/icons missing", "@tabler/icons");
+            await devStartsDespite(
+                "@tabler/icons missing",
+                "@tabler/icons",
+                pageUsing('import Home from "pen-icons/react/tabler/home";', "<Home />"),
+            );
         } finally {
             renameSync(join(project, "node_modules/.tabler-away"), tabler);
         }
@@ -555,7 +593,11 @@ const devMissingPack = async () => {
 const devCollision = async () => {
     const config = { ...shared, icons: { ...shared.icons, custom: ["ring", "a-b", "a_b"] } };
     await scenario({ config, files: { "custom/a-b.svg": RING, "custom/a_b.svg": RING } }, () =>
-        devStartsDespite("two icons named CustomAB", "collides"),
+        devStartsDespite(
+            "two icons named CustomAB",
+            "collides",
+            pageUsing('import { CustomAB } from "pen-icons/react";', "<CustomAB />"),
+        ),
     );
 };
 
@@ -654,6 +696,8 @@ const devWebpackCheck = async () => {
                 await pageWhen(s, "/", "the page", (h) => h.includes("<svg"));
                 const atStart = linesWith(s.output(), drift);
                 ok(atStart === 1, `the drift message was printed ${atStart} times at start`);
+                for (const path of ["pen-icons.d.ts", "generated/react/lucide/calendar.tsx"])
+                    ok(s.output().includes(`differs: ${path}`), `the drift message misses ${path}`);
                 writeConfig(project, { ...config, seed: "projects-3" });
                 await waitFor(
                     "the drift message after an edit",

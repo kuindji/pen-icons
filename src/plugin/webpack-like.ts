@@ -183,7 +183,8 @@ export function withIgnored(user: unknown, own: OwnOutputs): unknown {
         };
         const userTest: (...args: unknown[]) => unknown =
             user instanceof RegExp
-                ? (path) => typeof path === "string" && user.test(path)
+                ? // tested as watchpack tests a RegExp: on the path with forward slashes
+                  (path) => typeof path === "string" && user.test(slashes(path))
                 : (user as (...args: unknown[]) => unknown);
         return (path: string, ...rest: unknown[]) =>
             ownTest(path) || userTest(path, ...rest) === true;
@@ -449,7 +450,9 @@ export function webpackLike(
         );
         compiler.hooks.afterEmit.tapPromise(NAME, async (c) => {
             if (options.onPacks !== undefined) {
-                await options.onPacks(compiler.name, packsOf.get(c) ?? []);
+                // a compilation emitted with errors (Next's production default) records nothing
+                if (c.errors.length === 0)
+                    await options.onPacks(compiler.name, packsOf.get(c) ?? []);
                 return;
             }
             const outDir = c.outputOptions.path;
