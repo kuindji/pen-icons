@@ -452,7 +452,9 @@ been seen on a device (clip paths with holes are the risk; tests can only
 type-check that target): the generated React Native component for the
 `ring` fixture (`tests/fixtures/custom/ring.svg`, a filled circle with a
 hole) must show the hole empty and hatching only on the ring, matching its
-SVG output.
+SVG output. Seen on an iPhone 15 Pro on 2026-12-07 (Pen, Release build of
+the device fixture `tests/device/`): hole empty, hatching only on the ring,
+matching the comparison sheet.
 
 ## Left to the builder
 
