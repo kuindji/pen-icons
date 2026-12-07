@@ -36,7 +36,14 @@ export {
     openConfiguredPacks,
 } from "./generate/run.js";
 export {
+    declarationTargets,
+    type TypesOptions,
+    type TypesReport,
+    writeTypes,
+} from "./generate/types-file.js";
+export {
     applyOutputs,
+    applyOwnedFile,
     type ApplyResult,
     OutputError,
     type OutputErrorReason,

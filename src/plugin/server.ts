@@ -33,6 +33,9 @@ import {
     svgModule,
 } from "./modules.js";
 import { type ComponentTarget, moduleKey, type ParsedImport } from "./specifier.js";
+import { mergeWatch, type WatchInputs } from "./watch.js";
+
+export type { WatchInputs } from "./watch.js";
 
 export interface IconServerOptions {
     /** The bundler's root: the config is looked up here. */
@@ -48,16 +51,6 @@ export interface IconServerOptions {
     revalidate?: boolean;
     /** Reads an icon's SVG; default `pack.read(name)`. For tests. */
     read?: (pack: Pack, name: string) => Promise<string>;
-}
-
-/**
- * The paths a served module depends on (absolute). `dirs` are watched for their listing; `missing` are paths whose
- * appearance would change the result.
- */
-export interface WatchInputs {
-    files: string[];
-    dirs: string[];
-    missing: string[];
 }
 
 /** A served module, or (for `svg` with `url`) the asset whose URL the adapter's module exports. */
@@ -105,19 +98,6 @@ async function stampOf(path: string): Promise<string> {
     } catch {
         return "absent";
     }
-}
-
-/** Watch inputs with every list de-duplicated. */
-function mergeWatch(...parts: Partial<WatchInputs>[]): WatchInputs {
-    const files = new Set<string>();
-    const dirs = new Set<string>();
-    const missing = new Set<string>();
-    for (const p of parts) {
-        for (const f of p.files ?? []) files.add(f);
-        for (const d of p.dirs ?? []) dirs.add(d);
-        for (const m of p.missing ?? []) missing.add(m);
-    }
-    return { files: [...files], dirs: [...dirs], missing: [...missing] };
 }
 
 /**

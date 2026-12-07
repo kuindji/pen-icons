@@ -45,12 +45,15 @@ export {
     validateSizes,
     WORK_BUDGET,
 } from "./draw.js";
+export { DECLARATION_HEADER, declarationFile } from "./generate/declaration.js";
 export { drawRequestFor } from "./generate/request.js";
 export { componentName, findCollisions } from "./generate/names.js";
 export {
     buildOutputs,
     MANIFEST_FILE,
+    NOTICE_ASSET,
     NOTICE_FILE,
+    noticeText,
     type OutputContext,
 } from "./generate/outputs.js";
 export {

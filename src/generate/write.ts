@@ -12,7 +12,7 @@ import {
     unlink,
     writeFile,
 } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { MANIFEST_FILE, NOTICE_FILE } from "./outputs.js";
 import { HEADER_TEXT } from "./targets.js";
 
@@ -380,4 +380,67 @@ export async function applyOutputs(
     for (const path of p.removes) await unlink(join(dir, path));
     if (manifest !== undefined) await write(manifest);
     return result;
+}
+
+/**
+ * Writes one file the tools own outside `out.dir` (the declaration file, the notice) when it is absent or differs;
+ * true when it does (with `check`, nothing is written). `path` must be inside `root`; neither it nor any existing
+ * folder between `root` and it may be a symlink; an existing file is replaced only when its first line is `header`,
+ * the line the writer puts first. An OutputError means nothing was written.
+ */
+export async function applyOwnedFile(
+    root: string,
+    path: string,
+    content: string,
+    opts: { check: boolean; header: string },
+): Promise<boolean> {
+    const base = resolve(root);
+    const target = resolve(base, path);
+    const rel = relative(base, target);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+        throw new OutputError(target, "outside", `${target} is not inside ${base}`);
+    const segments = rel.split(sep);
+    let at = base;
+    let existing: Stats | undefined;
+    for (let i = 0; i < segments.length; i++) {
+        at = join(at, segments[i] ?? "");
+        const s = await lstatOrUndefined(at);
+        if (s === undefined) break;
+        if (s.isSymbolicLink())
+            throw new OutputError(
+                target,
+                "symlink",
+                `${target}: ${at} is a symlink; Pen Icons never writes through one`,
+            );
+        const last = i === segments.length - 1;
+        if (!last && !s.isDirectory())
+            throw new OutputError(target, "not-a-file", `${target}: ${at} is not a directory`);
+        if (last) {
+            if (!s.isFile())
+                throw new OutputError(target, "not-a-file", `${target} exists and is not a file`);
+            existing = s;
+        }
+    }
+    if (existing !== undefined) {
+        const current = await readFile(target, "utf8");
+        const nl = current.indexOf("\n");
+        if ((nl < 0 ? current : current.slice(0, nl)) !== opts.header)
+            throw new OutputError(
+                target,
+                "unmanaged",
+                `${target} exists and was not written by Pen Icons; move it away or choose another path`,
+            );
+        if (current === content) return false;
+    }
+    if (opts.check) return true;
+    await mkdir(dirname(target), { recursive: true });
+    const temp = tempName(target);
+    await writeFile(temp, content, { flag: "wx" });
+    try {
+        await rename(temp, target);
+    } catch (e) {
+        await unlink(temp).catch(() => undefined);
+        throw e;
+    }
+    return true;
 }

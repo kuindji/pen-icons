@@ -149,6 +149,68 @@ describe("main", () => {
         expect((await run(["generate", "--check"], dir)).code).toBe(0);
     });
 
+    test("generate --check names a stale declaration file", async () => {
+        const dir = project({ "pen-icons.config.json": GOOD });
+        const first = await run(["generate"], dir);
+        expect(first.code).toBe(0);
+        expect(first.out).toContain("pen-icons.d.ts written");
+        writeFileSync(
+            join(dir, "pen-icons.config.json"),
+            JSON.stringify({
+                icons: { lucide: ["calendar", "settings"] },
+                out: { dir: "icons", targets: ["svg"] },
+            }),
+        );
+        const r = await run(["generate", "--check"], dir);
+        expect(r.code).toBe(1);
+        expect(r.out).toContain("  differs: pen-icons.d.ts");
+    });
+
+    test("types writes the declaration beside the config; --check exits 1 when stale", async () => {
+        const dir = project({
+            "pen-icons.config.json": JSON.stringify({ icons: { lucide: ["calendar"] } }),
+        });
+        const stale = await run(["types", "--check"], dir);
+        expect(stale.code).toBe(1);
+        expect(stale.out).toContain("  differs: pen-icons.d.ts");
+        expect(existsSync(join(dir, "pen-icons.d.ts"))).toBe(false);
+        const r = await run(["types"], dir);
+        expect(r.code).toBe(0);
+        expect(r.first).toBe(BRAND_LINE);
+        expect(r.out).toContain("pen-icons.d.ts written");
+        expect(readFileSync(join(dir, "pen-icons.d.ts"), "utf8")).toContain(
+            "export const LucideCalendar: PenIcon;",
+        );
+        expect(existsSync(join(dir, "icons"))).toBe(false);
+        const current = await run(["types", "--check"], dir);
+        expect(current.code).toBe(0);
+        expect(current.out).toContain("pen-icons.d.ts up to date");
+    });
+
+    test("types: without icons exit 2; types false does nothing; a collision exits 1", async () => {
+        const none = project({ "pen-icons.config.json": "{}" });
+        const r = await run(["types"], none);
+        expect(r.code).toBe(2);
+        expect(r.err.join("\n")).toContain("icons: is required for types");
+        const off = project({
+            "pen-icons.config.json": JSON.stringify({
+                icons: { lucide: ["calendar"] },
+                types: false,
+            }),
+        });
+        const o = await run(["types"], off);
+        expect(o.code).toBe(0);
+        expect(o.out.join("\n")).toContain("No declaration file is configured");
+        expect(existsSync(join(off, "pen-icons.d.ts"))).toBe(false);
+        const clash = project({
+            "pen-icons.config.json": JSON.stringify({ icons: { lucide: ["a-b", "a_b"] } }),
+        });
+        const c = await run(["types"], clash);
+        expect(c.code).toBe(1);
+        expect(c.err.some((l) => l.startsWith("lucide/a-b: "))).toBe(true);
+        expect(existsSync(join(clash, "pen-icons.d.ts"))).toBe(false);
+    });
+
     test("generate prints each failure and exits 1", async () => {
         const dir = project({
             "pen-icons.config.json": JSON.stringify({

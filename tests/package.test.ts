@@ -388,6 +388,7 @@ process.stdout.write(JSON.stringify(out));
 // the plugins' core modules, which the main entry does not export
 import { iconModule, licenceComment } from "./node_modules/pen-icons/dist/plugin/modules.js";
 import { moduleKey, parseSpecifier } from "./node_modules/pen-icons/dist/plugin/specifier.js";
+import { declarationFile } from "./node_modules/pen-icons/dist/generate/declaration.js";
 
 const inputs = globalThis.inputs;
 const draw = (pack, name, svg, sizes) =>
@@ -407,6 +408,9 @@ globalThis.result = {
         format: "esm",
         licence: licenceComment("lucide", { npm: "lucide-static", version: "1", spdx: "ISC" }),
     }).startsWith("/*! lucide icon via lucide-static@1 (ISC)"),
+    declaration: declarationFile([{ pack: "lucide", name: "calendar" }], ["react"]).includes(
+        "export const LucideCalendar: PenIcon;",
+    ),
 };
 `,
         );
@@ -432,6 +436,7 @@ globalThis.result = {
         expect(inputPaths).toContain("node_modules/pen-icons/dist/index.js");
         expect(inputPaths).toContain("node_modules/pen-icons/dist/plugin/modules.js");
         expect(inputPaths).toContain("node_modules/pen-icons/dist/plugin/specifier.js");
+        expect(inputPaths).toContain("node_modules/pen-icons/dist/generate/declaration.js");
         expect(inputPaths.filter((p) => p.startsWith("node:"))).toEqual([]);
         const nodeImports = Object.values(meta.inputs)
             .flatMap((i) => i.imports ?? [])
@@ -463,6 +468,7 @@ process.stdout.write(JSON.stringify(context.result));
             roundTrip: true,
             key: "svg/lucide/calendar?size=16&url",
             module: true,
+            declaration: true,
         });
     }, 120_000);
 });

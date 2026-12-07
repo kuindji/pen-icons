@@ -1,7 +1,7 @@
 // `pen-icons generate`: load the config, draw every listed icon, write the outputs all or nothing (Node).
 
 import { relative, resolve, sep } from "node:path";
-import { inConfigFile, loadConfig } from "../config/load.js";
+import { declarationPath, inConfigFile, loadConfig } from "../config/load.js";
 import {
     type IconLists,
     type ResolvedConfig,
@@ -11,11 +11,14 @@ import {
 import { type DrawnIcon, drawIcon } from "../draw.js";
 import { openPack, type Pack } from "../packs/index.js";
 import { PACK_IDS, type PackId } from "../packs/ids.js";
+import { mergeWatch, type WatchInputs } from "../plugin/watch.js";
 import { PACKAGE_VERSION } from "../version.js";
+import { DECLARATION_HEADER, declarationFile } from "./declaration.js";
 import { buildOutputs, type OutputContext } from "./outputs.js";
 import { findCollisions } from "./names.js";
+import { configInputs, declarationTargets } from "./project.js";
 import { drawRequestFor } from "./request.js";
-import { applyOutputs, MAX_NAME_BYTES, OutputError } from "./write.js";
+import { applyOutputs, applyOwnedFile, MAX_NAME_BYTES, OutputError } from "./write.js";
 
 export type Failure =
     | { kind: "icon"; pack: PackId; name: string; message: string }
@@ -33,6 +36,11 @@ export interface GenerateReport {
     configPath: string;
     /** One-line notes about the config, to print once (see LoadedConfig). */
     notes: string[];
+    /** The barrel's declaration file (absolute) and whether it was written (with `check`, differs); undefined when
+     * none is configured or `declaration` is "skip". */
+    declaration: { path: string; changed: boolean } | undefined;
+    /** The config file, its dependencies and every custom SVG read or tried; the custom folder. Filled on failure. */
+    inputs: WatchInputs;
 }
 
 export interface GenerateOptions {
@@ -41,6 +49,9 @@ export interface GenerateOptions {
     configPath?: string;
     /** Write nothing; report what differs. */
     check: boolean;
+    /** The declaration file: written after the outputs, only checked, or left alone. Default "write" ("check" with
+     * `check`). */
+    declaration?: "write" | "check" | "skip";
 }
 
 /** A failure as one line: `<pack>/<name>: …`, `<pack>: …` or `<path>: …`. */
@@ -187,6 +198,14 @@ export function inSource(pack: Pack, name: string, baseDir: string, message: str
 export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
     const loaded = await loadConfig(opts.cwd, opts.configPath);
     const config = inConfigFile(loaded.path, () => requireForGenerate(loaded.config));
+    const mode = opts.declaration ?? (opts.check ? "check" : "write");
+    const declaration = mode === "skip" ? undefined : declarationPath(loaded);
+    const declTargets = declaration === undefined ? [] : declarationTargets(loaded.baseDir);
+    const customDir =
+        config.customDir === undefined ? undefined : resolve(loaded.baseDir, config.customDir);
+    const fromConfig = await configInputs(opts.cwd, opts.configPath, loaded.dependencies);
+    // every custom SVG read or tried
+    const read: string[] = [];
     const { packs, wanted, failures } = await openConfiguredPacks(
         config,
         config.icons,
@@ -195,7 +214,12 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
     const checked = checkConfiguredIcons(
         config,
         { packs, wanted },
-        { targets: config.out.targets, components: false, strayOverrides: true },
+        {
+            targets: config.out.targets,
+            // the declaration names every icon's component, whatever out.targets is
+            components: declTargets.length > 0,
+            strayOverrides: true,
+        },
     );
     failures.push(...checked.stray);
     const icons: DrawnIcon[] = [];
@@ -207,6 +231,7 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         }
         const pack = packs.get(w.pack);
         if (pack === undefined) continue;
+        if (w.pack === "custom") read.push(pack.file(w.name));
         let svg: string;
         try {
             svg = await pack.read(w.name);
@@ -237,7 +262,31 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         failures,
         configPath: loaded.path,
         notes: loaded.notes,
+        declaration: undefined,
+        inputs: mergeWatch(fromConfig, {
+            files: read,
+            dirs: customDir === undefined ? [] : [customDir],
+        }),
     };
+    const outputFailure = (e: unknown): void => {
+        if (!(e instanceof OutputError)) throw e;
+        failures.push({ kind: "output", path: e.path, reason: e.reason, message: e.message });
+    };
+    const declared = declaration === undefined ? undefined : declarationFile(wanted, declTargets);
+    const header = { check: true, header: DECLARATION_HEADER };
+    let declarationDiffers = false;
+    try {
+        // before anything is written: a declaration that cannot be written stops the whole run
+        if (declaration !== undefined && declared !== undefined)
+            declarationDiffers = await applyOwnedFile(
+                loaded.baseDir,
+                declaration,
+                declared,
+                header,
+            );
+    } catch (e) {
+        outputFailure(e);
+    }
     try {
         // with failures, only the preflight runs, so output problems are reported alongside
         const result = await applyOutputs(outDir, buildOutputs(icons, ctx), {
@@ -245,8 +294,17 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         });
         if (failures.length === 0) Object.assign(report, result);
     } catch (e) {
-        if (!(e instanceof OutputError)) throw e;
-        failures.push({ kind: "output", path: e.path, reason: e.reason, message: e.message });
+        outputFailure(e);
     }
+    if (failures.length > 0 || declaration === undefined || declared === undefined) return report;
+    if (mode === "write" && !opts.check)
+        report.declaration = {
+            path: declaration,
+            changed: await applyOwnedFile(loaded.baseDir, declaration, declared, {
+                check: false,
+                header: DECLARATION_HEADER,
+            }),
+        };
+    else report.declaration = { path: declaration, changed: declarationDiffers };
     return report;
 }

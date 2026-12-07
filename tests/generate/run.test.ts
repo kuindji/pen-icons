@@ -159,11 +159,13 @@ describe("generate", () => {
         expect(existsSync(join(dir, "icons"))).toBe(false);
     });
 
-    test("a-b and a_b: both written for svg, both failing for react", async () => {
+    test("a-b and a_b: both written for svg (without a declaration), both failing for react", async () => {
+        // a declaration names components, so it would make the svg run fail too (tests/generate/declaration.test.ts)
         const dir = project({
             icons: { custom: ["a-b", "a_b"] },
             custom: { dir: "src-icons" },
             out: { dir: "icons", targets: ["svg"] },
+            types: false,
         });
         mkdirSync(join(dir, "src-icons"));
         writeFileSync(join(dir, "src-icons/a-b.svg"), BOX_SVG);
