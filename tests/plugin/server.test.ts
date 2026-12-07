@@ -355,6 +355,41 @@ console.log(JSON.stringify(logs));
         expect(code(await load(s, "pen-icons/react/custom/ring"))).toBe(second);
     });
 
+    test("an edited custom SVG is drawn once when several targets load it at once", async () => {
+        const app = workspace({ custom: { dir: "icons-src" } });
+        let reads = 0;
+        const s = server(app, {
+            read: async (pack, name) => {
+                reads++;
+                return pack.read(name);
+            },
+        });
+        const specs = [
+            "pen-icons/react/custom/ring",
+            "pen-icons/react-native/custom/ring",
+            "pen-icons/svg/custom/ring",
+        ];
+        const all = (): Promise<Served[]> =>
+            Promise.all(
+                // many at once, so that several find the stale drawing before any replaces it
+                Array.from({ length: 8 }, () =>
+                    specs.flatMap((spec) => [load(s, spec, "esm"), load(s, spec, "cjs")]),
+                ).flat(),
+            );
+        await all();
+        expect(reads).toBe(1);
+        const original = readFileSync(join(app, "icons-src/ring.svg"), "utf8");
+        // the race is not certain in one round
+        for (let round = 0; round < 10; round++) {
+            const svg = round % 2 === 0 ? BOX_SVG : original;
+            edit(join(app, "icons-src/ring.svg"), svg);
+            reads = 0;
+            const served = await all();
+            expect({ round, reads }).toEqual({ round, reads: 1 });
+            expect(code(served[0] as Served)).toBe(customModule({}, "ring", svg));
+        }
+    });
+
     test("an override of an icon no module uses fails nothing", async () => {
         const config = { overrides: { "lucide/not-an-icon": { hatch: "none" } } };
         const s = server(workspace(config));

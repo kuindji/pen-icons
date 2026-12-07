@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build, type Plugin, type Rollup } from "vite";
+import { build, createServer, type Plugin, type Rollup } from "vite";
 import { generate } from "../../src/generate/run.js";
 import { createIconServer } from "../../src/plugin/server.js";
 import { parseSpecifier } from "../../src/plugin/specifier.js";
@@ -429,5 +429,35 @@ describe("files Pen Icons emits into an output folder", () => {
         expect(messages(error)).toEqual([
             '~pen-icons/react/lucide/calender: the lucide pack has no icon "calender"',
         ]);
+    }, 60_000);
+});
+
+describe("mode B in Vite's dev server (plan 2 review)", () => {
+    test("a failed run with out.dir at the root fails the generated folders only", async () => {
+        const dir = project(
+            {
+                seed: "unplugin",
+                icons: { lucide: ["calendar", "calender"] },
+                out: { dir: ".", targets: ["react"] },
+            },
+            {
+                "src/main.mjs": 'export const ok = "app";\n',
+                "react/lucide/calendar.mjs": 'export const generated = "old";\n',
+            },
+        );
+        const server = await createServer({
+            ...quiet,
+            root: dir,
+            plugins: [vitePlugin({ generate: true })],
+            server: { middlewareMode: true, watch: null, hmr: false },
+            appType: "custom",
+        });
+        try {
+            expect((await server.ssrLoadModule("/src/main.mjs")).ok).toBe("app");
+            const e = await rejection(server.ssrLoadModule("/react/lucide/calendar.mjs"));
+            expect(e.message).toContain("calender");
+        } finally {
+            await server.close();
+        }
     }, 60_000);
 });

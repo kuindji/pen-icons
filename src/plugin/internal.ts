@@ -8,7 +8,8 @@ import type { Plugin as RollupPlugin } from "rollup";
 import { createUnplugin, type UnpluginInstance, type UnpluginOptions } from "unplugin";
 import type { Plugin as VitePlugin, UserConfig, ViteDevServer } from "vite";
 import { declarationPath } from "../config/load.js";
-import { NOTICE_ASSET, NOTICE_HEADER } from "../generate/outputs.js";
+import { TARGETS } from "../config/schema.js";
+import { MANIFEST_FILE, NOTICE_ASSET, NOTICE_FILE, NOTICE_HEADER } from "../generate/outputs.js";
 import { inspectOwnedFile, OutputError, removeOwnedFile } from "../generate/write.js";
 import type { PackId } from "../packs/ids.js";
 import {
@@ -34,6 +35,13 @@ import type { WatchInputs } from "./watch.js";
 import { webpackLike } from "./webpack-like.js";
 
 export { type InternalOptions, packOfId, VIRTUAL_PREFIX } from "./core.js";
+
+/** What `generate` writes under `outDir`: a folder per target, the notice and the manifest. */
+const generatedPaths = (outDir: string): string[] => [
+    ...TARGETS.map((t) => join(outDir, t)),
+    join(outDir, NOTICE_FILE),
+    join(outDir, MANIFEST_FILE),
+];
 
 /** The Vite hooks also serve Rollup, whose plugin context they share. */
 type RollupLikeHooks = Pick<
@@ -223,10 +231,10 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
     // ---- Vite's dev server ----
 
     /**
-     * The last dev-time run's failure: its message, and `out.dir` when the config loaded (undefined when the config
-     * itself failed).
+     * The last dev-time run's failure: its message, and the paths `generate` writes under `out.dir` when the config
+     * loaded (undefined when the config itself failed).
      */
-    let devFailure: { message: string; outDir: string | undefined } | undefined;
+    let devFailure: { message: string; generated: string[] | undefined } | undefined;
     /** The last dev-time run's failure messages (none when it succeeded). */
     let devErrors: string[] = [];
 
@@ -246,15 +254,15 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
         if (generateMode) {
             const r = await runGenerate(true);
             if (r.error !== undefined) {
-                let outDir: string | undefined;
+                let generated: string[] | undefined;
                 try {
                     const c = await iconServer().config();
                     if (c.config.out.dir !== undefined)
-                        outDir = resolve(c.baseDir, c.config.out.dir);
+                        generated = generatedPaths(resolve(c.baseDir, c.config.out.dir));
                 } catch {
                     // the config itself failed
                 }
-                failure = { message: r.error, outDir };
+                failure = { message: r.error, generated };
                 errors.push(r.error);
             } else if (r.line !== undefined) logger.info(r.line);
         } else if (declarationOn) {
@@ -264,8 +272,8 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
         devFailure = failure;
         devErrors = errors;
         // generated modules Vite already transformed must fail too, not be served from its cache
-        if (failure?.outDir !== undefined && vite !== undefined)
-            invalidateUnder(vite, failure.outDir);
+        if (failure?.generated !== undefined && vite !== undefined)
+            invalidateUnder(vite, failure.generated);
         for (const message of errors) {
             logger.error(message);
             sendError(message);
@@ -281,19 +289,24 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
                 if (id.startsWith(VIRTUAL_PREFIX)) env.moduleGraph.invalidateModule(mod);
     }
 
-    /** Drops every module of a file under `dir` from Vite's module graphs. */
-    function invalidateUnder(server: ViteDevServer, dir: string): void {
+    /** Drops every module of a file at or under one of `paths` from Vite's module graphs. */
+    function invalidateUnder(server: ViteDevServer, paths: readonly string[]): void {
         for (const env of Object.values(server.environments))
-            for (const mod of env.moduleGraph.idToModuleMap.values())
-                if (mod.file !== null && within(mod.file, dir))
+            for (const mod of env.moduleGraph.idToModuleMap.values()) {
+                const file = mod.file;
+                if (file !== null && paths.some((p) => within(file, p)))
                     env.moduleGraph.invalidateModule(mod);
+            }
     }
 
-    /** While the last run failed, a module under `out.dir` fails with that run's message (not a missing file). */
+    /**
+     * While the last run failed, a module `generate` writes fails with that run's message (not a missing file). Only
+     * those: an `out.dir` that also holds the app's own sources (`.`) leaves them working.
+     */
     function failedOutput(path: string): string | undefined {
         const f = devFailure;
-        if (f === undefined || f.outDir === undefined) return undefined;
-        return within(path, f.outDir) ? f.message : undefined;
+        if (f === undefined || f.generated === undefined) return undefined;
+        return f.generated.some((p) => within(path, p)) ? f.message : undefined;
     }
 
     /** The file a dev-server import or id names, when it is a path. */
@@ -314,7 +327,7 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
         const ws = server.ws;
         const send = ws.send.bind(ws) as (...args: unknown[]) => void;
         const configError = (): string | undefined =>
-            devFailure !== undefined && devFailure.outDir === undefined
+            devFailure !== undefined && devFailure.generated === undefined
                 ? devFailure.message
                 : undefined;
         let resending = false;

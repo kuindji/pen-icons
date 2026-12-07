@@ -13,8 +13,8 @@ import { createIconServer } from "./server.js";
 import { parseSpecifier } from "./specifier.js";
 
 /**
- * Registers, under both prefixes and as ES modules, every icon the config's `icons` lists: `react/…`,
- * `react-native/…` (when react-native-svg resolves from the config's folder), plain `svg/…`, and the barrels.
+ * Registers, under both prefixes and as ES modules, every icon the config's `icons` lists: `react/…` (when react
+ * resolves from the config's folder), `react-native/…` (when react-native-svg does), plain `svg/…`, and the barrels.
  * `config` is the config file (a preload's working directory is the test run's).
  */
 export async function registerForBunTest(opts: { config: string }): Promise<void> {
@@ -43,7 +43,9 @@ export async function registerForBunTest(opts: { config: string }): Promise<void
         mock.module(`~${spec}`, () => ns);
     };
 
-    const targets = ["react"];
+    // a component target only where its runtime resolves (an svg-only project has no React)
+    const targets: string[] = [];
+    if (packageLookup("react", root).found !== undefined) targets.push("react");
     if (packageLookup("react-native-svg", root).found !== undefined) targets.push("react-native");
     for (const target of targets) {
         for (const { pack, name } of wanted) {

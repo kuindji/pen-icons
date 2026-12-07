@@ -9,6 +9,7 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { ConfigError } from "../src/config/errors.js";
@@ -29,6 +30,7 @@ import {
 } from "../src/config/schema.js";
 import { checkConfiguredIcons } from "../src/generate/run.js";
 import { PEN_DEFAULTS } from "../src/styles/pen/style.js";
+import { must, packedPackage } from "./packed.js";
 
 const repo = resolve(import.meta.dir, "..");
 const temps: string[] = [];
@@ -857,4 +859,24 @@ describe("the files a config imports", () => {
         expect(e.path).toBe("seed");
         expect(e.dependencies).toEqual([join(realpathSync(dir), "seed.mjs")]);
     });
+});
+
+describe("plan 2 review", () => {
+    test("loads a .ts config from `node --input-type=module -e` (an option a file worker rejects)", () => {
+        packedPackage();
+        const dir = temp();
+        writeFileSync(
+            join(dir, "pen-icons.config.ts"),
+            'const seed: string = "typed";\nexport default { seed };\n',
+        );
+        const script = `import { loadConfig } from ${JSON.stringify(join(repo, "dist/config/load.js"))};
+console.log((await loadConfig(${JSON.stringify(dir)})).config.seed);
+`;
+        const r = spawnSync("node", ["--input-type=module", "-e", script], {
+            encoding: "utf8",
+            timeout: 30_000,
+        });
+        must(r, "node --input-type=module");
+        expect(r.stdout.trim()).toBe("typed");
+    }, 120_000);
 });

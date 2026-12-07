@@ -99,6 +99,28 @@ describe("watchConfigInputs", () => {
         }
     });
 
+    test("creating a file a failing config imports but cannot find reports the config", async () => {
+        const dir = project({
+            "pen-icons.config.mjs":
+                'import { seed } from "./seed.mjs";\nexport default { seed };\n',
+        });
+        const seen: Seen = [];
+        const w = watchConfigInputs(dir, undefined, (kind, path) => seen.push({ kind, path }));
+        try {
+            await w.ready;
+            await settle(300);
+            writeFileSync(join(dir, "seed.mjs"), 'export const seed = "one";\n');
+            await until(seen, (s) => s.kind === "config" && s.path === join(dir, "seed.mjs"));
+            // the config loads now: seed.mjs is one of its files, so an edit is seen as before
+            await settle();
+            seen.length = 0;
+            writeFileSync(join(dir, "seed.mjs"), 'export const seed = "two";\n');
+            await until(seen, (s) => s.kind === "config" && s.path === join(dir, "seed.mjs"));
+        } finally {
+            w.close();
+        }
+    });
+
     test("custom SVGs added, changed and removed report custom; other files report nothing", async () => {
         const dir = project({ "pen-icons.config.json": json("a"), "custom/ring.svg": "<svg/>" });
         const seen: Seen = [];

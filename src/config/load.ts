@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { configRealPath, localDependency } from "./dependency.js";
 import { ConfigError } from "./errors.js";
+import { workerExecArgv } from "./exec-argv.js";
 import type { WorkerInput, WorkerMessage, WorkerReply } from "./load-worker.js";
 import { isPlainRecord } from "./plain.js";
 import { canonicalJson, DEFAULT_TYPES, type ResolvedConfig, resolveConfig } from "./schema.js";
@@ -104,7 +105,11 @@ function evaluate(file: string, timeoutMs: number): Promise<Evaluated> {
         // it tracks ES modules another way
         const { port1: hooks, port2: hooksPort } = new MessageChannel();
         const workerData: WorkerInput = { file, hooksPort };
-        const worker = new Worker(WORKER, { workerData, transferList: [hooksPort] });
+        const worker = new Worker(WORKER, {
+            workerData,
+            transferList: [hooksPort],
+            execArgv: workerExecArgv(),
+        });
         const config = configRealPath(file);
         const dependencies = new Set<string>();
         const add = (path: string | undefined): void => {

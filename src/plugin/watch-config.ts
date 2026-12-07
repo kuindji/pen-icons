@@ -37,6 +37,11 @@ export function watchConfigInputs(
     const watchers = new Map<string, FSWatcher>();
     let closed = false;
     let queue: Promise<void> = Promise.resolve();
+    /**
+     * While the config fails to load: the names in each watched config folder at that load. A file the config imports
+     * but could not find is not among its dependencies, so a name new to its folder retries the config.
+     */
+    let failedListing: Map<string, Set<string>> | undefined;
 
     const configPaths = (): Set<string> =>
         new Set([
@@ -66,6 +71,7 @@ export function watchConfigInputs(
 
     /** Loads the config for its dependencies and custom folder (also when it fails), then watches them. */
     async function refresh(): Promise<void> {
+        let failed = false;
         try {
             const c = await loadPluginConfig(base, file);
             dependencies = c.dependencies;
@@ -75,7 +81,15 @@ export function watchConfigInputs(
                     : resolve(c.baseDir, c.config.customDir);
         } catch (e) {
             dependencies = e instanceof ConfigError ? [...e.dependencies] : [];
+            failed = true;
             // a broken config keeps the custom folder it had
+        }
+        failedListing = undefined;
+        if (failed) {
+            const listing = new Map<string, Set<string>>();
+            for (const dir of new Set([...configPaths()].map((p) => dirname(p))))
+                listing.set(dir, new Set(await readdir(dir).catch(() => [] as string[])));
+            failedListing = listing;
         }
         // a stamp is only ever moved forward by checkConfig, which reports the change: a file already stamped keeps
         // its stamp, so an edit made while the config loaded is still seen as one
@@ -153,6 +167,15 @@ export function watchConfigInputs(
             if (before.get(p) !== svgStamps.get(p) && !closed) onChange("custom", p);
     }
 
+    /** A file new to a config folder while the config fails: the config loads again, reported as changed. */
+    async function retryFailed(dir: string, name: string): Promise<void> {
+        if (failedListing?.get(dir)?.has(name) !== false) return;
+        const path = join(dir, name);
+        if ((await stampOf(path)) === "absent") return;
+        if (!closed) onChange("config", path);
+        await refresh();
+    }
+
     function event(dir: string, name: string | undefined): void {
         if (closed) return;
         const interesting = configPaths();
@@ -163,6 +186,8 @@ export function watchConfigInputs(
                 : interesting.has(path)
         )
             enqueue(checkConfig);
+        else if (name !== undefined && failedListing?.get(dir)?.has(name) === false)
+            enqueue(() => retryFailed(dir, name));
         if (customDir === undefined) return;
         if (path !== undefined && dirname(path) === customDir && path.endsWith(".svg"))
             enqueue(() => checkCustom(path));

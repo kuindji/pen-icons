@@ -351,7 +351,10 @@ export function createIconServer(opts: IconServerOptions): IconServer {
             } catch {
                 // a failure is not kept: draw again
             }
-            if (icons.get(key) === cached) icons.delete(key);
+            const now = icons.get(key);
+            if (now === cached) icons.delete(key);
+            // another load found the same stale drawing first and is drawing it again: share that drawing
+            else if (now !== undefined && now.state === st) return now.drawn;
         }
         const entry: IconEntry = { state: st, drawn: drawFresh(st, id, name) };
         if (st === state) icons.set(key, entry);
