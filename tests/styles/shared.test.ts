@@ -1,0 +1,130 @@
+import { describe, expect, test } from "bun:test";
+import type { Art, P } from "../../src/geom/types.js";
+import { clipDef, finish, layered, newCanvas, nextId } from "../../src/styles/shared/canvas.js";
+import { bbox, poly } from "../../src/styles/shared/path.js";
+import { isSmall, lerp, smallness } from "../../src/styles/shared/size.js";
+import { strokesOf } from "../../src/styles/shared/strokes.js";
+
+describe("size", () => {
+    test("smallness is 1 at 16 px and below, 0 from 20 px and without a size", () => {
+        expect([undefined, 12, 16, 18, 20, 48].map(smallness)).toEqual([0, 1, 1, 0.5, 0, 0]);
+    });
+    test("isSmall is 16 px and below", () => {
+        expect(isSmall(16)).toBe(true);
+        expect(isSmall(17)).toBe(false);
+        expect(isSmall(undefined)).toBe(false);
+    });
+    test("lerp moves from the full value to the small one", () => {
+        expect(lerp(2, 1, 0)).toBe(2);
+        expect(lerp(2, 1, 1)).toBe(1);
+        expect(lerp(2, 1, 0.5)).toBe(1.5);
+    });
+});
+
+describe("canvas", () => {
+    test("nextId counts across kinds", () => {
+        const c = newCanvas("s", "p");
+        expect(nextId(c, "c")).toBe("p-c0");
+        expect(nextId(c, "k")).toBe("p-k1");
+    });
+    test("finish puts defs first, only when there are any", () => {
+        const c = newCanvas("s", "p");
+        expect(finish(c, "<g/>")).toBe("<g/>");
+        expect(clipDef(c, "M0 0L1 1Z")).toBe("p-c0");
+        expect(finish(c, "<g/>")).toBe(
+            '<defs><clipPath id="p-c0"><path clip-rule="evenodd" d="M0 0L1 1Z"/></clipPath></defs><g/>',
+        );
+    });
+    test("layered masks the body with clear and draws over on top", () => {
+        const c = newCanvas("s", "p");
+        const art: Art = {
+            clear: [
+                [
+                    [0, 0],
+                    [1, 0],
+                    [1, 1],
+                ],
+            ],
+            over: { dots: [[20.5, 3.5, 1]] },
+        };
+        const out = layered(c, art, "<path/>", (a) => `<over ${a.dots?.length}/>`);
+        expect(out).toBe('<g mask="url(#p-k0)"><path/></g><over 1/>');
+        const defs = finish(c, "");
+        expect(defs).toStartWith('<defs><mask id="p-k0" maskUnits="userSpaceOnUse"');
+        expect(defs).toContain('fill="#fff"/><path d="M0 0');
+        expect(defs).toContain('fill="#000"/></mask></defs>');
+    });
+    test("layered without clear or over is the body", () => {
+        const c = newCanvas("s", "p");
+        expect(layered(c, {}, "<path/>", () => "x")).toBe("<path/>");
+    });
+});
+
+describe("strokes", () => {
+    const ring1: P[] = [
+        [0, 0],
+        [4, 0],
+        [4, 4],
+        [0, 4],
+    ];
+    const ring2: P[] = [
+        [1, 1],
+        [2, 1],
+        [2, 2],
+    ];
+    const pts: P[] = [
+        [0, 0],
+        [5, 5],
+    ];
+    test("bodies' rings, then lines, with widths scaled by wk", () => {
+        const s = strokesOf(
+            { bodies: [[ring1, ring2]], lines: [{ pts, w: 3 }, { pts }], wk: 0.5 },
+            2,
+        );
+        expect(s.map((x) => [x.closed, x.w, x.body, x.filled])).toEqual([
+            [true, 1, true, false],
+            [true, 1, true, false],
+            [false, 1.5, false, false],
+            [false, 1, false, false],
+        ]);
+        expect(s[0]!.pts).toEqual(ring1);
+        expect(s[1]!.pts).toEqual(ring2);
+    });
+    test("does not descend into over", () => {
+        expect(strokesOf({ over: { lines: [{ pts }] } }, 2)).toEqual([]);
+    });
+});
+
+describe("path", () => {
+    test("poly", () => {
+        expect(
+            poly(
+                [
+                    [0, 0],
+                    [1, 2],
+                ],
+                true,
+            ),
+        ).toBe("M0 0L1 2Z");
+        expect(
+            poly(
+                [
+                    [0, 0],
+                    [1.234, 2],
+                ],
+                false,
+            ),
+        ).toBe("M0 0L1.23 2");
+    });
+    test("bbox spans every ring", () => {
+        expect(
+            bbox([
+                [
+                    [1, 2],
+                    [3, -1],
+                ],
+                [[-2, 5]],
+            ]),
+        ).toEqual([-2, -1, 3, 5]);
+    });
+});

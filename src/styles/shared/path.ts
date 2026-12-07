@@ -1,0 +1,85 @@
+// Path helpers every style draws with: number formatting, resampling, the pen's slow drift, and path data.
+import type { P } from "../../geom/types.js";
+import { hypot } from "../../math.js";
+
+/** A coordinate with at most two decimals, as Pen writes it. */
+export const f = (n: number): string => (Math.round(n * 100) / 100).toString();
+
+/** Pen's resampling step, in art units. */
+export const STEP = 0.55;
+
+/** The polyline resampled at about `step` units, its corners kept; closed rings do not repeat their start. */
+export function resample(pts: readonly P[], closed: boolean, step = STEP): P[] {
+    const out: P[] = [],
+        n = pts.length;
+    if (n === 1) return [pts[0]!];
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+        const [ax, ay] = pts[i]!,
+            [bx, by] = pts[(i + 1) % n]!;
+        const k = Math.max(1, Math.round(hypot(bx - ax, by - ay) / step));
+        for (let j = 0; j < k; j++) out.push([ax + ((bx - ax) * j) / k, ay + ((by - ay) * j) / k]);
+    }
+    if (!closed) out.push(pts[n - 1]!);
+    return out;
+}
+
+/**
+ * A slow random walk: the pen drifts a little, it does not shake. Each step keeps `inertia` of the last drift and
+ * adds the rest as a random kick; two draws per point, x then y.
+ */
+export function wander(pts: P[], rnd: () => number, amp: number, inertia = 0.82): P[] {
+    // Pen's literal kick: 1 - 0.82 is not exactly 0.18 in binary, and Pen's output must not move
+    const kick = inertia === 0.82 ? 0.18 : 1 - inertia;
+    let wx = 0,
+        wy = 0;
+    return pts.map(([x, y]): P => {
+        wx = wx * inertia + (rnd() * 2 - 1) * kick;
+        wy = wy * inertia + (rnd() * 2 - 1) * kick;
+        return [x + wx * amp * 3, y + wy * amp * 3];
+    });
+}
+
+/** A smooth path through the points: Catmull-Rom converted to cubic Béziers. One point is a tiny dash. */
+export function curve(pts: readonly P[], closed: boolean): string {
+    if (pts.length === 0) return "";
+    if (pts.length === 1) return `M${f(pts[0]![0])} ${f(pts[0]![1])}h0.01`;
+    const at = (i: number): P =>
+        closed
+            ? pts[(i + pts.length) % pts.length]!
+            : pts[Math.max(0, Math.min(pts.length - 1, i))]!;
+    let d = `M${f(pts[0]![0])} ${f(pts[0]![1])}`;
+    const last = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < last; i++) {
+        const p0 = at(i - 1),
+            p1 = at(i),
+            p2 = at(i + 1),
+            p3 = at(i + 2);
+        d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+    }
+    return closed ? d + "Z" : d;
+}
+
+/** Straight segments through the points (`M…L…`), closed with `Z` when `closed`. */
+export function poly(pts: readonly P[], closed: boolean): string {
+    if (pts.length === 0) return "";
+    let d = "";
+    for (let i = 0; i < pts.length; i++)
+        d += `${i === 0 ? "M" : "L"}${f(pts[i]![0])} ${f(pts[i]![1])}`;
+    return closed ? d + "Z" : d;
+}
+
+/** The bounding box of every point of the rings: `[x0, y0, x1, y1]`. */
+export function bbox(rings: readonly P[][]): [x0: number, y0: number, x1: number, y1: number] {
+    let x0 = Infinity,
+        y0 = Infinity,
+        x1 = -Infinity,
+        y1 = -Infinity;
+    for (const r of rings)
+        for (const [x, y] of r) {
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
+        }
+    return [x0, y0, x1, y1];
+}

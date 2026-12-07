@@ -3,7 +3,8 @@
 // seeded from `seed` as given, ids take `idPrefix` as given, and hypot, sin, cos and PI come from the portable math.
 import { type Art, type Line, type P, rings, type Shape } from "../../geom/types.js";
 import { cos, hypot, PI, sin } from "../../math.js";
-import { mulberry32, seedOf } from "../../random.js";
+import { type Canvas, clipDef, finish, layered, newCanvas, nextId } from "../shared/canvas.js";
+import { curve, f, resample, STEP, wander } from "../shared/path.js";
 
 /**
  * Drift, outline, line and second-pass widths, and hatching, all in the art's units. `second: 0` drops the
@@ -28,57 +29,9 @@ export const ICON_PEN: Pen = {
     hatch: { angle: 60, sp: 1.5, w: 0.5, o: 0.7, frac: 0.55 },
 };
 
-const STEP = 0.55;
-function resample(pts: readonly P[], closed: boolean, step = STEP): P[] {
-    const out: P[] = [],
-        n = pts.length;
-    if (n === 1) return [pts[0]!];
-    for (let i = 0; i < (closed ? n : n - 1); i++) {
-        const [ax, ay] = pts[i]!,
-            [bx, by] = pts[(i + 1) % n]!;
-        const k = Math.max(1, Math.round(hypot(bx - ax, by - ay) / step));
-        for (let j = 0; j < k; j++) out.push([ax + ((bx - ax) * j) / k, ay + ((by - ay) * j) / k]);
-    }
-    if (!closed) out.push(pts[n - 1]!);
-    return out;
-}
-/** A slow random walk: the pen drifts a little, it does not shake. */
-function wander(pts: P[], rnd: () => number, amp: number): P[] {
-    let wx = 0,
-        wy = 0;
-    return pts.map(([x, y]): P => {
-        wx = wx * 0.82 + (rnd() * 2 - 1) * 0.18;
-        wy = wy * 0.82 + (rnd() * 2 - 1) * 0.18;
-        return [x + wx * amp * 3, y + wy * amp * 3];
-    });
-}
-const f = (n: number): string => (Math.round(n * 100) / 100).toString();
-function curve(pts: readonly P[], closed: boolean): string {
-    if (pts.length === 0) return "";
-    if (pts.length === 1) return `M${f(pts[0]![0])} ${f(pts[0]![1])}h0.01`;
-    const at = (i: number): P =>
-        closed
-            ? pts[(i + pts.length) % pts.length]!
-            : pts[Math.max(0, Math.min(pts.length - 1, i))]!;
-    let d = `M${f(pts[0]![0])} ${f(pts[0]![1])}`;
-    const last = closed ? pts.length : pts.length - 1;
-    for (let i = 0; i < last; i++) {
-        const p0 = at(i - 1),
-            p1 = at(i),
-            p2 = at(i + 1),
-            p3 = at(i + 2);
-        d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
-    }
-    return closed ? d + "Z" : d;
-}
-
-/** One drawing in progress: the pen, its random walk, and the defs its clips and masks need, ids prefixed with `uid`. */
-interface Ctx {
+/** One drawing in progress: the pen, and the canvas (random walk, ids prefixed with `uid`, defs). */
+interface Ctx extends Canvas {
     pen: Pen;
-    rnd: () => number;
-    uid: string;
-    n: number;
-    defs: string[];
 }
 
 function shapeD(c: Ctx, s: Shape, amp: number): string {
@@ -123,9 +76,8 @@ function hatchFor(c: Ctx, s: Shape, clipD: string, frac: number): string {
         ];
         ds += curve(wander(resample(pts, false, 1.4), c.rnd, c.pen.amp * 0.7), false);
     }
-    const id = `${c.uid}-h${c.n++}`,
-        sid = `${c.uid}-s${c.n++}`;
-    c.defs.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${clipD}"/></clipPath>`);
+    const id = clipDef(c, clipD, "h"),
+        sid = nextId(c, "s");
     c.defs.push(
         `<clipPath id="${sid}"><rect x="${f(x0 + (1 - frac) * (x1 - x0))}" y="${f(y0 - 1)}" width="${f(x1 - x0 + 1)}" height="${f(y1 - y0 + 2)}"/></clipPath>`,
     );
@@ -160,15 +112,7 @@ function inkArt(c: Ctx, a: Art): string {
         );
     for (const [x, y, r] of a.dots ?? [])
         out.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="currentColor"/>`);
-    let body = out.join("");
-    if (a.clear?.length) {
-        const id = `${c.uid}-k${c.n++}`;
-        c.defs.push(
-            `<mask id="${id}" maskUnits="userSpaceOnUse" x="-4" y="-4" width="32" height="32"><rect x="-4" y="-4" width="32" height="32" fill="#fff"/>${a.clear.map((p) => `<path d="${curve(p, true)}" fill="#000"/>`).join("")}</mask>`,
-        );
-        body = `<g mask="url(#${id})">${body}</g>`;
-    }
-    return body + (a.over ? inkArt(c, a.over) : "");
+    return layered(c, a, out.join(""), (over) => inkArt(c, over));
 }
 
 /**
@@ -176,15 +120,9 @@ function inkArt(c: Ctx, a: Art): string {
  * `seed`, used as given.
  */
 export function penBody(art: Art, opts: { seed: string; idPrefix: string; pen: Pen }): string {
-    const c: Ctx = {
-        pen: opts.pen,
-        rnd: mulberry32(seedOf(opts.seed)),
-        uid: opts.idPrefix,
-        n: 0,
-        defs: [],
-    };
+    const c: Ctx = { ...newCanvas(opts.seed, opts.idPrefix), pen: opts.pen };
     const g = inkArt(c, art);
-    return `${c.defs.length ? `<defs>${c.defs.join("")}</defs>` : ""}<g fill="none" stroke-linecap="round" stroke-linejoin="round">${g}</g>`;
+    return finish(c, `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${g}</g>`);
 }
 
 // ---- Work estimate (not part of the port; kept apart from the parity-tested code above) ----
