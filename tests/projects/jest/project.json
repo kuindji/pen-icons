@@ -1,0 +1,8 @@
+{
+    "outDir": null,
+    "notice": false,
+    "url": false,
+    "templates": { "src/cases.jest.tmpl.cjs": "src/cases.test.cjs" },
+    "results": [{ "source": "jest-results.json", "cases": "full", "run": "bunx jest" }],
+    "checks": ["jest-check.mjs"]
+}

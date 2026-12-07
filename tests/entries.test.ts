@@ -159,21 +159,24 @@ describe("without a plugin, under Node", () => {
 });
 
 /** The bundler entries with a plugin function as their default export and their `require()` value. */
-const BUNDLER_ENTRIES = ["vite", "webpack", "rspack", "rollup", "esbuild", "bun", "metro"];
+const BUNDLER_ENTRIES = ["vite", "webpack", "rspack", "rollup", "esbuild", "bun", "metro", "jest"];
 /** The entry's named export of the same function. */
 const namedExport = (entry: string): string => (entry === "metro" ? "withPenIcons" : "penIcons");
 /**
  * What a script prints about an entry's plugin: its name, except for Bun's, which cannot be created under Node (it
- * loads, and so does `registerForBunTest`), and Metro's wrapper (the config it returns turns virtual modules on).
+ * loads, and so does `registerForBunTest`), Metro's wrapper (the config it returns turns virtual modules on), and Jest's
+ * resolver (it has `createResolver`).
  */
 const pluginFacts = (entry: string, plugin: string, mod: string): string =>
     entry === "bun"
         ? `typeof ${mod}.registerForBunTest`
         : entry === "metro"
           ? `${plugin}({ projectRoot: process.cwd() }).resolver.unstable_allowVirtualModules`
-          : `${plugin}().name`;
+          : entry === "jest"
+            ? `typeof ${plugin}.createResolver`
+            : `${plugin}().name`;
 const pluginFact = (entry: string): string =>
-    entry === "bun" ? "function" : entry === "metro" ? "true" : "pen-icons";
+    entry === "bun" || entry === "jest" ? "function" : entry === "metro" ? "true" : "pen-icons";
 
 /** `script` with Node 20.19.0, 22.12.0 (through npx) and this Node, in that order. */
 function onEachNode(dir: string, script: string): ReturnType<typeof node>[] {
@@ -195,8 +198,12 @@ describe("bundler entries load by import and by require()", () => {
         const files: Record<string, string> = {};
         for (const entry of BUNDLER_ENTRIES) {
             files[`import-${entry}.mjs`] =
-                `import * as mod from "pen-icons/${entry}";\nimport penIcons, { ${namedExport(entry)} as named } from "pen-icons/${entry}";\n` +
-                `console.log(process.version, typeof penIcons, penIcons === named, ${pluginFacts(entry, "penIcons", "mod")});\n`;
+                entry === "jest"
+                    ? // a CommonJS module: its default import is the resolver, `sync` the same function
+                      'import penIcons from "pen-icons/jest";\n' +
+                      "console.log(process.version, typeof penIcons, penIcons === penIcons.sync, typeof penIcons.createResolver);\n"
+                    : `import * as mod from "pen-icons/${entry}";\nimport penIcons, { ${namedExport(entry)} as named } from "pen-icons/${entry}";\n` +
+                      `console.log(process.version, typeof penIcons, penIcons === named, ${pluginFacts(entry, "penIcons", "mod")});\n`;
             // no try/catch: Node 22.12 reports an error thrown while require() evaluates an ES module as uncaught
             files[`require-${entry}.cjs`] =
                 `const penIcons = require("pen-icons/${entry}");\n` +

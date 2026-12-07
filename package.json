@@ -93,6 +93,11 @@
                 "default": "./dist/metro.cjs"
             }
         },
+        "./jest": {
+            "types": "./dist/jest.d.cts",
+            "require": "./dist/jest.cjs",
+            "import": "./dist/jest.cjs"
+        },
         "./react": {
             "bun": "./dist/virtual/pen-icons-plugin-missing/react.js",
             "default": "./dist/virtual/pen-icons-plugin-missing.react.js"
@@ -200,6 +205,9 @@
             ],
             "metro": [
                 "dist/metro.d.ts"
+            ],
+            "jest": [
+                "dist/jest.d.cts"
             ]
         }
     },
@@ -244,6 +252,7 @@
     "peerDependencies": {
         "@rspack/core": ">=2.0.0",
         "esbuild": ">=0.28.0",
+        "jest": ">=30.0.0",
         "metro": ">=0.87.0",
         "react": ">=18.0.0",
         "react-native-svg": ">=15.0.0",
@@ -256,6 +265,9 @@
             "optional": true
         },
         "esbuild": {
+            "optional": true
+        },
+        "jest": {
             "optional": true
         },
         "metro": {
