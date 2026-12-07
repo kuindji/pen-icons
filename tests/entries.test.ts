@@ -20,7 +20,7 @@ const stubMessage = (target: string): string =>
     `pen-icons: "pen-icons/${target}/…" imports are drawn at build time by the Pen Icons bundler plugin, which is not set up in this build. Add it to your bundler config (or, with Next on Turbopack or under bun test, list the icon in the config's icons): https://github.com/kuindji/pen-icons#bundler-plugins`;
 
 /** The package's own dependencies. */
-const RUNTIME = ["clipper-lib", "fast-xml-parser", "jiti"];
+const RUNTIME = ["clipper-lib", "fast-xml-parser", "jiti", "unplugin"];
 
 let projects = 0;
 /**
@@ -156,6 +156,59 @@ describe("without a plugin, under Node", () => {
         ).text();
         expect(source).toStartWith(`/* ${stubMessage("svg")} */\n`);
     });
+});
+
+/** The bundler entries with a plugin function as their default export and their `require()` value. */
+const BUNDLER_ENTRIES = ["vite"];
+
+/** `script` with Node 20.19.0, 22.12.0 (through npx) and this Node, in that order. */
+function onEachNode(dir: string, script: string): ReturnType<typeof node>[] {
+    return [
+        ...["20.19.0", "22.12.0"].map((v) =>
+            spawnSync("npx", ["-y", `node@${v}`, script], {
+                cwd: dir,
+                encoding: "utf8",
+                timeout: 120_000,
+            }),
+        ),
+        node(dir, [script]),
+    ];
+}
+
+describe("bundler entries load by import and by require()", () => {
+    let dir: string;
+    beforeAll(() => {
+        const files: Record<string, string> = {};
+        for (const entry of BUNDLER_ENTRIES) {
+            files[`import-${entry}.mjs`] =
+                `import penIcons, { penIcons as named } from "pen-icons/${entry}";\n` +
+                "console.log(process.version, typeof penIcons, penIcons === named, penIcons().name);\n";
+            // no try/catch: Node 22.12 reports an error thrown while require() evaluates an ES module as uncaught
+            files[`require-${entry}.cjs`] =
+                `const penIcons = require("pen-icons/${entry}");\n` +
+                "console.log(process.version, typeof penIcons, penIcons().name);\n";
+        }
+        dir = project([], files);
+    });
+
+    for (const entry of BUNDLER_ENTRIES)
+        test(`pen-icons/${entry} on Node 20.19.0, 22.12.0 and this Node`, () => {
+            const versions = ["v20.19.0", "v22.12.0"];
+            const imported = onEachNode(dir, `import-${entry}.mjs`);
+            const required = onEachNode(dir, `require-${entry}.cjs`);
+            for (const [i, r] of imported.entries()) {
+                expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
+                const [version, ...rest] = r.stdout.trim().split(" ");
+                if (i < 2) expect(version).toBe(versions[i]);
+                expect(rest).toEqual(["function", "true", "pen-icons"]);
+            }
+            for (const [i, r] of required.entries()) {
+                expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
+                const [version, ...rest] = r.stdout.trim().split(" ");
+                if (i < 2) expect(version).toBe(versions[i]);
+                expect(rest).toEqual(["function", "pen-icons"]);
+            }
+        }, 240_000);
 });
 
 describe("types of each import form", () => {

@@ -382,6 +382,53 @@ export async function applyOutputs(
     return result;
 }
 
+/** What is at an owned file's path: nothing, or a regular file whose first line is the writer's header. */
+export type OwnedFileState = { kind: "absent" } | { kind: "owned"; content: string };
+
+/**
+ * Inspects the path of a file the tools own (see applyOwnedFile): `path` must be inside `root`; neither it nor any
+ * existing folder between `root` and it may be a symlink; an existing file must be a regular file whose first line
+ * is `header`. Anything else is an OutputError.
+ */
+export async function inspectOwnedFile(
+    root: string,
+    path: string,
+    header: string,
+): Promise<OwnedFileState> {
+    const base = resolve(root);
+    const target = resolve(base, path);
+    const rel = relative(base, target);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+        throw new OutputError(target, "outside", `${target} is not inside ${base}`);
+    const segments = rel.split(sep);
+    let at = base;
+    for (let i = 0; i < segments.length; i++) {
+        at = join(at, segments[i] ?? "");
+        const s = await lstatOrUndefined(at);
+        if (s === undefined) return { kind: "absent" };
+        if (s.isSymbolicLink())
+            throw new OutputError(
+                target,
+                "symlink",
+                `${target}: ${at} is a symlink; Pen Icons never writes through one`,
+            );
+        const last = i === segments.length - 1;
+        if (!last && !s.isDirectory())
+            throw new OutputError(target, "not-a-file", `${target}: ${at} is not a directory`);
+        if (last && !s.isFile())
+            throw new OutputError(target, "not-a-file", `${target} exists and is not a file`);
+    }
+    const content = await readFile(target, "utf8");
+    const nl = content.indexOf("\n");
+    if ((nl < 0 ? content : content.slice(0, nl)) !== header)
+        throw new OutputError(
+            target,
+            "unmanaged",
+            `${target} exists and was not written by Pen Icons; move it away or choose another path`,
+        );
+    return { kind: "owned", content };
+}
+
 /**
  * Writes one file the tools own outside `out.dir` (the declaration file, the notice) when it is absent or differs;
  * true when it does (with `check`, nothing is written). `path` must be inside `root`; neither it nor any existing
@@ -394,47 +441,13 @@ export async function applyOwnedFile(
     content: string,
     opts: { check: boolean; header: string },
 ): Promise<boolean> {
-    const base = resolve(root);
-    const target = resolve(base, path);
-    const rel = relative(base, target);
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-        throw new OutputError(target, "outside", `${target} is not inside ${base}`);
-    const segments = rel.split(sep);
-    let at = base;
-    let existing: Stats | undefined;
-    for (let i = 0; i < segments.length; i++) {
-        at = join(at, segments[i] ?? "");
-        const s = await lstatOrUndefined(at);
-        if (s === undefined) break;
-        if (s.isSymbolicLink())
-            throw new OutputError(
-                target,
-                "symlink",
-                `${target}: ${at} is a symlink; Pen Icons never writes through one`,
-            );
-        const last = i === segments.length - 1;
-        if (!last && !s.isDirectory())
-            throw new OutputError(target, "not-a-file", `${target}: ${at} is not a directory`);
-        if (last) {
-            if (!s.isFile())
-                throw new OutputError(target, "not-a-file", `${target} exists and is not a file`);
-            existing = s;
-        }
-    }
-    if (existing !== undefined) {
-        const current = await readFile(target, "utf8");
-        const nl = current.indexOf("\n");
-        if ((nl < 0 ? current : current.slice(0, nl)) !== opts.header)
-            throw new OutputError(
-                target,
-                "unmanaged",
-                `${target} exists and was not written by Pen Icons; move it away or choose another path`,
-            );
-        if (current === content) return false;
-    }
+    const target = resolve(root, path);
+    const state = await inspectOwnedFile(root, target, opts.header);
+    const existing = state.kind === "owned";
+    if (existing && state.content === content) return false;
     if (opts.check) return true;
     await mkdir(dirname(target), { recursive: true });
-    if (existing === undefined) {
+    if (!existing) {
         // created exclusively: a file that appeared since the check is never replaced
         try {
             await writeFile(target, content, { flag: "wx" });
@@ -456,5 +469,23 @@ export async function applyOwnedFile(
         await unlink(temp).catch(() => undefined);
         throw e;
     }
+    return true;
+}
+
+/** Removes an owned file (see inspectOwnedFile) when it is there; true when it was. Anything not owned stays. */
+export async function removeOwnedFile(
+    root: string,
+    path: string,
+    header: string,
+): Promise<boolean> {
+    let state: OwnedFileState;
+    try {
+        state = await inspectOwnedFile(root, path, header);
+    } catch (e) {
+        if (e instanceof OutputError) return false;
+        throw e;
+    }
+    if (state.kind === "absent") return false;
+    await unlink(resolve(root, path));
     return true;
 }

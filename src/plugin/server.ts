@@ -91,7 +91,7 @@ let noConfigLogged = false;
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Which file is at `path` and its last change; "absent" when there is none. */
-async function stampOf(path: string): Promise<string> {
+export async function stampOf(path: string): Promise<string> {
     try {
         const s = await stat(path, { bigint: true });
         return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;

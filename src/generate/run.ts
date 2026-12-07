@@ -32,6 +32,10 @@ export interface GenerateReport {
     /** Stale paths left in place because they are not provably generated. */
     skipped: string[];
     failures: Failure[];
+    /** The number of files generated into `out.dir` (manifest and notice included). */
+    total: number;
+    /** `out.dir`, absolute. */
+    outDir: string;
     /** The config file used. */
     configPath: string;
     /** One-line notes about the config, to print once (see LoadedConfig). */
@@ -255,11 +259,14 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         generator: `pen-icons@${PACKAGE_VERSION}`,
     };
     const outDir = resolve(loaded.baseDir, config.out.dir);
+    const outputs = buildOutputs(icons, ctx);
     const report: GenerateReport = {
         changed: [],
         removed: [],
         skipped: [],
         failures,
+        total: outputs.size,
+        outDir,
         configPath: loaded.path,
         notes: loaded.notes,
         declaration: undefined,
@@ -289,7 +296,7 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
     }
     try {
         // with failures, only the preflight runs, so output problems are reported alongside
-        const result = await applyOutputs(outDir, buildOutputs(icons, ctx), {
+        const result = await applyOutputs(outDir, outputs, {
             check: opts.check || failures.length > 0,
         });
         if (failures.length === 0) Object.assign(report, result);

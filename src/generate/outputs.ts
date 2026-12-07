@@ -24,6 +24,8 @@ export const MANIFEST_FILE = "pen-icons.manifest.json";
 export const NOTICE_FILE = "NOTICE.md";
 /** The notice file the bundler plugins emit into a build, and `pen-icons notice` writes. */
 export const NOTICE_ASSET = "pen-icons-NOTICE.md";
+/** The first line of every notice Pen Icons writes, which marks it as Pen Icons' to replace or remove. */
+export const NOTICE_HEADER = `<!-- ${HEADER_TEXT} -->`;
 const WEBSITE = "https://pen-icons.bearingkind.com";
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -38,7 +40,7 @@ function fenced(text: string): string {
 /** NOTICE.md's text: Pen Icons, then each given pack with its licence (`custom`: one line). */
 export function noticeText(packs: OutputContext["packs"]): string {
     const parts = [
-        `<!-- ${HEADER_TEXT} -->`,
+        NOTICE_HEADER,
         "# Notices",
         `These icons were drawn by [Pen Icons](${WEBSITE}) (MIT) from the icon packs below.`,
     ];

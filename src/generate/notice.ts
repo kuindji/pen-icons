@@ -5,8 +5,7 @@ import { resolve } from "node:path";
 import { loadPluginConfig } from "../config/load.js";
 import { openPack } from "../packs/index.js";
 import { PACK_IDS } from "../packs/ids.js";
-import { NOTICE_ASSET, noticeText, type OutputContext } from "./outputs.js";
-import { HEADER_TEXT } from "./targets.js";
+import { NOTICE_ASSET, NOTICE_HEADER, noticeText, type OutputContext } from "./outputs.js";
 import { applyOwnedFile } from "./write.js";
 
 export interface NoticeOptions {
@@ -43,7 +42,7 @@ export async function writeNotice(
     const path = resolve(root, opts.out ?? NOTICE_ASSET);
     const changed = await applyOwnedFile(root, path, noticeText(packs), {
         check: false,
-        header: `<!-- ${HEADER_TEXT} -->`,
+        header: NOTICE_HEADER,
     });
     return { path, changed };
 }

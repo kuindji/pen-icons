@@ -1,6 +1,7 @@
 // Finding and loading a config file (Node): evaluated in a fresh worker, then resolved and hashed.
 
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +56,14 @@ export interface ConfigDiscovery {
 export const DEFAULT_TYPES_INSIDE_OUT_NOTE = `no declaration: the default ${DEFAULT_TYPES} is inside out.dir; set types to write one`;
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+function isFileSync(path: string): boolean {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        return false;
+    }
+}
 
 async function isFile(path: string): Promise<boolean> {
     try {
@@ -168,11 +177,16 @@ export interface LoadOptions {
 
 /** The config file a load would use: `file` resolved against `root`, or the first of CONFIG_FILES in `root`. */
 export async function findConfigFile(root: string, file?: string): Promise<ConfigDiscovery> {
+    return findConfigFileSync(root, file);
+}
+
+/** findConfigFile, synchronously. */
+export function findConfigFileSync(root: string, file?: string): ConfigDiscovery {
     if (file !== undefined) return { selected: resolve(root, file), missing: [] };
     const missing: string[] = [];
     for (const name of CONFIG_FILES) {
         const candidate = resolve(root, name);
-        if (await isFile(candidate)) return { selected: candidate, missing };
+        if (isFileSync(candidate)) return { selected: candidate, missing };
         missing.push(candidate);
     }
     return { selected: undefined, missing };
