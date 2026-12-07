@@ -1,0 +1,10 @@
+{
+    "expo": {
+        "name": "Pen Icons fixture",
+        "slug": "pen-icons-fixture",
+        "platforms": ["ios"],
+        "ios": {
+            "bundleIdentifier": "com.kuindji.penicons.fixture"
+        }
+    }
+}

@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type DrawnIcon, drawIcon, pickDrawing } from "../../src/draw.js";
-import { markupToJsx } from "../../src/generate/markup.js";
+import { markupToJsx, markupTree } from "../../src/generate/markup.js";
 import { componentName, findCollisions } from "../../src/generate/names.js";
 import {
     HEADER_TEXT,
@@ -118,6 +118,17 @@ describe("pickDrawing", () => {
 });
 
 describe("markupToJsx", () => {
+    test("an ellipse is react-native-svg's Ellipse", () => {
+        const body =
+            '<ellipse cx="1" cy="2" rx="3" ry="1" transform="rotate(30 1 2)" fill="currentColor"/>';
+        const tree = markupTree(body, { mode: "react-native", idPrefix: "p", idVar: "id" });
+        expect(tree.elements).toEqual(["Ellipse"]);
+        expect(tree.nodes[0]).toMatchObject({ kind: "element", tag: "Ellipse", component: true });
+        expect(markupTree(body, { mode: "react", idPrefix: "p", idVar: "id" }).elements).toEqual([
+            "ellipse",
+        ]);
+    });
+
     test("camelCases attributes and moves prefixed references onto the id variable", () => {
         expect(
             markupToJsx('<path stroke-width="1" clip-path="url(#p-h0)"/>', {

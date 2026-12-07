@@ -18,6 +18,7 @@ const ELEMENTS: ReadonlyMap<string, string> = new Map([
     ["g", "G"],
     ["path", "Path"],
     ["circle", "Circle"],
+    ["ellipse", "Ellipse"],
     ["rect", "Rect"],
     ["clipPath", "ClipPath"],
     ["mask", "Mask"],

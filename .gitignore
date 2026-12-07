@@ -13,3 +13,6 @@ dist-pack/
 sample-sheet-*.html
 spot-sheet-*.html
 style-sheet.html
+tests/device/node_modules/
+tests/device/ios/
+tests/device/icons/
