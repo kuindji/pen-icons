@@ -1,0 +1,19 @@
+{
+    "name": "pen-icons-project-next",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "node -e \"\""
+    },
+    "dependencies": {
+        "@tabler/icons": "3.55.0",
+        "clipper-lib": "6.4.2",
+        "fast-xml-parser": "5.12.1",
+        "jiti": "2.7.0",
+        "lucide-static": "1.86.0",
+        "next": "16.5.0",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+        "unplugin": "3.7.0"
+    }
+}
