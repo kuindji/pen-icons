@@ -236,7 +236,7 @@
         "test": "bun test ./tests",
         "typecheck": "tsc -p tsconfig.json",
         "build": "tsc -p tsconfig.build.json && bun scripts/build-static.ts",
-        "pack:local": "bun run build && rm -rf dist-pack && mkdir dist-pack && npm pack --pack-destination dist-pack && mv dist-pack/pen-icons-*.tgz dist-pack/pen-icons.tgz"
+        "pack:local": "rm -rf dist && bun run build && rm -rf dist-pack && mkdir dist-pack && npm pack --pack-destination dist-pack && mv dist-pack/pen-icons-*.tgz dist-pack/pen-icons.tgz"
     },
     "devDependencies": {
         "@rspack/core": "2.3.6",
