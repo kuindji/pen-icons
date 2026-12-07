@@ -177,6 +177,12 @@ async function previousFiles(
     return m.files.filter((f: unknown): f is string => typeof f === "string");
 }
 
+/** The files the previous run wrote into `outDir` (its manifest's list and the manifest), as absolute paths. */
+export async function ownedOutputs(outDir: string): Promise<string[]> {
+    const files = await previousFiles(outDir, new Map());
+    return files.length === 0 ? [] : [...files, MANIFEST_FILE].map((f) => join(outDir, f));
+}
+
 interface Plan {
     /** Paths to write; `renameFrom` is the entry's current name when only its case changes. */
     writes: { path: string; content: string; renameFrom?: string }[];

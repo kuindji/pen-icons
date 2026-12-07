@@ -2,6 +2,7 @@
 // draws, emits the licence notice and `?url` assets, and runs mode B and the declaration file. Not a package entry:
 // the entries (`pen-icons/vite`, …) wrap `penIcons` with their own host's types.
 
+import { existsSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Plugin as RollupPlugin } from "rollup";
@@ -9,8 +10,8 @@ import { createUnplugin, type UnpluginInstance, type UnpluginOptions } from "unp
 import type { Plugin as VitePlugin, UserConfig, ViteDevServer } from "vite";
 import { declarationPath } from "../config/load.js";
 import { TARGETS } from "../config/schema.js";
-import { MANIFEST_FILE, NOTICE_ASSET, NOTICE_FILE, NOTICE_HEADER } from "../generate/outputs.js";
-import { inspectOwnedFile, OutputError, removeOwnedFile } from "../generate/write.js";
+import { NOTICE_ASSET, NOTICE_HEADER } from "../generate/outputs.js";
+import { inspectOwnedFile, OutputError, ownedOutputs, removeOwnedFile } from "../generate/write.js";
 import type { PackId } from "../packs/ids.js";
 import {
     collision,
@@ -36,12 +37,19 @@ import { webpackLike } from "./webpack-like.js";
 
 export { type InternalOptions, packOfId, VIRTUAL_PREFIX } from "./core.js";
 
-/** What `generate` writes under `outDir`: a folder per target, the notice and the manifest. */
-const generatedPaths = (outDir: string): string[] => [
-    ...TARGETS.map((t) => join(outDir, t)),
-    join(outDir, NOTICE_FILE),
-    join(outDir, MANIFEST_FILE),
-];
+/** What a failed mode B run guards: the files an earlier run wrote, and the target folders under `out.dir`. */
+interface GeneratedFiles {
+    owned: string[];
+    targetDirs: string[];
+}
+
+/** Extensions an extensionless import of a file in a target folder may be resolved with. */
+const IMPORT_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs", ".json", ".svg"];
+
+/** Whether an import of `path` (with or without its extension, or a folder's index) finds a file. */
+const existsAsImport = (path: string): boolean =>
+    existsSync(path) ||
+    IMPORT_EXTENSIONS.some((e) => existsSync(`${path}${e}`) || existsSync(join(path, `index${e}`)));
 
 /** The Vite hooks also serve Rollup, whose plugin context they share. */
 type RollupLikeHooks = Pick<
@@ -231,10 +239,10 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
     // ---- Vite's dev server ----
 
     /**
-     * The last dev-time run's failure: its message, and the paths `generate` writes under `out.dir` when the config
-     * loaded (undefined when the config itself failed).
+     * The last dev-time run's failure: its message and, when the config loaded, the files an earlier `generate` wrote
+     * (its manifest's list) and the target folders it writes into (undefined when the config itself failed).
      */
-    let devFailure: { message: string; generated: string[] | undefined } | undefined;
+    let devFailure: { message: string; generated: GeneratedFiles | undefined } | undefined;
     /** The last dev-time run's failure messages (none when it succeeded). */
     let devErrors: string[] = [];
 
@@ -254,11 +262,16 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
         if (generateMode) {
             const r = await runGenerate(true);
             if (r.error !== undefined) {
-                let generated: string[] | undefined;
+                let generated: GeneratedFiles | undefined;
                 try {
                     const c = await iconServer().config();
-                    if (c.config.out.dir !== undefined)
-                        generated = generatedPaths(resolve(c.baseDir, c.config.out.dir));
+                    if (c.config.out.dir !== undefined) {
+                        const outDir = resolve(c.baseDir, c.config.out.dir);
+                        generated = {
+                            owned: await ownedOutputs(outDir),
+                            targetDirs: TARGETS.map((t) => join(outDir, t)),
+                        };
+                    }
                 } catch {
                     // the config itself failed
                 }
@@ -273,7 +286,7 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
         devErrors = errors;
         // generated modules Vite already transformed must fail too, not be served from its cache
         if (failure?.generated !== undefined && vite !== undefined)
-            invalidateUnder(vite, failure.generated);
+            invalidateUnder(vite, failure.generated.owned);
         for (const message of errors) {
             logger.error(message);
             sendError(message);
@@ -289,24 +302,28 @@ function rollupAndVite(core: PluginCore): Pick<UnpluginOptions, "vite" | "rollup
                 if (id.startsWith(VIRTUAL_PREFIX)) env.moduleGraph.invalidateModule(mod);
     }
 
-    /** Drops every module of a file at or under one of `paths` from Vite's module graphs. */
+    /** Drops every module of one of `paths` from Vite's module graphs. */
     function invalidateUnder(server: ViteDevServer, paths: readonly string[]): void {
         for (const env of Object.values(server.environments))
             for (const mod of env.moduleGraph.idToModuleMap.values()) {
                 const file = mod.file;
-                if (file !== null && paths.some((p) => within(file, p)))
-                    env.moduleGraph.invalidateModule(mod);
+                if (file !== null && paths.includes(file)) env.moduleGraph.invalidateModule(mod);
             }
     }
 
     /**
-     * While the last run failed, a module `generate` writes fails with that run's message (not a missing file). Only
-     * those: an `out.dir` that also holds the app's own sources (`.`) leaves them working.
+     * While the last run failed, a module an earlier `generate` wrote fails with that run's message (not a stale
+     * drawing), and so does an import of a file not there (yet) in a target folder (not a missing file). The app's
+     * own files beside them keep working.
      */
     function failedOutput(path: string): string | undefined {
         const f = devFailure;
         if (f === undefined || f.generated === undefined) return undefined;
-        return f.generated.some((p) => within(path, p)) ? f.message : undefined;
+        const { owned, targetDirs } = f.generated;
+        if (owned.includes(path)) return f.message;
+        return targetDirs.some((d) => within(path, d)) && !existsAsImport(path)
+            ? f.message
+            : undefined;
     }
 
     /** The file a dev-server import or id names, when it is a path. */

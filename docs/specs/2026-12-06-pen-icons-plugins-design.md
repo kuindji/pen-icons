@@ -106,6 +106,8 @@ Each in its own message to the owner, 2026-12-06.
   nothing, fail on drift); nothing depends on the environment.
 - On Metro and Jest, edits to the config or a custom SVG take effect after a
   restart with a cleared cache; live updates are for the unplugin bundlers.
+  (Plan 2's test projects observed that a restart alone is enough; the README
+  says so.)
 - Dogfood in the Taskflow UI first (the owner's app that will not be
   released): its Lucide-derived Pen icons come from `pen-icons/vite`, as long
   as they look the same as today; its custom-drawn icons stay as they are.

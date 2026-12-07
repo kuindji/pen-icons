@@ -8,8 +8,10 @@ export function workerExecArgv(execArgv: readonly string[] = process.execArgv): 
     const out: string[] = [];
     for (let i = 0; i < execArgv.length; i++) {
         const arg = execArgv[i] ?? "";
-        if (arg === "--input-type") i++;
-        else if (!arg.startsWith("--input-type=")) out.push(arg);
+        // Node also takes `--input_type`
+        const name = (arg.split("=")[0] ?? arg).replaceAll("_", "-");
+        if (name !== "--input-type") out.push(arg);
+        else if (!arg.includes("=")) i++;
     }
     return out;
 }

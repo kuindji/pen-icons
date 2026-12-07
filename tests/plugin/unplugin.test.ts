@@ -433,17 +433,22 @@ describe("files Pen Icons emits into an output folder", () => {
 });
 
 describe("mode B in Vite's dev server (plan 2 review)", () => {
-    test("a failed run with out.dir at the root fails the generated folders only", async () => {
-        const dir = project(
-            {
-                seed: "unplugin",
-                icons: { lucide: ["calendar", "calender"] },
-                out: { dir: ".", targets: ["react"] },
-            },
-            {
-                "src/main.mjs": 'export const ok = "app";\n',
-                "react/lucide/calendar.mjs": 'export const generated = "old";\n',
-            },
+    test("a failed run fails what generate wrote and missing outputs, not the app's own files beside them", async () => {
+        const good = {
+            seed: "unplugin",
+            icons: { lucide: ["calendar"] },
+            out: { dir: ".", targets: ["react"] },
+        };
+        const dir = project(good, {
+            "src/main.mjs": 'export const ok = "app";\n',
+            // the app's own file in a target folder
+            "react/app.mjs": 'export const own = "mine";\n',
+        });
+        await generate({ cwd: dir, check: false });
+        expect(existsSync(join(dir, "react/lucide/calendar.tsx"))).toBe(true);
+        writeFileSync(
+            join(dir, "pen-icons.config.json"),
+            JSON.stringify({ ...good, icons: { lucide: ["calendar", "calender"] } }),
         );
         const server = await createServer({
             ...quiet,
@@ -454,8 +459,11 @@ describe("mode B in Vite's dev server (plan 2 review)", () => {
         });
         try {
             expect((await server.ssrLoadModule("/src/main.mjs")).ok).toBe("app");
-            const e = await rejection(server.ssrLoadModule("/react/lucide/calendar.mjs"));
-            expect(e.message).toContain("calender");
+            expect((await server.ssrLoadModule("/react/app.mjs")).own).toBe("mine");
+            for (const id of ["/react/lucide/calendar.tsx", "/react/lucide/bell"]) {
+                const e = await rejection(server.ssrLoadModule(id));
+                expect({ id, named: e.message.includes("calender") }).toEqual({ id, named: true });
+            }
         } finally {
             await server.close();
         }

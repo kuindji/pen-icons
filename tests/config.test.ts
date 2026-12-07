@@ -862,21 +862,25 @@ describe("the files a config imports", () => {
 });
 
 describe("plan 2 review", () => {
-    test("loads a .ts config from `node --input-type=module -e` (an option a file worker rejects)", () => {
-        packedPackage();
-        const dir = temp();
-        writeFileSync(
-            join(dir, "pen-icons.config.ts"),
-            'const seed: string = "typed";\nexport default { seed };\n',
-        );
-        const script = `import { loadConfig } from ${JSON.stringify(join(repo, "dist/config/load.js"))};
+    test.each(["--input-type=module", "--input_type=module"])(
+        "loads a .ts config from `node %s -e` (an option a file worker rejects)",
+        (flag) => {
+            packedPackage();
+            const dir = temp();
+            writeFileSync(
+                join(dir, "pen-icons.config.ts"),
+                'const seed: string = "typed";\nexport default { seed };\n',
+            );
+            const script = `import { loadConfig } from ${JSON.stringify(join(repo, "dist/config/load.js"))};
 console.log((await loadConfig(${JSON.stringify(dir)})).config.seed);
 `;
-        const r = spawnSync("node", ["--input-type=module", "-e", script], {
-            encoding: "utf8",
-            timeout: 30_000,
-        });
-        must(r, "node --input-type=module");
-        expect(r.stdout.trim()).toBe("typed");
-    }, 120_000);
+            const r = spawnSync("node", [flag, "-e", script], {
+                encoding: "utf8",
+                timeout: 30_000,
+            });
+            must(r, `node ${flag}`);
+            expect(r.stdout.trim()).toBe("typed");
+        },
+        120_000,
+    );
 });
