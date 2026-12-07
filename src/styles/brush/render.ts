@@ -27,6 +27,8 @@ const TIP = 0.25;
 const TAPER_SHARE = 0.8;
 /** The brushed edge round a solid shape, as a fraction of the stroke width: thin, so holes in it stay open. */
 const EDGE = 0.45;
+/** A solid shape drifts this much of the brush's wobble, so its outline stays close to the source's. */
+const SOLID_DRIFT = 0.6;
 /** Dots are drawn a little larger than their source, as a brush dab. */
 const DOT = 1.15;
 
@@ -93,23 +95,23 @@ function inkArt(c: Canvas, a: Art, p: Brush): string {
         edges: string[] = [],
         strokes: string[] = [];
     const filled = new Set(a.filled ?? []);
+    // a solid shape: its rings filled even-odd with less drift, a brushed edge round its outer ring only (an edge
+    // on a hole would close up the detail inside a filled shape)
+    const solid = (s: Shape): void => {
+        under.push(`<path fill-rule="evenodd" d="${shapeD(c, s, p.wobble * SOLID_DRIFT)}"/>`);
+        const outer = rings(s)[0];
+        if (outer !== undefined) edges.push(brushStroke(c, outer, true, width * wk * EDGE, p));
+    };
     (a.bodies ?? []).forEach((b, n) => {
-        const solid = filled.has(n);
-        // a wash under a stroked body; a filled body is solid
-        if (solid) under.push(`<path fill-rule="evenodd" d="${shapeD(c, b, p.wobble)}"/>`);
-        else if (p.wash > 0)
+        if (filled.has(n)) return solid(b);
+        // a wash under a stroked body's brushed rings
+        if (p.wash > 0)
             under.push(
                 `<path fill-rule="evenodd" fill-opacity="${f(p.wash)}" d="${shapeD(c, b, p.wobble)}"/>`,
             );
-        for (const r of rings(b))
-            (solid ? edges : strokes).push(
-                brushStroke(c, r, true, width * wk * (solid ? EDGE : 1), p),
-            );
+        for (const r of rings(b)) strokes.push(brushStroke(c, r, true, width * wk, p));
     });
-    for (const fl of a.fills ?? []) {
-        under.push(`<path fill-rule="evenodd" d="${shapeD(c, fl, p.wobble)}"/>`);
-        for (const r of rings(fl)) edges.push(brushStroke(c, r, true, width * wk * EDGE, p));
-    }
+    for (const fl of a.fills ?? []) solid(fl);
     for (const l of a.lines ?? [])
         strokes.push(
             brushStroke(c, l.pts, l.closed === true, (l.w ?? p.width) * p.widthScale * wk, p),
