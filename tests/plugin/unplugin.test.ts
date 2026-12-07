@@ -312,3 +312,122 @@ describe("mode B in production builds", () => {
         expect(existsSync(join(dir, "pen-icons.d.ts"))).toBe(false);
     }, 60_000);
 });
+
+describe("files Pen Icons emits into an output folder", () => {
+    const HAND = "Hand-written.\n";
+
+    test("a ?url asset never replaces a file at its stable name, which is kept byte for byte", async () => {
+        const dir = project(CONFIG, {
+            "index.html": '<script type="module" src="/main.mjs"></script>\n',
+            "main.mjs":
+                'import url from "pen-icons/svg/lucide/calendar?url";\ndocument.body.dataset.url = url;\n',
+            "dist/lucide-calendar.svg": HAND,
+        });
+        const error = await rejection(
+            build({
+                ...quiet,
+                root: dir,
+                plugins: [vitePlugin()],
+                build: {
+                    emptyOutDir: false,
+                    rolldownOptions: { output: { assetFileNames: "[name][extname]" } },
+                },
+            }),
+        );
+        expect(messages(error).join("\n")).toContain(
+            "lucide-calendar.svg exists with other content",
+        );
+        expect(readFileSync(join(dir, "dist/lucide-calendar.svg"), "utf8")).toBe(HAND);
+    }, 60_000);
+
+    test("a write: false build leaves an earlier disk build's notice alone", async () => {
+        const dir = project(CONFIG, {
+            "icons.mjs": 'import A from "pen-icons/react/lucide/calendar";\nexport { A };\n',
+            "plain.mjs": "export const x = 1;\n",
+        });
+        await ssrBuild(dir, "icons.mjs", { write: true });
+        const notice = readFileSync(join(dir, "dist/pen-icons-NOTICE.md"), "utf8");
+        await ssrBuild(dir, "plain.mjs", { write: false });
+        expect(readFileSync(join(dir, "dist/pen-icons-NOTICE.md"), "utf8")).toBe(notice);
+    }, 60_000);
+
+    test("a stale notice reached through a symlinked output folder is not removed", async () => {
+        const dir = project(CONFIG, {
+            "icons.mjs": 'import A from "pen-icons/react/lucide/calendar";\nexport { A };\n',
+            "plain.mjs": "export const x = 1;\n",
+        });
+        await ssrBuild(dir, "icons.mjs", { write: true, outDir: "real" });
+        symlinkSync(join(dir, "real"), join(dir, "dist"));
+        const notice = readFileSync(join(dir, "real/pen-icons-NOTICE.md"), "utf8");
+        const out = await build({
+            ...quiet,
+            root: dir,
+            plugins: [vitePlugin()],
+            build: { ssr: "plain.mjs", outDir: "dist", emptyOutDir: false, ssrEmitAssets: true },
+        });
+        expect(out).toBeDefined();
+        expect(readFileSync(join(dir, "real/pen-icons-NOTICE.md"), "utf8")).toBe(notice);
+    }, 60_000);
+
+    test("an output dir relative to the working directory is the one checked", async () => {
+        const dir = project(CONFIG, {
+            "app/icons.mjs": 'import A from "pen-icons/react/lucide/calendar";\nexport { A };\n',
+            "out/pen-icons-NOTICE.md": HAND,
+        });
+        const cwd = process.cwd();
+        process.chdir(dir);
+        let error: Error;
+        try {
+            error = await rejection(
+                build({
+                    ...quiet,
+                    root: join(dir, "app"),
+                    plugins: [vitePlugin()],
+                    build: {
+                        ssr: "icons.mjs",
+                        ssrEmitAssets: true,
+                        emptyOutDir: false,
+                        rolldownOptions: { output: { dir: "out" } },
+                    },
+                }),
+            );
+        } finally {
+            process.chdir(cwd);
+        }
+        expect(messages(error).join("\n")).toContain(join(dir, "out/pen-icons-NOTICE.md"));
+        expect(readFileSync(join(dir, "out/pen-icons-NOTICE.md"), "utf8")).toBe(HAND);
+    }, 60_000);
+
+    test("a notice another plugin emits in generateBundle fails an in-memory build", async () => {
+        const dir = project(CONFIG, {
+            "icons.mjs": 'import A from "pen-icons/react/lucide/calendar";\nexport { A };\n',
+        });
+        const other: Plugin = {
+            name: "other-notice",
+            generateBundle() {
+                this.emitFile({ type: "asset", fileName: "pen-icons-NOTICE.md", source: HAND });
+            },
+        };
+        const error = await rejection(
+            build({
+                ...quiet,
+                root: dir,
+                plugins: [vitePlugin(), other],
+                build: { ssr: "icons.mjs", write: false, ssrEmitAssets: true },
+            }),
+        );
+        expect(messages(error).join("\n")).toContain(
+            "pen-icons-NOTICE.md is already an output of this build",
+        );
+    }, 60_000);
+
+    test("a load failure names the specifier as written", async () => {
+        const dir = project(CONFIG, {
+            "typo.mjs": 'import A from "~pen-icons/react/lucide/calender";\nexport { A };\n',
+        });
+        const error = await rejection(ssrBuild(dir, "typo.mjs"));
+        expect(messages(error)).toEqual([
+            '~pen-icons/react/lucide/calender: the lucide pack has no icon "calender"',
+        ]);
+    }, 60_000);
+});

@@ -219,6 +219,9 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
                 };
             return { inputs };
         } catch (e) {
+            // a config that fails to load is watched through every file it reached
+            if (e instanceof ConfigError)
+                inputs = mergeWatch(inputs, { files: [...e.dependencies] });
             return { inputs, error: `Pen Icons: ${describe(e)}` };
         }
     }
@@ -231,6 +234,8 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
     let vite: ViteDevServer | undefined;
     // the `?url` assets emitted in the current build: reference → pack and bytes
     const emitted = new Map<string, { pack: PackId; source: string }>();
+    // each virtual id's specifier as an import first wrote it, so a failure names what the user wrote
+    const written = new Map<string, string>();
 
     const watchAll = (ctx: { addWatchFile(id: string): void }, inputs: WatchInputs): void => {
         for (const p of [...inputs.files, ...inputs.dirs, ...inputs.missing]) ctx.addWatchFile(p);
@@ -248,7 +253,7 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
         if (of === undefined) return undefined;
         let served: Served;
         try {
-            served = await iconServer().load(of.specifier, of.parsed, "esm");
+            served = await iconServer().load(written.get(id) ?? of.specifier, of.parsed, "esm");
         } catch (e) {
             if (e instanceof IconLoadError) watchAll(ctx, e.watch);
             throw e;
@@ -267,15 +272,18 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
         return urlModule(`import.meta.ROLLUP_FILE_URL_${ref}`, asset.licence, "esm");
     }
 
-    /** The output directory of a Rollup output. */
+    /**
+     * The output directory of a Rollup output: a relative `dir` or `file` is relative to the working directory, as the
+     * bundler writes it (Vite's own `build.outDir` reaches the output options absolute).
+     */
     const outputDir = (o: {
         dir?: string | undefined;
         file?: string | undefined;
     }): string | undefined =>
         o.dir !== undefined
-            ? resolve(rootOf(), o.dir)
+            ? resolve(o.dir)
             : o.file !== undefined
-              ? dirname(resolve(rootOf(), o.file))
+              ? dirname(resolve(o.file))
               : undefined;
 
     /** Build start in a build (any watch rebuild included): mode B, or the declaration file in watch mode. */
@@ -310,7 +318,10 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
                 if (e instanceof SpecifierError) this.error(e.message);
                 throw e;
             }
-            return parsed === undefined ? null : VIRTUAL_PREFIX + moduleKey(parsed);
+            if (parsed === undefined) return null;
+            const id = VIRTUAL_PREFIX + moduleKey(parsed);
+            if (!written.has(id)) written.set(id, source);
+            return id;
         },
 
         async load(id) {
@@ -334,62 +345,71 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
             await startBuild(this);
         },
 
-        async generateBundle(outputOptions, bundle, isWrite) {
-            const outDir = outputDir(outputOptions);
-            const packs = new Set<PackId>();
-            for (const file of Object.values(bundle)) {
-                if (file.type !== "chunk") continue;
-                for (const [id, m] of Object.entries(file.modules)) {
-                    const pack = m.renderedLength > 0 ? packOfId(id) : undefined;
-                    if (pack !== undefined) packs.add(pack);
+        // after every other plugin's generateBundle, so an asset another plugin emits under the notice's name is seen
+        generateBundle: {
+            order: "post",
+            async handler(outputOptions, bundle, isWrite) {
+                const outDir = outputDir(outputOptions);
+                const packs = new Set<PackId>();
+                for (const file of Object.values(bundle)) {
+                    if (file.type !== "chunk") continue;
+                    for (const [id, m] of Object.entries(file.modules)) {
+                        const pack = m.renderedLength > 0 ? packOfId(id) : undefined;
+                        if (pack !== undefined) packs.add(pack);
+                    }
                 }
-            }
-            for (const [ref, asset] of emitted) {
-                let fileName: string;
-                try {
-                    fileName = this.getFileName(ref);
-                } catch {
-                    continue; // emitted by another build
+                for (const [ref, asset] of emitted) {
+                    let fileName: string;
+                    try {
+                        fileName = this.getFileName(ref);
+                    } catch {
+                        continue; // emitted by another build
+                    }
+                    if (bundle[fileName] === undefined) continue;
+                    packs.add(asset.pack);
+                    if (!isWrite || outDir === undefined) continue;
+                    const target = join(outDir, fileName);
+                    const s = await lstat(target).catch(() => undefined);
+                    if (s === undefined) continue;
+                    if (s.isSymbolicLink()) this.error(collision(target, "is a symlink"));
+                    if (!s.isFile()) this.error(collision(target, "exists and is not a file"));
+                    if ((await readFile(target, "utf8")) !== asset.source)
+                        this.error(collision(target, "exists with other content"));
                 }
-                if (bundle[fileName] === undefined) continue;
-                packs.add(asset.pack);
-                if (!isWrite || outDir === undefined) continue;
-                const target = join(outDir, fileName);
-                const s = await lstat(target).catch(() => undefined);
-                if (s === undefined) continue;
-                if (s.isSymbolicLink()) this.error(collision(target, "is a symlink"));
-                if (!s.isFile()) this.error(collision(target, "exists and is not a file"));
-                if ((await readFile(target, "utf8")) !== asset.source)
-                    this.error(collision(target, "exists with other content"));
-            }
-            if (options.onPacks !== undefined) return;
-            const text = await iconServer().noticeFor([...packs]);
-            if (text === undefined) return;
-            if (bundle[NOTICE_ASSET] !== undefined)
-                this.error(collision(NOTICE_ASSET, "is already an output of this build"));
-            if (isWrite && outDir !== undefined) {
-                try {
-                    await inspectOwnedFile(outDir, join(outDir, NOTICE_ASSET), NOTICE_HEADER);
-                } catch (e) {
-                    if (e instanceof OutputError)
-                        this.error(
-                            collision(
-                                join(outDir, NOTICE_ASSET),
-                                "exists and was not written by Pen Icons",
-                            ),
-                        );
-                    throw e;
+                if (options.onPacks !== undefined) return;
+                const text = await iconServer().noticeFor([...packs]);
+                if (text === undefined) return;
+                if (bundle[NOTICE_ASSET] !== undefined)
+                    this.error(collision(NOTICE_ASSET, "is already an output of this build"));
+                if (isWrite && outDir !== undefined) {
+                    try {
+                        await inspectOwnedFile(outDir, join(outDir, NOTICE_ASSET), NOTICE_HEADER);
+                    } catch (e) {
+                        if (e instanceof OutputError)
+                            this.error(
+                                collision(
+                                    join(outDir, NOTICE_ASSET),
+                                    "exists and was not written by Pen Icons",
+                                ),
+                            );
+                        throw e;
+                    }
                 }
-            }
-            this.emitFile({ type: "asset", fileName: NOTICE_ASSET, source: text });
+                this.emitFile({ type: "asset", fileName: NOTICE_ASSET, source: text });
+            },
         },
 
         async writeBundle(outputOptions, bundle) {
             if (options.onPacks !== undefined || bundle[NOTICE_ASSET] !== undefined) return;
             const outDir = outputDir(outputOptions);
-            // a build with no Pen Icons pack leaves no notice of an earlier build behind
+            // a build with no Pen Icons pack leaves no notice of an earlier build behind; the notice must be reached
+            // without a symlink from the root (from the output folder itself when that is outside the root)
             if (outDir !== undefined)
-                await removeOwnedFile(outDir, join(outDir, NOTICE_ASSET), NOTICE_HEADER);
+                await removeOwnedFile(
+                    within(outDir, rootOf()) ? rootOf() : outDir,
+                    join(outDir, NOTICE_ASSET),
+                    NOTICE_HEADER,
+                );
         },
     };
 
@@ -400,11 +420,16 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
      * itself failed).
      */
     let devFailure: { message: string; outDir: string | undefined } | undefined;
-    /** True when the last dev-time run succeeded. */
-    let devOk = true;
+    /** The last dev-time run's failure messages (none when it succeeded). */
+    let devErrors: string[] = [];
 
+    /**
+     * Sends a failure to the connected pages. With none connected it is not sent (Vite would keep it for the next
+     * page even after a later run succeeds): pages that connect get the current failures instead.
+     */
     function sendError(message: string): void {
-        vite?.ws.send({ type: "error", err: { message, stack: "" } });
+        if (vite !== undefined && vite.ws.clients.size > 0)
+            vite.ws.send({ type: "error", err: { message, stack: "" } });
     }
 
     /** The declaration file and mode B, at start and after a change; failures are logged and sent to the page. */
@@ -430,7 +455,10 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
             if (r.error !== undefined) errors.push(r.error);
         }
         devFailure = failure;
-        devOk = errors.length === 0;
+        devErrors = errors;
+        // generated modules Vite already transformed must fail too, not be served from its cache
+        if (failure?.outDir !== undefined && vite !== undefined)
+            invalidateUnder(vite, failure.outDir);
         for (const message of errors) {
             logger.error(message);
             sendError(message);
@@ -444,6 +472,14 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
         for (const env of Object.values(server.environments))
             for (const [id, mod] of env.moduleGraph.idToModuleMap)
                 if (id.startsWith(VIRTUAL_PREFIX)) env.moduleGraph.invalidateModule(mod);
+    }
+
+    /** Drops every module of a file under `dir` from Vite's module graphs. */
+    function invalidateUnder(server: ViteDevServer, dir: string): void {
+        for (const env of Object.values(server.environments))
+            for (const mod of env.moduleGraph.idToModuleMap.values())
+                if (mod.file !== null && within(mod.file, dir))
+                    env.moduleGraph.invalidateModule(mod);
     }
 
     /** While the last run failed, a module under `out.dir` fails with that run's message (not a missing file). */
@@ -464,8 +500,8 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
     }
 
     /**
-     * Keeps a config error the visible overlay: sent again to each client that connects and right after any other
-     * error the server sends.
+     * Keeps the current failures in front of each page that connects, and a config error the visible overlay: sent
+     * again right after any other error the server sends.
      */
     function keepConfigErrorVisible(server: ViteDevServer): void {
         const ws = server.ws;
@@ -500,9 +536,9 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
                 resending = false;
             }
         }) as typeof ws.send;
+        // the current failures, the config's last, for each page that connects
         ws.on("connection", () => {
-            const message = configError();
-            if (message !== undefined) send({ type: "error", err: { message, stack: "" } });
+            for (const message of devErrors) send({ type: "error", err: { message, stack: "" } });
         });
     }
 
@@ -583,7 +619,11 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
         },
 
         configureServer(server) {
+            // a plugin instance used for another server starts afresh
             vite = server;
+            devStart = undefined;
+            devFailure = undefined;
+            devErrors = [];
             keepConfigErrorVisible(server);
             if (!generateMode && declarationOn) devStart ??= devRunner.run();
             const watcher = watchConfigInputs(rootOf(), options.config, (_kind, path) => {
@@ -592,7 +632,8 @@ function penIconsPlugin(options: InternalOptions): UnpluginOptions {
                 devRunner.run().then(
                     () => {
                         // a reload would clear the overlay showing a failure
-                        if (devOk) server.ws.send({ type: "full-reload", path: "*" });
+                        if (devErrors.length === 0)
+                            server.ws.send({ type: "full-reload", path: "*" });
                     },
                     (e: unknown) => sendError(`Pen Icons: ${describe(e)}`),
                 );

@@ -77,7 +77,11 @@ export function watchConfigInputs(
             dependencies = e instanceof ConfigError ? [...e.dependencies] : [];
             // a broken config keeps the custom folder it had
         }
-        configStamps = await stampConfig();
+        // a stamp is only ever moved forward by checkConfig, which reports the change: a file already stamped keeps
+        // its stamp, so an edit made while the config loaded is still seen as one
+        const stamps = await stampConfig();
+        for (const [p, s] of configStamps) if (stamps.has(p)) stamps.set(p, s);
+        configStamps = stamps;
         await stampCustom();
         sync();
     }

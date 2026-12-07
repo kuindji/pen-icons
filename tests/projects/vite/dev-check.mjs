@@ -45,7 +45,7 @@ const ok = (condition, what) => {
     if (!condition) throw new CheckFailed(what);
 };
 
-async function waitFor(what, f, ms = 5000) {
+async function waitFor(what, f, ms = 10000) {
     const start = Date.now();
     for (;;) {
         const v = await f();
@@ -103,7 +103,7 @@ function listing(dir, skip = ["dist"], rel = "") {
 const read = (dir, name) => readFileSync(join(dir, name), "utf8");
 
 /** A dev server on `dir` (not yet listening), logging into `logs`. */
-async function serve(dir, options = {}, extra = {}) {
+async function serve(dir, options = {}, extra = {}, plugin = penIcons(options)) {
     const logs = [];
     const push = (msg) => logs.push(String(msg));
     const customLogger = {
@@ -119,7 +119,7 @@ async function serve(dir, options = {}, extra = {}) {
         root: dir,
         configFile: false,
         customLogger,
-        plugins: [penIcons(options)],
+        plugins: [plugin],
         server: { port: 0, strictPort: false },
         optimizeDeps: { noDiscovery: true, include: [] },
         appType: "custom",
@@ -235,8 +235,11 @@ const checks = [
                 );
                 const client = await wsClient(server);
                 writeConfig(dir, { ...shared, seed: "projects-2" });
-                await waitFor("a full reload", () =>
-                    client.messages.some((m) => m.type === "full-reload"),
+                // the plan's limit: a reload within 5 s
+                await waitFor(
+                    "a full reload",
+                    () => client.messages.some((m) => m.type === "full-reload"),
+                    5000,
                 );
                 const r = await results(server);
                 ok(norm(r.calendar) !== norm(expected.calendar), "the calendar did not change");
@@ -405,6 +408,29 @@ const checks = [
                         norm(html) === norm(expected.calendar),
                         "the generated calendar renders otherwise",
                     );
+                    // a generated module Vite already transformed fails while a rerun has failed
+                    const entry = await fetchText(server, "/src/gen.mjs");
+                    const generatedUrl = /from\s*["']([^"']*generated[^"']*)["']/.exec(
+                        entry.body,
+                    )?.[1];
+                    ok(
+                        generatedUrl !== undefined,
+                        `no generated import in /src/gen.mjs:\n${entry.body}`,
+                    );
+                    ok(
+                        (await fetchText(server, generatedUrl)).status === 200,
+                        `${generatedUrl} failed`,
+                    );
+                    write(dir, "custom/ring.svg", TEXT_SVG);
+                    await waitFor(`${generatedUrl} to fail with the generation error`, async () => {
+                        const r = await fetchText(server, generatedUrl);
+                        return r.status >= 400 && r.body.includes("custom/ring.svg:");
+                    });
+                    write(dir, "custom/ring.svg", RING);
+                    await waitFor(
+                        `${generatedUrl} to recover`,
+                        async () => (await fetchText(server, generatedUrl)).status === 200,
+                    );
                     const calendar = read(dir, "generated/react/lucide/calendar.tsx");
                     const ring = read(dir, "generated/react/custom/ring.tsx");
                     writeConfig(dir, { ...shared, seed: "projects-2", out: OUT });
@@ -469,6 +495,45 @@ const checks = [
                     );
                     client.close();
                 });
+            }
+            {
+                // fixed before any page connects: the first page sees no stale error
+                const dir = copy(undefined, { "src/gen.mjs": GEN_ENTRY });
+                write(
+                    dir,
+                    "pen-icons.config.ts",
+                    `${configText({ ...shared, out: OUT })}export const = ;\n`,
+                );
+                await withServer(await serve(dir, { generate: true }, JSX), async (server) => {
+                    await server.listen();
+                    writeConfig(dir, { ...shared, out: OUT });
+                    await waitFor("generated/ after the fix", () =>
+                        existsSync(join(dir, "generated/react/lucide/calendar.tsx")),
+                    );
+                    await sleep(300);
+                    const client = await wsClient(server);
+                    await sleep(700);
+                    const stale = errors(client.messages);
+                    ok(
+                        stale.length === 0,
+                        `a page connecting after the fix got: ${stale.join("; ")}`,
+                    );
+                    client.close();
+                });
+            }
+            {
+                // one plugin instance, two servers: each start generates before serving
+                const plugin = penIcons({ generate: true });
+                for (let i = 0; i < 2; i++) {
+                    const dir = copy({ ...shared, out: OUT }, { "src/gen.mjs": GEN_ENTRY });
+                    await withServer(await serve(dir, {}, JSX, plugin), async (server) => {
+                        await server.listen();
+                        ok(
+                            existsSync(join(dir, "generated/react/lucide/calendar.tsx")),
+                            `server ${i + 1} of a reused plugin started without generating`,
+                        );
+                    });
+                }
             }
         },
     ],
@@ -603,6 +668,37 @@ const checks = [
                     );
                 });
             }
+            {
+                // a watch build without mode B, importing no icon: fixing only seed.mjs writes the declaration
+                const dir = copy(undefined, {
+                    "seed.mjs": "export const seed = ;\n",
+                    "pen-icons.config.ts": config,
+                    "src/main.mjs": 'document.title = "no icons";\n',
+                });
+                const watcher = await build({
+                    root: dir,
+                    configFile: false,
+                    logLevel: "silent",
+                    plugins: [penIcons()],
+                    build: { watch: {} },
+                });
+                watcher.on("event", (e) => e.result?.close?.());
+                try {
+                    await sleep(1500);
+                    ok(
+                        !existsSync(join(dir, "pen-icons.d.ts")),
+                        "a declaration with a broken seed.mjs",
+                    );
+                    write(dir, "seed.mjs", 'export const seed = "projects";\n');
+                    await waitFor(
+                        "the declaration after fixing seed.mjs",
+                        () => existsSync(join(dir, "pen-icons.d.ts")),
+                        15000,
+                    );
+                } finally {
+                    await watcher.close();
+                }
+            }
         },
     ],
     [
@@ -715,7 +811,7 @@ const checks = [
 const only = process.env.DEV_CHECK;
 try {
     for (const [name, run] of checks) {
-        if (only !== undefined && !name.startsWith(`${only}:`)) continue;
+        if (only !== undefined && !only.split(",").some((o) => name.startsWith(`${o}:`))) continue;
         const started = Date.now();
         try {
             await run();

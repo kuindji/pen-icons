@@ -47,6 +47,25 @@ describe("serialRunner", () => {
         expect({ runs, most }).toEqual({ runs: 2, most: 1 });
     });
 
+    test("a run asked for when a run ends, beside a scheduled run, never overlaps it", async () => {
+        let active = 0;
+        let most = 0;
+        let runs = 0;
+        const runner = serialRunner(async () => {
+            runs++;
+            active++;
+            most = Math.max(most, active);
+            await new Promise((r) => setTimeout(r, 20));
+            active--;
+        });
+        const first = runner.run();
+        const third = first.then(() => runner.run());
+        const second = runner.run();
+        await Promise.all([first, second, third]);
+        expect(most).toBe(1);
+        expect(runs).toBe(3);
+    });
+
     test("a failed run rejects its callers; the next run still happens", async () => {
         let n = 0;
         const runner = serialRunner(async () => {

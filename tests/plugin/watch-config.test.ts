@@ -60,6 +60,27 @@ describe("watchConfigInputs", () => {
         }
     });
 
+    test("an edit made while the config reloads after an earlier edit is reported too", async () => {
+        // the config takes about 600 ms to evaluate, so the second edit lands during the reload the first one causes
+        const slow = (seed: string): string =>
+            `const t = Date.now();\nwhile (Date.now() - t < 600) {}\nexport default { seed: "${seed}" };\n`;
+        const dir = project({ "pen-icons.config.mjs": slow("a") });
+        const config = join(dir, "pen-icons.config.mjs");
+        const seen: Seen = [];
+        const w = watchConfigInputs(dir, undefined, (kind, path) => seen.push({ kind, path }));
+        try {
+            await w.ready;
+            await settle(300);
+            writeFileSync(config, slow("b"));
+            await until(seen, (s) => s.kind === "config");
+            await settle(150);
+            writeFileSync(config, slow("cc"));
+            await until(seen, () => seen.filter((s) => s.kind === "config").length >= 2, 8000);
+        } finally {
+            w.close();
+        }
+    }, 20_000);
+
     test("an edit of a file the config imports reports the config", async () => {
         const dir = project({
             "seed.mjs": 'export const seed = "one";\n',

@@ -9,31 +9,39 @@ export interface SerialRunner {
 }
 
 export function serialRunner(task: () => Promise<void>): SerialRunner {
-    let running: Promise<void> | undefined;
-    let next: Promise<void> | undefined;
+    let running = false;
+    let pending: { promise: Promise<void>; resolve(): void; reject(e: unknown): void } | undefined;
 
     function start(): Promise<void> {
+        running = true;
         const p = (async () => task())();
-        running = p;
-        const settle = (): void => {
-            if (running === p) running = undefined;
+        // runs before any callback a caller attaches to `p`: the next run (or idleness) is decided first
+        const done = (): void => {
+            const next = pending;
+            if (next === undefined) {
+                running = false;
+                return;
+            }
+            pending = undefined;
+            start().then(next.resolve, next.reject);
         };
-        p.then(settle, settle);
+        p.then(done, done);
         return p;
     }
 
     return {
         run() {
-            const current = running;
-            if (current === undefined) return start();
-            if (next === undefined) {
-                const after = (): Promise<void> => {
-                    next = undefined;
-                    return start();
-                };
-                next = current.then(after, after);
+            if (!running) return start();
+            if (pending === undefined) {
+                let resolve!: () => void;
+                let reject!: (e: unknown) => void;
+                const promise = new Promise<void>((res, rej) => {
+                    resolve = res;
+                    reject = rej;
+                });
+                pending = { promise, resolve, reject };
             }
-            return next;
+            return pending.promise;
         },
     };
 }
