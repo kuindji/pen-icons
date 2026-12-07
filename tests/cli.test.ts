@@ -149,6 +149,33 @@ describe("main", () => {
         expect((await run(["generate", "--check"], dir)).code).toBe(0);
     });
 
+    test("generate --check after switching the style names every icon file", async () => {
+        const config = (style?: string) =>
+            JSON.stringify({
+                ...(style === undefined ? {} : { style }),
+                icons: { lucide: ["calendar", "settings"], "tabler-filled": ["heart"] },
+                out: { dir: "icons", targets: ["svg", "react", "react-native"] },
+            });
+        const dir = project({ "pen-icons.config.json": config() });
+        expect((await run(["generate"], dir)).code).toBe(0);
+        const files: string[] = [];
+        const walk = (rel: string): void => {
+            for (const name of readdirSync(join(dir, rel)).sort()) {
+                const r = `${rel}/${name}`;
+                if (lstatSync(join(dir, r)).isDirectory()) walk(r);
+                // icon files sit in a pack's folder; the support files beside them do not change
+                else if (r.split("/").length === 4) files.push(r);
+            }
+        };
+        walk("icons");
+        expect(files.length).toBe(9);
+        writeFileSync(join(dir, "pen-icons.config.json"), config("brush"));
+        const r = await run(["generate", "--check"], dir);
+        expect(r.code).toBe(1);
+        // named relative to out.dir
+        for (const f of files) expect(r.out).toContain(`  differs: ${f.slice("icons/".length)}`);
+    });
+
     test("generate --check names a stale declaration file", async () => {
         const dir = project({ "pen-icons.config.json": GOOD });
         const first = await run(["generate"], dir);

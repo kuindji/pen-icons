@@ -24,6 +24,19 @@ export function resample(pts: readonly P[], closed: boolean, step = STEP): P[] {
     return out;
 }
 
+/** How many points `resample(pts, closed, step)` returns, without making them. */
+export function resampleCount(pts: readonly P[], closed: boolean, step = STEP): number {
+    const n = pts.length;
+    if (n <= 1) return n;
+    let k = 0;
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+        const [ax, ay] = pts[i]!,
+            [bx, by] = pts[(i + 1) % n]!;
+        k += Math.max(1, Math.round(hypot(bx - ax, by - ay) / step));
+    }
+    return closed ? k : k + 1;
+}
+
 /**
  * A slow random walk: the pen drifts a little, it does not shake. Each step keeps `inertia` of the last drift and
  * adds the rest as a random kick; two draws per point, x then y.

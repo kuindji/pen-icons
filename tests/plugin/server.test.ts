@@ -26,6 +26,7 @@ import {
     type Served,
 } from "../../src/plugin/server.js";
 import { parseSpecifier } from "../../src/plugin/specifier.js";
+import { bindStyle } from "../../src/styles/index.js";
 import { edit, repo, workspace, writeConfig } from "./workspace.js";
 
 const LUCIDE = { npm: "lucide-static", version: "1.86.0", spdx: "ISC" };
@@ -97,6 +98,27 @@ describe("the icon server", () => {
         );
         expect(served.watch.missing).not.toContain(pkg);
         expect(served.watch.dirs).toEqual([]);
+    });
+
+    test("a config switched from Pen to Brush serves Brush's drawing on the next load", async () => {
+        const app = workspace({ seed: "server" });
+        const s = server(app);
+        const kept = code(await load(s, "pen-icons/react/lucide/calendar"));
+        writeConfig(app, { seed: "server", style: "brush" });
+        const next = code(await load(s, "pen-icons/react/lucide/calendar"));
+        expect(next).not.toBe(kept);
+        // built here, not through the server's config path
+        const icon = drawIcon({
+            svg: lucideSvg("calendar"),
+            pack: "lucide",
+            name: "calendar",
+            style: bindStyle("brush", {}),
+            seed: "server",
+            idPrefix: "pi-lucide-calendar",
+        });
+        expect(next).toBe(
+            iconModule(icon, "react", { format: "esm", licence: licenceComment("lucide", LUCIDE) }),
+        );
     });
 
     test("the alias, cjs and react-native", async () => {

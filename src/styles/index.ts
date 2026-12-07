@@ -1,6 +1,7 @@
 // The registered styles, and binding one to its settings by name.
 
 import { ConfigError } from "../config/errors.js";
+import { brushStyle } from "./brush/style.js";
 import { penStyle } from "./pen/style.js";
 import type { BoundStyle, Style } from "./types.js";
 
@@ -12,6 +13,7 @@ export type { BoundStyle, DrawContext, Style } from "./types.js";
  */
 const REGISTRY = {
     pen: penStyle,
+    brush: brushStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;

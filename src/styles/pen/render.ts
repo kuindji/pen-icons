@@ -4,7 +4,7 @@
 import { type Art, type Line, type P, rings, type Shape } from "../../geom/types.js";
 import { cos, hypot, PI, sin } from "../../math.js";
 import { type Canvas, clipDef, finish, layered, newCanvas, nextId } from "../shared/canvas.js";
-import { curve, f, resample, STEP, wander } from "../shared/path.js";
+import { curve, f, resample, resampleCount, wander } from "../shared/path.js";
 
 /**
  * Drift, outline, line and second-pass widths, and hatching, all in the art's units. `second: 0` drops the
@@ -128,16 +128,9 @@ export function penBody(art: Art, opts: { seed: string; idPrefix: string; pen: P
 // ---- Work estimate (not part of the port; kept apart from the parity-tested code above) ----
 
 /** Resampled points of one contour or line, plus its `M`: what `curve(wander(resample(…)))` draws. */
-function contourWork(pts: readonly P[], closed: boolean, step = STEP): number {
-    const n = pts.length;
-    if (n <= 1) return n;
-    let k = 0;
-    for (let i = 0; i < (closed ? n : n - 1); i++) {
-        const [ax, ay] = pts[i]!,
-            [bx, by] = pts[(i + 1) % n]!;
-        k += Math.max(1, Math.round(hypot(bx - ax, by - ay) / step));
-    }
-    return k + 1;
+function contourWork(pts: readonly P[], closed: boolean): number {
+    const k = resampleCount(pts, closed);
+    return closed && pts.length > 1 ? k + 1 : k;
 }
 
 /** Points of the hatching `hatchFor` draws for one body, over the same loop bounds. */

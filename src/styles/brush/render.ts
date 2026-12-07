@@ -1,0 +1,151 @@
+// Inks an Art with an ink brush: strokes swell and taper under drifting pressure, bodies get a pale wash under a
+// brushed outline, fills and filled bodies are solid under a brushed edge. Ink is currentColor; deterministic.
+import { type Art, type P, rings, type Shape } from "../../geom/types.js";
+import { hypot } from "../../math.js";
+import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
+import { strokeOutline } from "../shared/outline.js";
+import { curve, f, resample, resampleCount, wander } from "../shared/path.js";
+
+/** The brush in the art's units, as `brushForSize` makes it for one size. */
+export interface Brush {
+    width: number;
+    pressure: number;
+    taper: number;
+    wobble: number;
+    wash: number;
+    /** Multiplies every stroke's width (the small form thins the brush). */
+    widthScale: number;
+}
+
+/** A stroke's resampling step: finer than Pen's, so the outline's swell is smooth. */
+const STROKE_STEP = 0.45;
+/** The end taper is this much longer than the start's. */
+const END_TAPER = 1.6;
+/** A tapered end keeps this fraction of the width, so a short stroke never tapers to nothing. */
+const TIP = 0.25;
+/** The tapers take at most this fraction of a stroke's length together. */
+const TAPER_SHARE = 0.8;
+/** The brushed edge round a solid shape, as a fraction of the stroke width: thin, so holes in it stay open. */
+const EDGE = 0.45;
+/** Dots are drawn a little larger than their source, as a brush dab. */
+const DOT = 1.15;
+
+/**
+ * Half widths along a stroke: the width under a slow pressure drift (one draw per point), and on an open stroke the
+ * tapers at both ends.
+ */
+function halfWidths(
+    pts: readonly P[],
+    closed: boolean,
+    width: number,
+    p: Brush,
+    rnd: () => number,
+): number[] {
+    const n = pts.length;
+    const along: number[] = [0];
+    for (let i = 1; i < n; i++)
+        along.push(along[i - 1]! + hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+    const total = along[n - 1] ?? 0;
+    // the tapers shrink on a short stroke so that together they take at most TAPER_SHARE of it
+    const fit = p.taper > 0 ? Math.min(1, (TAPER_SHARE * total) / (p.taper * (1 + END_TAPER))) : 0;
+    const start = p.taper * fit,
+        end = p.taper * END_TAPER * fit;
+    let drift = 0;
+    return pts.map((_, i) => {
+        drift = drift * 0.85 + (rnd() * 2 - 1) * 0.15;
+        let w = width * (1 + p.pressure * 0.5 * drift);
+        if (!closed && start > 0) {
+            const ramp = Math.min(1, along[i]! / start, (total - along[i]!) / end);
+            w *= TIP + (1 - TIP) * Math.sqrt(Math.max(0, ramp));
+        }
+        return w / 2;
+    });
+}
+
+/** One brushed stroke as a filled outline path. */
+function brushStroke(
+    c: Canvas,
+    pts: readonly P[],
+    closed: boolean,
+    width: number,
+    p: Brush,
+    step = STROKE_STEP,
+): string {
+    const line = wander(resample(pts, closed, step), c.rnd, p.wobble);
+    const hw = halfWidths(line, closed, width, p, c.rnd);
+    if (line.length < 2) {
+        const [x, y] = line[0] ?? [0, 0];
+        return line.length === 0 ? "" : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(hw[0] ?? 0)}"/>`;
+    }
+    return `<path d="${strokeOutline(line, closed, hw)}"/>`;
+}
+
+/** A shape's rings drifted, as one even-odd path's data. */
+const shapeD = (c: Canvas, s: Shape, amp: number): string =>
+    rings(s)
+        .map((r) => curve(wander(resample(r, true), c.rnd, amp), true))
+        .join("");
+
+function inkArt(c: Canvas, a: Art, p: Brush): string {
+    const wk = a.wk ?? 1,
+        width = p.width * p.widthScale;
+    const under: string[] = [],
+        edges: string[] = [],
+        strokes: string[] = [];
+    const filled = new Set(a.filled ?? []);
+    (a.bodies ?? []).forEach((b, n) => {
+        const solid = filled.has(n);
+        // a wash under a stroked body; a filled body is solid
+        if (solid) under.push(`<path fill-rule="evenodd" d="${shapeD(c, b, p.wobble)}"/>`);
+        else if (p.wash > 0)
+            under.push(
+                `<path fill-rule="evenodd" fill-opacity="${f(p.wash)}" d="${shapeD(c, b, p.wobble)}"/>`,
+            );
+        for (const r of rings(b))
+            (solid ? edges : strokes).push(
+                brushStroke(c, r, true, width * wk * (solid ? EDGE : 1), p),
+            );
+    });
+    for (const fl of a.fills ?? []) {
+        under.push(`<path fill-rule="evenodd" d="${shapeD(c, fl, p.wobble)}"/>`);
+        for (const r of rings(fl)) edges.push(brushStroke(c, r, true, width * wk * EDGE, p));
+    }
+    for (const l of a.lines ?? [])
+        strokes.push(
+            brushStroke(c, l.pts, l.closed === true, (l.w ?? p.width) * p.widthScale * wk, p),
+        );
+    for (const [x, y, r] of a.dots ?? [])
+        strokes.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(r * DOT)}"/>`);
+    return layered(c, a, [...under, ...edges, ...strokes].join(""), (over) => inkArt(c, over, p));
+}
+
+/** The icon's inner markup: defs (ids prefixed `idPrefix`) and the inked group, seeded from `seed`. */
+export function brushBody(art: Art, opts: { seed: string; idPrefix: string; p: Brush }): string {
+    const c = newCanvas(opts.seed, opts.idPrefix);
+    const g = inkArt(c, art, opts.p);
+    return finish(c, `<g fill="currentColor">${g}</g>`);
+}
+
+/** Points an outlined stroke writes: both sides of every resampled point, a cubic (3 points) each. */
+const strokeWork = (pts: readonly P[], closed: boolean): number =>
+    resampleCount(pts, closed, STROKE_STEP) * 2 * 3 + 3;
+/** Points a solid or washed shape writes. */
+const shapeWork = (s: Shape): number =>
+    rings(s).reduce((n, r) => n + resampleCount(r, true) * 3 + 1, 0);
+
+/** An estimate of the points `brushBody` writes for `art`. */
+export function brushWork(art: Art, p: Brush): number {
+    let n = 0;
+    for (const b of art.bodies ?? []) {
+        n += shapeWork(b);
+        for (const r of rings(b)) n += strokeWork(r, true);
+    }
+    for (const fl of art.fills ?? []) {
+        n += shapeWork(fl);
+        for (const r of rings(fl)) n += strokeWork(r, true);
+    }
+    for (const l of art.lines ?? []) n += strokeWork(l.pts, l.closed === true);
+    n += (art.dots?.length ?? 0) * 3;
+    for (const c of art.clear ?? []) n += c.length * 3 + 1;
+    return n + (art.over ? brushWork(art.over, p) : 0);
+}

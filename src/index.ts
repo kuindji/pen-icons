@@ -102,3 +102,4 @@ export {
 } from "./styles/index.js";
 export { type RangeTree, settingsValidator } from "./styles/validate.js";
 export { PEN_DEFAULTS, PEN_RANGES, type PenSettings } from "./styles/pen/style.js";
+export { BRUSH_DEFAULTS, BRUSH_RANGES, type BrushSettings } from "./styles/brush/style.js";

@@ -155,3 +155,56 @@ describe("strokes of filled bodies", () => {
         expect(s.map((x) => x.filled)).toEqual([false, true]);
     });
 });
+
+describe("outline", () => {
+    test("a straight stroke: one ring within its half width, spanning its length", async () => {
+        const { outlineRings, strokeOutline } = await import("../../src/styles/shared/outline.js");
+        const rings = outlineRings(
+            [
+                [0, 0],
+                [10, 0],
+            ],
+            false,
+            [1, 1],
+        );
+        expect(rings.length).toBe(1);
+        for (const [, y] of rings[0]!) expect(Math.abs(y)).toBeLessThanOrEqual(1);
+        const xs = rings[0]!.map((p) => p[0]);
+        expect(Math.min(...xs)).toBe(0);
+        expect(Math.max(...xs)).toBe(10);
+        const d = strokeOutline(
+            [
+                [0, 0],
+                [10, 0],
+            ],
+            false,
+            [1, 1],
+        );
+        expect(d.startsWith("M")).toBe(true);
+        expect(d.endsWith("Z")).toBe(true);
+    });
+    test("a closed square gives two rings; fewer than two points none", async () => {
+        const { outlineRings } = await import("../../src/styles/shared/outline.js");
+        const sq: P[] = [
+            [0, 0],
+            [4, 0],
+            [4, 4],
+            [0, 4],
+        ];
+        expect(outlineRings(sq, true, [0.5, 0.5, 0.5, 0.5]).length).toBe(2);
+        expect(outlineRings([[1, 1]], false, [1])).toEqual([]);
+    });
+    test("resampleCount is resample's length", async () => {
+        const { resample, resampleCount } = await import("../../src/styles/shared/path.js");
+        const pts: P[] = [
+            [0, 0],
+            [3, 1],
+            [7, 7],
+            [0, 5],
+        ];
+        for (const closed of [false, true])
+            for (const step of [0.45, 0.55, 2])
+                expect(resampleCount(pts, closed, step)).toBe(resample(pts, closed, step).length);
+        expect(resampleCount([], false)).toBe(0);
+    });
+});

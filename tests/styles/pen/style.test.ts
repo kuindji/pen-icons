@@ -157,7 +157,7 @@ describe("bindStyle", () => {
     });
 
     test("an unknown style names `style`; settings errors carry the prefix", () => {
-        expect(STYLE_NAMES).toEqual(["pen"]);
+        expect(STYLE_NAMES).toEqual(["pen", "brush"]);
         expect(configError(() => bindStyle("ink", {})).path).toBe("style");
         expect(configError(() => bindStyle("pen", { wobbel: 1 })).path).toBe("settings.wobbel");
         expect(configError(() => bindStyle("pen", { wobbel: 1 }, "x.settings")).path).toBe(
