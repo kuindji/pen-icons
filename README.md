@@ -6,9 +6,10 @@ Turn the icon packs you already use into a hand-drawn set of your own.
 
 Pen Icons redraws Lucide, Tabler (outline and filled) and your own SVGs in the Pen style: a slight
 seeded wobble, outlines inked twice, and hatching on the shaded side of each closed shape. You tune
-the pen in one config file, and a CLI writes the icons into your project as SVG files, React
-components or React Native components. The same config, pack versions and source SVGs always draw
-the same icons, byte for byte, on any machine.
+the pen in one config file. Then either import icons and let your bundler draw them at build time,
+or have the CLI write them into your project as SVG files, React components or React Native
+components. The same config, pack versions and source SVGs always draw the same icons, byte for
+byte, on any machine.
 
 ![Four source icons and their Pen drawings: a calendar, a gear, a bell and a filled heart](docs/images/before-after.svg)
 
@@ -22,11 +23,12 @@ npm i -D lucide-static @tabler/icons
 
 `lucide-static` provides the `lucide` pack. `@tabler/icons` provides `tabler` (outline) and
 `tabler-filled`. Pen Icons reads them from your project when it generates, and ships no icons of
-its own. Node 20 or later.
+its own. Node `^20.19.0 || >=22.12.0`.
 
 ## Config
 
-Create `pen-icons.config.ts` at the root of your project (`.mjs`, `.js` and `.json` work too):
+Create `pen-icons.config.ts` at the root of your project (`.mjs`, `.js` and `.json` work too). With
+a bundler plugin you can start without one (see [Without a config](#without-a-config)).
 
 ```ts
 import { defineConfig } from "pen-icons";
@@ -41,7 +43,9 @@ export default defineConfig({
 });
 ```
 
-Everything else is optional:
+Every key is optional, but some commands need some keys: `generate` needs `icons` and `out`;
+`preview`, `tune`, `types`, the barrel import and the plugins' `generate` option need `icons`. Each
+names the missing key when it fails.
 
 | Key | What it does |
 |---|---|
@@ -55,6 +59,7 @@ Everything else is optional:
 | `out.dir` | Where generated files go. Paths are relative to the config file. |
 | `out.targets` | Any of `"svg"`, `"react"`, `"react-native"`. |
 | `out.idPrefix` | Prefix for clip-path and mask ids in the SVG files, default `"pi"`. Each icon's ids start `<idPrefix>-<pack>-<name>`. Components make their own ids per instance (see below). |
+| `types` | The barrel's declaration file (see [TypeScript](#typescript)), relative to the config file and inside its folder. Default `"pen-icons.d.ts"`; `false` writes none. |
 
 A misspelt key (`settings.wobbel`, `out.target`) is an error that names the key path. Nothing is
 silently ignored.
@@ -66,6 +71,9 @@ npx pen-icons generate          # draw everything into out.dir
 npx pen-icons generate --check  # write nothing; exit 1 if anything would change
 npx pen-icons preview           # write pen-icons-preview.html beside the config
 npx pen-icons tune              # open the web configurator with this config
+npx pen-icons types             # write only the barrel's declaration file
+npx pen-icons types --check     # write nothing; exit 1 if it would change
+npx pen-icons notice            # write pen-icons-NOTICE.md beside the config
 ```
 
 All commands take `--config <file>` to use a config other than the one in the current directory.
@@ -78,8 +86,18 @@ never overwritten or removed. If any
 icon fails (a name the pack doesn't have, an SVG it can't read), it writes nothing at all, names
 each failure and exits 1.
 
+`generate` also writes the barrel's declaration file (see [TypeScript](#typescript)).
+
 **`generate --check`** belongs in CI: it fails when someone edited the config or upgraded a pack
 without regenerating.
+
+**`types`** writes the declaration file and nothing else. It needs `icons`. `types --check` fails
+when the file is out of date, which is the CI check for projects that use the barrel without
+`generate`.
+
+**`notice`** writes the licence notice for every pack installed in your project, plus `custom` when
+`custom.dir` is set. `--out <file>` picks the path. Use it where the bundler can't emit the notice
+itself: Metro, and Next under Turbopack.
 
 **`preview`** writes an HTML sheet of the configured icons at 16, 20, 24 and 32 px, on light and
 dark. Open it in a browser to judge your settings. `--out <file>` picks the path, and `--indices`
@@ -89,6 +107,352 @@ numbers each shape for `overrides`.
 with your style, settings, seed and icon list (never your own SVGs or their names). There you can
 try settings live and copy the config back. `--no-open` prints the URL without opening it, and
 `--url <base>` points at another configurator. The configurator is not live yet.
+
+## Bundler plugins
+
+The bundler plugins draw icons at build time from the same config, with the same drawing
+`generate` writes. Apart from the barrel's declaration file, nothing lands in your source tree
+unless you ask for it. There are three ways in, and a project can mix them.
+
+**Per-icon imports.** Importing an icon is what gets it drawn. It doesn't have to be in `icons`.
+
+```tsx
+import Calendar from "pen-icons/react/lucide/calendar";
+
+<Calendar size={16} />
+```
+
+**The barrel.** One import for every icon the config's `icons` lists, named as `generate` names
+them.
+
+```tsx
+import { LucideCalendar, TablerFilledHeart } from "pen-icons/react";
+```
+
+**`generate` from the bundler.** The plugin runs `generate` when the build or dev server starts,
+and again in dev when the config or one of your SVGs changes (see
+[Generating from the bundler](#generating-from-the-bundler)).
+
+```ts
+penIcons({ generate: true });
+```
+
+### Imports
+
+```
+pen-icons/react/<pack>/<name>           a React component (default export)
+pen-icons/react-native/<pack>/<name>    a React Native component (default export)
+pen-icons/svg/<pack>/<name>             the SVG markup, a string (default export)
+pen-icons/svg/<pack>/<name>?url         the URL of an emitted .svg file
+pen-icons/svg/<pack>/<name>?size=16     the drawing for 16 px (with sizes in the config)
+pen-icons/svg/<pack>/<name>?raw         the markup, the default spelled out
+pen-icons/react                         the barrel: every listed icon, by name
+pen-icons/react-native                  the same for React Native
+```
+
+Queries combine (`?url&size=16`) and only work on `svg`. There is no `svg` barrel. A component is
+the one `generate` would write for that icon, with the same props, the same drawing and the same
+markup.
+
+Per-icon imports have a default export only. The barrel gives the names, plus the `PenIconProps`
+type.
+
+`~pen-icons/…` is an alias for every form above. Both prefixes reach the same module, so an icon
+imported both ways is in the bundle once. TypeScript needs one `types` entry per target you import
+with the tilde:
+
+```json
+{ "compilerOptions": { "types": ["pen-icons/tilde/react", "pen-icons/tilde/svg"] } }
+```
+
+`pen-icons/tilde/react-native` is the third.
+
+Without a plugin, a `pen-icons/react/…`, `pen-icons/react-native/…` or `pen-icons/svg/…` import
+throws when it loads, with an error naming the import family and pointing here. One exception: Vite
+handles `?raw` and `?url` itself, so without the plugin `pen-icons/svg/…?raw` gives the source text
+of that error stub and `?url` a URL to it, not an error. The stub's text starts with the same
+message.
+
+A misspelt icon (`pen-icons/react/lucide/calender`) fails the module with the pack's error,
+prefixed with the import. A production build fails. In a dev server, the overlay shows it and the
+rest of the app keeps working.
+
+### Setup
+
+Tested with the versions named below. Other bundlers that `unplugin` supports may work, but they
+are not tested here.
+
+**Vite** (8.4.1 and 6.4.6), `vite.config.ts`:
+
+```ts
+import penIcons from "pen-icons/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+    plugins: [penIcons()],
+});
+```
+
+In the dev server, editing the config redraws every icon and reloads the page, and editing one of
+your SVGs redraws its icon. Vite 8 drops `/*!` licence comments when it minifies; to keep them, add
+`build: { rolldownOptions: { output: { comments: { legal: true } } } }` (Vite 6 keeps them). An
+SSR build drops `?url` files unless `build.ssrEmitAssets` is `true`.
+
+**Vitest** (5.1.2) runs Vite plugins, so the same plugin covers your tests, `vitest.config.ts`:
+
+```ts
+import penIcons from "pen-icons/vite";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+    plugins: [penIcons()],
+});
+```
+
+**webpack** (5.113.0), `webpack.config.js`:
+
+```js
+const penIcons = require("pen-icons/webpack");
+
+module.exports = {
+    // ...
+    plugins: [penIcons()],
+};
+```
+
+webpack's default minifier moves `/*!` comments into `main.js.LICENSE.txt`, which keeps them.
+
+**Rspack** (2.3.6), `rspack.config.js`:
+
+```js
+const rspack = require("@rspack/core");
+const penIcons = require("pen-icons/rspack");
+
+module.exports = {
+    // ...
+    plugins: [penIcons()],
+    optimization: {
+        minimizer: [new rspack.SwcJsMinimizerRspackPlugin({ extractComments: true })],
+    },
+};
+```
+
+The `optimization` lines keep the licence comments, which Rspack's minimizer drops by default.
+
+**Rollup** (4.70.0), `rollup.config.mjs`, with Pen Icons before the resolver:
+
+```js
+import commonjs from "@rollup/plugin-commonjs";
+import { nodeResolve } from "@rollup/plugin-node-resolve";
+import penIcons from "pen-icons/rollup";
+
+export default {
+    input: "src/main.mjs",
+    plugins: [penIcons(), nodeResolve(), commonjs()],
+    output: { dir: "dist", format: "es" },
+};
+```
+
+In watch mode, if your `custom.dir` holds the output folder or the declaration file, Rollup would
+rebuild on its own writes. The build then stops and prints the
+`watch: { chokidar: { ignored: [...] } }` line to add to the config.
+
+**esbuild** (0.28.2):
+
+```js
+import { build } from "esbuild";
+import penIcons from "pen-icons/esbuild";
+
+await build({
+    entryPoints: ["src/main.mjs"],
+    bundle: true,
+    outdir: "dist",
+    plugins: [penIcons()],
+});
+```
+
+esbuild never writes the declaration file. Run `pen-icons types` instead.
+
+**Bun** (1.4.4). `Bun.build` takes the plugin like any bundler:
+
+```js
+import penIcons from "pen-icons/bun";
+
+await Bun.build({
+    entrypoints: ["./src/main.mjs"],
+    outdir: "dist",
+    plugins: [penIcons()],
+});
+```
+
+`bun test` runs no bundler plugins, so a preload registers every icon the config's `icons` lists.
+In `bunfig.toml`:
+
+```toml
+[test]
+preload = ["./preload.mjs"]
+```
+
+and in `preload.mjs`:
+
+```js
+import { registerForBunTest } from "pen-icons/bun";
+
+await registerForBunTest({ config: new URL("./pen-icons.config.ts", import.meta.url).pathname });
+```
+
+Under `bun test` only listed icons work, and `svg` queries don't. An unlisted icon fails with
+Bun's "Cannot find package" error. A preload that every test file shares draws the icons for every
+file, which costs a few hundred milliseconds in a project with about 60 icons.
+
+**Metro** (0.88.1) with Expo (SDK 58), `metro.config.js`:
+
+```js
+const { getDefaultConfig } = require("expo/metro-config");
+const withPenIcons = require("pen-icons/metro");
+
+module.exports = withPenIcons(getDefaultConfig(__dirname));
+```
+
+Bare React Native (0.88.1), the same over `@react-native/metro-config`:
+
+```js
+const { getDefaultConfig, mergeConfig } = require("@react-native/metro-config");
+const withPenIcons = require("pen-icons/metro");
+
+module.exports = withPenIcons(mergeConfig(getDefaultConfig(__dirname), {}));
+```
+
+Metro has no URL for an SVG, so `?url` is an error there. Metro's minifier keeps the licence
+comments, but Metro can't emit files: run `pen-icons notice` for the notice. Metro never writes the
+declaration file. After you edit the config or one of your SVGs, restart Metro (`expo start`, or
+your bundling command); the cache does not need clearing.
+
+**Next.js** (16.5.0), `next.config.mjs`:
+
+```js
+import { withPenIcons } from "pen-icons/next";
+
+export default withPenIcons({
+    // your Next config, an object or a function
+});
+```
+
+Under webpack (`next dev --webpack`, `next build --webpack`) Pen Icons works as in any webpack
+build. Turbopack, Next's default, lets no plugin resolve imports, so under Turbopack the wrapper
+draws every icon the config's `icons` lists when Next loads its config. That means:
+
+- only listed icons work, and `svg` queries don't;
+- after adding an icon to `icons`, or editing the config or one of your SVGs, restart `next dev`;
+- an unlisted icon fails with an error saying Turbopack needs it in `icons`.
+
+Next reports Pen Icons' config-time work (Turbopack drawing, `generate`, the declaration file) in
+the terminal only, not in the browser overlay.
+
+Next's minifiers drop `/*!` comments. These settings keep them in the server output (the client
+bundles lose them either way):
+
+```js
+experimental: {
+    serverMinification: false,
+    // under Turbopack, also:
+    turbopackMinify: { server: false },
+    turbopackScopeHoisting: false,
+},
+```
+
+A webpack build writes the notice to `<distDir>/static/pen-icons-NOTICE.md`. With Turbopack, run
+`pen-icons notice`. Pen Icons looks for its config in the directory you run Next from.
+
+**Jest** (30.5.2), `jest.config.js`:
+
+```js
+module.exports = {
+    resolver: "pen-icons/jest",
+};
+```
+
+If you already have a resolver, wrap it:
+
+```js
+// pen-icons-resolver.cjs; jest.config.js points `resolver` at it
+module.exports = require("pen-icons/jest").createResolver({
+    next: require.resolve("./my-resolver.js"),
+});
+```
+
+Under Jest, `?url` gives the absolute path of the SVG file. Pen Icons looks for its config in the
+directory you run Jest from, and keeps its modules in `node_modules/.cache/pen-icons` (option
+`cacheDir`). After you edit the config or one of your SVGs, run Jest again; `--clearCache` is not
+needed. Jest never writes the declaration file.
+
+**Plugin options.** The plugins and the Metro and Next wrappers take `config` (a config file other
+than the one they find) and `generate` (`true` or `"check"`, see
+[Generating from the bundler](#generating-from-the-bundler)). The Next wrapper also takes
+`cacheDir`, where it keeps the Turbopack modules. Jest's `createResolver` takes `config`,
+`cacheDir` and `next`. Pen Icons finds the config the way the CLI does, from the bundler's root
+(Vite's `root`, webpack's `context`, Metro's `projectRoot`), else the working directory.
+
+### TypeScript
+
+Per-icon imports need no setup: their types come with the package. They don't know which icons a
+pack has, so `pen-icons/react/lucide/calender` type-checks and then fails at build time.
+
+The barrel's types come from a declaration file the tools write beside the config,
+`pen-icons.d.ts` (the config's `types` key moves it). It declares `pen-icons/react`,
+`pen-icons/react-native` and their `~pen-icons/` aliases, with one export per listed icon, for the
+targets whose types your project has (`@types/react`, `react-native-svg`). Commit it. `generate`
+and `pen-icons types` write it, and so do the plugins when a dev server or watch build starts and
+after each config edit (Vite, webpack, Rspack, Rollup, and Next in dev). A production build never
+writes it. Put `pen-icons types --check` in CI.
+
+If the file is outside your tsconfig's `include`, add it:
+
+```json
+{ "include": ["src", "pen-icons.d.ts"] }
+```
+
+Without the file the barrel still bundles and runs; only `tsc` complains.
+
+### Without a config
+
+Per-icon imports work without a config file. They draw with the defaults (seed `"pen-icons"`,
+default settings, no sizes), and the plugin prints one line saying so. A config with a seed of your
+own makes the set yours. The barrel, `generate` and `custom` icons need a config.
+
+### Generating from the bundler
+
+`generate: true` runs `generate` when the build starts. In a dev server or watch build it runs
+again after the config or one of your SVGs changes, and writes the declaration file too. Metro runs
+it once, when it loads its config. Its
+failures fail the build, or show in the dev overlay, with `generate`'s messages. It follows every
+`generate` rule: it never overwrites or removes a file of yours.
+
+`generate: "check"` writes nothing and fails the build when anything `generate` would write
+differs, naming the paths. Neither value looks at `CI` or `NODE_ENV`, so pick the one you want per
+build. Imports keep working alongside either.
+
+### Licences in bundles
+
+Every drawn module starts with a one-line licence comment, for example
+
+```js
+/*! lucide icon via lucide-static@1.86.0 (ISC), drawn by Pen Icons https://pen-icons.bearingkind.com. Licence: pen-icons-NOTICE.md */
+```
+
+and the bundlers that can emit files (Vite, Rollup, webpack, Rspack, esbuild, `Bun.build`, Next
+under webpack) write `pen-icons-NOTICE.md` into the build output, with the full licence text of
+each pack whose icons are in that build. For Metro and Turbopack, run `pen-icons notice`. Where a
+minifier drops `/*!` comments, the setup above shows the line that keeps them.
+
+### Things to know
+
+- A served component is labelled only by `title`. With `aria-label` alone it stays
+  `aria-hidden="true"`, so pass `title`, or set `role` and `aria-hidden` yourself.
+- There is one drawing per `<pack>/<name>`. To use an icon with two different overrides, copy its
+  SVG into your `custom.dir` under another name.
+- An override's `hatch: "all"` hatches closed shapes only. Where a pack draws a shape as an open
+  path (Lucide does in places), it changes nothing.
 
 ## Output
 
@@ -202,7 +566,8 @@ when hatching hides detail inside a shape at the size you use.
 
 Redrawn icons are derived from the pack's icons and keep its licence. `generate` writes
 `NOTICE.md` into `out.dir` with the full licence text of every pack you use, taken from the
-installed package. Keep it with the icons. The manifest records each pack's version.
+installed package. Keep it with the icons. The manifest records each pack's version. Bundles get
+`pen-icons-NOTICE.md` instead (see [Licences in bundles](#licences-in-bundles)).
 
 ## Using the library
 
@@ -224,7 +589,9 @@ const svg = svgDocument(icon.drawings[0]!.body);
 ```
 
 The `pen-icons/node` entry holds the Node-only parts the CLI is built on: `loadConfig`, `openPack`,
-`generate`, `applyOutputs` and `preview`.
+`generate`, `applyOutputs` and `preview`. The bundler plugins are `pen-icons/vite`, `/webpack`,
+`/rspack`, `/rollup`, `/esbuild`, `/bun`, `/metro`, `/next` and `/jest`; each loads with `import` and
+with `require()` from a CommonJS config.
 
 Pen Icons makes no network calls and sends no telemetry. `tune` only asks your browser to open a
 URL.
@@ -236,4 +603,5 @@ Pen Icons is made by [BearingKind](https://bearingkind.com). Try settings in the
 
 ## License
 
-MIT. Icons drawn from a third-party pack keep that pack's licence (see `NOTICE.md` in your output).
+MIT. Icons drawn from a third-party pack keep that pack's licence (see `NOTICE.md` in your output,
+or `pen-icons-NOTICE.md` in your bundle).

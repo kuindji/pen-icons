@@ -62,10 +62,10 @@ downloads whole packs; legibility at 16 px as a stated goal.
 
 ## Non-goals for plan 1
 
-Bundler plugins, styles other than Pen, Material/Phosphor/Font
-Awesome/Heroicons, the website page, a runtime-drawing component, Vue/Svelte/
-Angular outputs, icon fonts, PNG export. Each non-goal except the runtime
-component and fonts has a later plan (see Roadmap).
+Styles other than Pen, Material/Phosphor/Font Awesome/Heroicons, the website
+page, a runtime-drawing component, Vue/Svelte/Angular outputs, icon fonts, PNG
+export. Each non-goal except the runtime component and fonts has a later plan
+(see Roadmap). Bundler plugins, also a non-goal for plan 1, came in plan 2.
 
 ## Anti-goals
 
@@ -432,8 +432,10 @@ part of the public contract the website relies on.
 Each is its own plan:
 
 1. **Core, Pen, importer, Lucide/Tabler, config, CLI, outputs** (this design).
-2. **Bundler plugins** (approach C): Vite first; Metro and webpack as the
-   plan decides. Before release.
+2. **Bundler plugins** (approach C): done in plan 2, designed in
+   [the plugins spec](2026-12-06-pen-icons-plugins-design.md): Vite, Vitest,
+   webpack, Rspack, Rollup, esbuild, Bun, Metro, Next and Jest, each with a
+   test project.
 3. **More styles.** Before release.
 4. **Filled pack adapters:** Material Symbols, Phosphor, Font Awesome Free,
    Heroicons. Before release.
