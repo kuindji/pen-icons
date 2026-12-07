@@ -4,7 +4,7 @@
 // listings. Each rebuild must start by itself within 20 s. `--only=<prefix>` runs some checks. Exits non-zero naming
 // the failed check.
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
     buildInNewProcess,
@@ -58,12 +58,19 @@ function bad(session, dir, text, what) {
     return expectBuild(session, what, (stats) => {
         ok(stats.hasErrors(), "the build succeeded");
         ok(errorsOf(stats).includes(text), `the errors do not say ${text}:\n${errorsOf(stats)}`);
-        const main = join(dir, "dist-node/main.js");
-        ok(
-            !existsSync(main) || statSync(main).mtimeMs < session.markedAt(),
-            "the failed build emitted output",
+        const written = filesUnder(join(dir, "dist-node")).filter(
+            (f) => statSync(f).mtimeMs >= session.markedAt(),
         );
+        ok(written.length === 0, `the failed build wrote ${written.join(", ")}`);
     });
+}
+
+/** Every file under `dir` (none when it is absent). */
+function filesUnder(dir) {
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { recursive: true })
+        .map((f) => join(dir, f))
+        .filter((f) => statSync(f).isFile());
 }
 
 /** The first build: succeeds (or, with `failing`, fails with that text); then the watcher settles. */
@@ -368,6 +375,41 @@ await runChecks([
                     () => !read(dir, "pen-icons.d.ts").includes("CustomStar"),
                 );
             });
+        },
+    ],
+    [
+        'l: custom.dir "." holding dist-node/ and the declaration: star.svg rebuilds; the outputs never do (array and function ignored)',
+        async () => {
+            const config = {
+                ...shared,
+                custom: { dir: "." },
+                icons: { ...shared.icons, custom: "*" },
+            };
+            // the user's own entries are kept: an array (twice, in two copies: webpack shares watch options between
+            // equal-looking arrays in one process), and a function
+            const array = ["**/node_modules/**"];
+            const users = [array, [...array], (path) => path.includes("/node_modules/")];
+            for (const [i, ignored] of users.entries()) {
+                const what = `${typeof ignored === "function" ? "function" : "array"} ${i + 1}`;
+                const dir = copy(config, { "src/icon.js": PRINT_ICON, "ring.svg": RING });
+                await withWatch(watchNode(dir, "./src/icon.js", {}, { ignored }), async (s) => {
+                    await started(s, dir, `${what}: start`);
+                    ok(exists(dir, "pen-icons.d.ts"), `${what}: no declaration`);
+                    s.mark();
+                    write(dir, "star.svg", STAR);
+                    await waitFor(`${what}: CustomStar in the declaration`, () =>
+                        read(dir, "pen-icons.d.ts").includes("CustomStar"),
+                    );
+                    await s.settle();
+                    // writes to the output folder, the declaration and its temporary files start no build
+                    s.mark();
+                    write(dir, "dist-node/own-write.txt", "x");
+                    write(dir, "pen-icons.d.ts", read(dir, "pen-icons.d.ts"));
+                    write(dir, ".pen-icons-0123abcd.tmp", "x");
+                    unlinkSync(join(dir, ".pen-icons-0123abcd.tmp"));
+                    await s.quiet(3000, `${what}: after writes to the build's own outputs`);
+                });
+            }
         },
     ],
 ]);

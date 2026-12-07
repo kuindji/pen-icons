@@ -1,7 +1,6 @@
 // The webpack/Rspack config both projects build with: `make(options)` for a production web build into dist/ (the
-// default), a Node build into dist-node/, another entry, root or output folder, asset names, plugin options, mode
-// or cache (a
-// persistent one, named so that copies of the project never share one).
+// default), a Node build into dist-node/, another entry, root or output folder, asset names, plugin options, mode,
+// optimization settings or cache (a persistent one, named so that copies of the project never share one).
 const path = require("node:path");
 
 module.exports = (bundler) =>
@@ -16,6 +15,7 @@ module.exports = (bundler) =>
         cacheName = `${target}-${mode}`,
         clean = false,
         assetModuleFilename,
+        optimization,
     } = {}) {
         return {
             name: target,
@@ -36,7 +36,9 @@ module.exports = (bundler) =>
             resolve: { extensions: [".tsx", ".ts", ".mjs", ".js", ".json"] },
             module: { rules: [bundler.tsxRule] },
             plugins: [bundler.penIcons(plugin)],
-            ...(bundler.optimization === undefined ? {} : { optimization: bundler.optimization }),
+            ...(bundler.optimization === undefined && optimization === undefined
+                ? {}
+                : { optimization: { ...bundler.optimization, ...optimization } }),
             infrastructureLogging: { level: "warn" },
         };
     };

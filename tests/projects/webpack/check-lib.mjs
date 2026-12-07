@@ -32,11 +32,12 @@ compile(make(${JSON.stringify(opts)})).then((s) => { if (s.hasErrors()) { consol
  * `{ error }`. webpack rebuilds once right after the start when the copy's files are newer than its time accuracy:
  * `settle()` waits that out.
  */
-export function watchNode(dir, entry, opts = {}) {
+export function watchNode(dir, entry, opts = {}, watchOptions = {}) {
     const log = buildLog();
     const session = watch(
         make({ target: "node", root: dir, entry, cache: false, ...opts }),
         (stats, err) => log.push(err === undefined ? stats : { error: err }),
+        watchOptions,
     );
     return { ...log, close: () => session.close() };
 }

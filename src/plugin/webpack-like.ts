@@ -49,6 +49,8 @@ interface HostModule {
 }
 interface HostChunk {
     readonly name?: string | null;
+    /** webpack: a string, a set or undefined; Rspack: a set. */
+    readonly runtime?: unknown;
 }
 interface HostCompilation {
     compiler: HostCompiler;
@@ -58,7 +60,12 @@ interface HostCompilation {
         hashDigestLength?: number;
     };
     chunks: Iterable<HostChunk>;
+    modules: Iterable<HostModule>;
     chunkGraph: { getChunkModules(chunk: HostChunk): Iterable<HostModule> };
+    moduleGraph: {
+        /** webpack: a set of names; Rspack: an array. True or null: any or unknown; false: none. */
+        getUsedExports?(module: HostModule, runtime: never): unknown;
+    };
     errors: unknown[];
     warnings: unknown[];
     fileDependencies: DependencySet;
@@ -66,6 +73,7 @@ interface HostCompilation {
     missingDependencies: DependencySet;
     getAsset(name: string): unknown;
     emitAsset(name: string, source: unknown): void;
+    deleteAsset(name: string): void;
     getPath(template: unknown, data: Record<string, unknown>): string;
     hooks: { processAssets: TapPromise<[unknown]> };
 }
@@ -75,7 +83,7 @@ interface HostCompiler {
     watchMode?: boolean;
     watching?: { watchOptions?: { ignored?: unknown } };
     options: {
-        output: { path?: string };
+        output: { path?: string; assetModuleFilename?: unknown; hashDigestLength?: number };
         cache?: unknown;
         module: { rules: unknown[] };
     };
@@ -140,15 +148,50 @@ function assetNames(m: HostModule): string[] {
     return assets instanceof Map ? [...assets.keys()] : Object.keys(assets);
 }
 
-/** The watcher's `ignored` with `extra` added (each entry kept as the user wrote it). */
-function withIgnored(user: unknown, extra: RegExp[]): unknown[] {
-    const own = user === undefined || user === null ? [] : Array.isArray(user) ? [...user] : [user];
-    return [...own, ...extra];
+/** What the build's own outputs are, for the watcher to ignore. */
+interface OwnOutputs {
+    /** Ignored with everything below. */
+    dirs: string[];
+    files: string[];
+    /** Folders whose `.pen-icons-*.tmp` files are ignored. */
+    tmpIn: string[];
 }
 
-/** A path as a pattern of the watcher's (forward slashes, as both hosts match). */
-const exactly = (path: string, below = false): RegExp =>
-    new RegExp(`^${escapeRegExp(path.replaceAll("\\", "/"))}${below ? "(?:/|$)" : "$"}`);
+const slashes = (p: string): string => p.replaceAll("\\", "/");
+
+/**
+ * The watcher's `ignored` with the build's own outputs added, keeping the user's entries. Strings, never RegExps:
+ * webpack shares one watcher pool between `ignored` arrays with equal JSON, and every RegExp is `{}` in JSON. A plain
+ * path is ignored with everything below it on webpack; Rspack's globs need the `/**` form too. A user's function stays
+ * a function (an array cannot hold one).
+ */
+function withIgnored(user: unknown, own: OwnOutputs): unknown {
+    if (typeof user === "function") {
+        const ownTest = (path: string): boolean => {
+            const p = slashes(path);
+            return (
+                own.dirs.some((d) => p === slashes(d) || p.startsWith(`${slashes(d)}/`)) ||
+                own.files.some((f) => p === slashes(f)) ||
+                own.tmpIn.some((d) =>
+                    new RegExp(`^${escapeRegExp(slashes(d))}/\\.pen-icons-[^/]*\\.tmp$`).test(p),
+                )
+            );
+        };
+        const userTest = user as (...args: unknown[]) => unknown;
+        return (path: string, ...rest: unknown[]) =>
+            ownTest(path) || userTest(path, ...rest) === true;
+    }
+    const entries: unknown[] =
+        user === undefined || user === null || user === ""
+            ? []
+            : Array.isArray(user)
+              ? [...user]
+              : [user];
+    for (const d of own.dirs) entries.push(slashes(d), `${slashes(d)}/**`);
+    for (const f of own.files) entries.push(slashes(f));
+    for (const d of own.tmpIn) entries.push(`${slashes(d)}/.pen-icons-*.tmp`);
+    return [...new Set(entries)];
+}
 
 export function webpackLike(
     core: PluginCore,
@@ -163,6 +206,8 @@ export function webpackLike(
     const packsOf = new WeakMap<HostCompilation, PackId[]>();
     /** Compilations whose notice the plugin emitted. */
     const noticed = new WeakSet<HostCompilation>();
+    /** Watch options whose `ignored` has the build's own outputs. */
+    const ignoring = new WeakSet<object>();
 
     const registerOn = (c: HostCompilation, inputs: WatchInputs): void => {
         for (const f of inputs.files) c.fileDependencies.add(f);
@@ -184,12 +229,21 @@ export function webpackLike(
         const full = createHash("sha256").update(source).digest("hex");
         const length = c.outputOptions.hashDigestLength ?? 20;
         const contentHash = full.slice(0, length);
-        let template = c.outputOptions.assetModuleFilename ?? "[hash][ext][query]";
-        if (typeof template === "string")
-            template = template.replace(
-                /\[(?:contenthash|hash)(?::(\d+))?\]/g,
-                (_, n: string | undefined) => full.slice(0, n === undefined ? length : Number(n)),
+        let template: unknown = c.outputOptions.assetModuleFilename ?? "[hash][ext][query]";
+        // a function names the file from the same path data the host would give it
+        if (typeof template === "function")
+            template = (template as (data: Record<string, unknown>, info: object) => unknown)(
+                { filename: name, contentHash },
+                {},
             );
+        if (typeof template !== "string")
+            throw new Error(
+                `Pen Icons: output.assetModuleFilename gave ${String(template)}, not a file name`,
+            );
+        template = template.replace(
+            /\[(?:contenthash|hash)(?::(\d+))?\]/g,
+            (_, n: string | undefined) => full.slice(0, n === undefined ? length : Number(n)),
+        );
         return c.getPath(template, { filename: name, contentHash });
     }
 
@@ -209,29 +263,45 @@ export function webpackLike(
     async function ignoreOwnOutputs(compiler: HostCompiler): Promise<void> {
         const w = compiler.watching?.watchOptions;
         if (w === undefined) return;
-        const patterns: RegExp[] = [];
+        const own: OwnOutputs = { dirs: [], files: [], tmpIn: [] };
         const out = compiler.options.output.path;
-        if (out !== undefined) patterns.push(exactly(out, true));
+        if (out !== undefined) own.dirs.push(out);
         try {
             const declaration = declarationPath(await core.iconServer().config());
-            if (declaration !== undefined)
-                patterns.push(
-                    exactly(declaration),
-                    new RegExp(
-                        `^${escapeRegExp(dirname(declaration).replaceAll("\\", "/"))}/\\.pen-icons-[0-9a-f]+\\.tmp$`,
-                    ),
-                );
+            if (declaration !== undefined) {
+                own.files.push(declaration);
+                own.tmpIn.push(dirname(declaration));
+            }
         } catch {
             // reported by the build
         }
-        const known = new Set(
-            (Array.isArray(w.ignored) ? w.ignored : []).map((p: unknown) => String(p)),
-        );
-        const added = patterns.filter((p) => !known.has(String(p)));
-        if (added.length > 0) w.ignored = withIgnored(w.ignored, added);
+        // once per watcher: the user's entries as they were, with ours (a new declaration path waits for a restart)
+        if (!ignoring.has(w)) {
+            ignoring.add(w);
+            w.ignored = withIgnored(w.ignored, own);
+        }
     }
 
-    /** End of the compilation: the notice from the packs of the modules in its chunks, and asset collisions. */
+    /** Whether the host knows that no export of `m` is used in `chunk` (so its drawing is not in the output). */
+    function unused(c: HostCompilation, m: HostModule, chunk: HostChunk): boolean {
+        const runtime =
+            chunk.runtime instanceof Set ? [...(chunk.runtime as Set<string>)] : chunk.runtime;
+        let used: unknown;
+        try {
+            used = c.moduleGraph.getUsedExports?.(m, runtime as never);
+        } catch {
+            return false;
+        }
+        if (used === false) return true;
+        if (Array.isArray(used)) return used.length === 0;
+        return used instanceof Set && used.size === 0;
+    }
+
+    /**
+     * End of the compilation: the notice from the packs of the modules in its chunks (unless no export of theirs is
+     * used) and of every emitted `?url` asset (a module dropped from the chunks still emits its asset), and asset
+     * collisions (the asset is then not written).
+     */
     async function processAssets(compiler: HostCompiler, c: HostCompilation): Promise<void> {
         registerOn(c, discovery);
         if (step !== undefined) registerOn(c, step.inputs);
@@ -241,33 +311,42 @@ export function webpackLike(
             for (const top of c.chunkGraph.getChunkModules(chunk))
                 for (const m of leaves(top)) {
                     const id = idOfResource(m.resource);
-                    if (id === undefined) continue;
-                    const pack = packOfId(id);
-                    if (pack === undefined) continue;
+                    const pack = id === undefined ? undefined : packOfId(id);
+                    if (pack !== undefined && !unused(c, m, chunk)) packs.add(pack);
+                }
+        const seen = new Set<string>();
+        for (const top of c.modules)
+            for (const m of leaves(top)) {
+                const id = idOfResource(m.resource);
+                const pack = id === undefined ? undefined : packOfId(id);
+                if (pack === undefined) continue;
+                for (const name of assetNames(m)) {
+                    if (seen.has(name) || c.getAsset(name) === undefined) continue;
+                    seen.add(name);
                     packs.add(pack);
                     if (outDir === undefined) continue;
-                    for (const name of assetNames(m)) {
-                        const target = join(outDir, name);
-                        const s = await lstat(target).catch(() => undefined);
-                        if (s === undefined) continue;
-                        const fail = (why: string) =>
-                            c.errors.push(
-                                new compiler.webpack.WebpackError(collision(target, why)),
-                            );
-                        if (s.isSymbolicLink()) fail("is a symlink");
-                        else if (!s.isFile()) fail("exists and is not a file");
-                        else {
-                            const asset = c.getAsset(name) as
-                                { source: { source(): string | Buffer } } | undefined;
-                            const bytes = asset?.source.source();
-                            if (
-                                bytes !== undefined &&
-                                (await readFile(target, "utf8")) !== bytes.toString()
-                            )
-                                fail("exists with other content");
-                        }
+                    const target = join(outDir, name);
+                    const s = await lstat(target).catch(() => undefined);
+                    if (s === undefined) continue;
+                    let why: string | undefined;
+                    if (s.isSymbolicLink()) why = "is a symlink";
+                    else if (!s.isFile()) why = "exists and is not a file";
+                    else {
+                        const asset = c.getAsset(name) as
+                            { source: { source(): string | Buffer } } | undefined;
+                        const bytes = asset?.source.source();
+                        if (
+                            bytes !== undefined &&
+                            (await readFile(target, "utf8")) !== bytes.toString()
+                        )
+                            why = "exists with other content";
                     }
+                    if (why === undefined) continue;
+                    // a build that emits on errors (webpack's development default) must not write it either
+                    c.deleteAsset(name);
+                    c.errors.push(new compiler.webpack.WebpackError(collision(target, why)));
                 }
+            }
         const list = [...packs].sort();
         if (options.onPacks !== undefined) {
             packsOf.set(c, list);
@@ -307,7 +386,7 @@ export function webpackLike(
                 warn: (line) => logger.warn(line),
                 error: (line) => logger.error(line),
             };
-        // a persistent cache never restores modules drawn under another config file
+        // a persistent cache never restores modules drawn under another config file ...
         const cache = compiler.options.cache;
         if (
             typeof cache === "object" &&
@@ -315,8 +394,18 @@ export function webpackLike(
             "type" in cache &&
             (cache.type === "filesystem" || cache.type === "persistent")
         ) {
+            // ... nor `?url` modules named under another asset file name template
             const selected = findConfigFileSync(core.rootOf(), options.config).selected ?? "none";
-            const hash = createHash("sha256").update(selected).digest("hex").slice(0, 16);
+            const out = compiler.options.output;
+            const naming = [
+                String(out.assetModuleFilename ?? ""),
+                String(out.hashDigestLength ?? ""),
+                String(options.assetPlacement ?? ""),
+            ];
+            const hash = createHash("sha256")
+                .update(JSON.stringify([selected, ...naming]))
+                .digest("hex")
+                .slice(0, 16);
             const own =
                 "version" in cache && typeof cache.version === "string" ? cache.version : "";
             Object.assign(cache, { version: `${own}|pen-icons:${hash}` });

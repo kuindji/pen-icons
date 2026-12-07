@@ -70,8 +70,12 @@ function refuseNoticeNames(build: PluginBuild): void {
         named.push(`outfile ${o.outfile}`);
     for (const [from, to] of Object.entries(o.outExtension ?? {}))
         if (to === ".md") named.push(`outExtension ${from} → ${to}`);
-    if (o.entryNames !== undefined && isNoticeName(o.entryNames))
-        named.push(`entryNames ${o.entryNames}`);
+    for (const [option, value] of [
+        ["entryNames", o.entryNames],
+        ["chunkNames", o.chunkNames],
+        ["assetNames", o.assetNames],
+    ] as const)
+        if (value !== undefined && isNoticeName(value)) named.push(`${option} ${value}`);
     const entries = o.entryPoints;
     const names: string[] = [];
     if (Array.isArray(entries)) {
@@ -197,8 +201,10 @@ async function noticeEsbuild(
             : o.outfile !== undefined
               ? dirname(resolve(root, o.outfile))
               : undefined;
-    if (outDir === undefined) return undefined;
-    const target = join(outDir, NOTICE_ASSET);
+    // an in-memory build without an output path (`<stdout>`) gets it in its working folder; a build to stdout none
+    const dir = outDir ?? (writing ? undefined : root);
+    if (dir === undefined) return undefined;
+    const target = join(dir, NOTICE_ASSET);
     const packs = new Set<PackId>();
     for (const [output, info] of Object.entries(result.metafile.outputs)) {
         if (resolve(root, output) === target)
@@ -213,7 +219,7 @@ async function noticeEsbuild(
         if (text !== undefined) result.outputFiles?.push(outputFile(target, text));
         return undefined;
     }
-    const base = within(outDir, root) ? root : outDir;
+    const base = within(dir, root) ? root : dir;
     if (text === undefined) {
         // a build with no Pen Icons pack leaves no notice of an earlier build behind
         await removeOwnedFile(base, target, NOTICE_HEADER);
@@ -254,7 +260,7 @@ export function esbuildPlugin(core: PluginCore): NonNullable<UnpluginOptions["es
 interface BunBuilder {
     config: {
         outdir?: string;
-        naming?: string | { asset?: string };
+        naming?: string | { entry?: string; chunk?: string; asset?: string };
         metafile?: boolean | string;
     };
     onStart(callback: () => Promise<void>): unknown;
@@ -273,6 +279,8 @@ interface BunBuilder {
 }
 interface BunArtifact {
     path: string;
+    /** In bytes (a Blob's). */
+    size: number;
     kind: string;
     text(): Promise<string>;
 }
@@ -294,6 +302,16 @@ function setupBun(core: PluginCore, build: BunBuilder): void {
     core.bundlerRoot(process.cwd());
     const root = core.rootOf();
     const cfg = build.config;
+    // output names giving the notice's: refused before Bun writes anything (it writes before its end hook)
+    const naming =
+        typeof cfg.naming === "string"
+            ? [cfg.naming]
+            : [cfg.naming?.entry, cfg.naming?.chunk, cfg.naming?.asset];
+    const noticeNamed = naming.filter((n): n is string => n !== undefined && isNoticeName(n));
+    if (noticeNamed.length > 0)
+        throw new Error(
+            `Pen Icons: naming ${noticeNamed.join(", ")} would name a build output ${NOTICE_ASSET}, the licence notice's file name. Rename it.`,
+        );
     cfg.metafile = true;
     const outdir = cfg.outdir === undefined ? undefined : resolve(root, cfg.outdir);
     let failure: string | undefined;
@@ -361,6 +379,8 @@ function setupBun(core: PluginCore, build: BunBuilder): void {
     });
 
     build.onEnd(async (result) => {
+        // a failed mode B fails the build even when another plugin resolved the entry points
+        if (failure !== undefined) throw new Error(failure);
         if (!result.success || result.metafile === undefined) return;
         const packs = new Set<PackId>();
         const prefix = `${NAMESPACE}:`;
@@ -389,9 +409,11 @@ function setupBun(core: PluginCore, build: BunBuilder): void {
                 if (marker !== undefined && !(await textOf(output)).includes(marker)) continue;
                 packs.add(parsed.pack);
             }
-        // an emitted SVG of ours counts, even when its URL module has no bytes in the output
+        // an emitted asset of ours counts, whatever `naming.asset` called it, even when its URL module has no bytes
+        // in the output
+        const sizes = new Set([...assets.values()].map((a) => Buffer.byteLength(a.source)));
         for (const out of result.outputs) {
-            if (out.kind !== "asset" || !out.path.endsWith(".svg")) continue;
+            if (out.kind !== "asset" || !sizes.has(out.size)) continue;
             const text = await out.text();
             for (const a of assets.values())
                 if (a.source === text) {

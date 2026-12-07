@@ -156,7 +156,7 @@ await runChecks("bun", [
         },
     ],
     [
-        "notice: an in-memory build has it among its outputs; an output named like it is a collision",
+        "notice: an in-memory build has it among its outputs; names giving it are refused before anything is written",
         async () => {
             const dir = copy(shared, { "src/icon.mjs": ICON });
             const memory = succeeded(
@@ -170,16 +170,77 @@ await runChecks("bun", [
                 "the in-memory notice has no lucide section",
             );
             ok(!exists(dir, "dist"), "the in-memory build wrote dist/");
-            const r = await build(dir, "./src/icon.mjs", { naming: "[dir]/pen-icons-NOTICE.md" });
-            ok(r.error !== undefined, "an output named pen-icons-NOTICE.md built");
+            // names giving the notice's are refused before Bun writes anything: a hand-written file there survives
+            write(dir, "dist/pen-icons-NOTICE.md", HAND_WRITTEN);
+            for (const naming of ["[dir]/pen-icons-NOTICE.md", { entry: "pen-icons-NOTICE.md" }]) {
+                const r = await build(dir, "./src/icon.mjs", { naming });
+                const what = JSON.stringify(naming);
+                ok(r.error !== undefined, `${what}: an output named pen-icons-NOTICE.md built`);
+                ok(r.error.includes("pen-icons-NOTICE.md"), `${what}: ${r.error}`);
+                ok(
+                    read(dir, "dist/pen-icons-NOTICE.md") === HAND_WRITTEN,
+                    `${what}: the file changed`,
+                );
+            }
+        },
+    ],
+    [
+        "mode B: a failed generate fails the build also when another plugin resolves the entry point",
+        async () => {
+            const dir = copy(shared);
+            const entry = {
+                name: "virtual-entry",
+                setup(b) {
+                    b.onResolve({ filter: /^virtual:entry$/ }, () => ({
+                        path: "entry",
+                        namespace: "v",
+                    }));
+                    // no icon: nothing but mode B can fail this build
+                    b.onLoad({ filter: /.*/, namespace: "v" }, () => ({
+                        contents: 'console.log("no icons");\n',
+                        loader: "js",
+                    }));
+                },
+            };
+            const cwd = process.cwd();
+            process.chdir(dir);
+            let error;
+            try {
+                const result = await Bun.build({
+                    entrypoints: ["virtual:entry"],
+                    outdir: "dist",
+                    target: "node",
+                    plugins: [entry, penIcons({ generate: true, config: "missing.config.ts" })],
+                });
+                if (!result.success) error = result.logs.map((l) => l.message).join("\n");
+            } catch (e) {
+                error = e?.message ?? String(e);
+            } finally {
+                process.chdir(cwd);
+            }
+            ok(error !== undefined, "the build succeeded after mode B failed");
             ok(
-                r.error.includes("pen-icons-NOTICE.md"),
-                `the error does not name the notice:\n${r.error}`,
+                error.includes("missing.config.ts"),
+                `the error does not name the config:\n${error}`,
             );
-            const named = join(dir, "dist/pen-icons-NOTICE.md");
+        },
+    ],
+    [
+        "notice: a ?url asset named without .svg (naming.asset) still counts",
+        async () => {
+            const dir = copy(shared, {
+                "src/txt.mjs":
+                    'import Cal from "pen-icons/react/lucide/calendar";\nimport heart from "pen-icons/svg/tabler-filled/heart?url";\nconsole.log(typeof Cal, heart);\n',
+            });
+            succeeded(
+                await build(dir, "./src/txt.mjs", { naming: { asset: "[hash].txt" } }),
+                "[hash].txt",
+            );
+            const notice = read(dir, "dist/pen-icons-NOTICE.md");
+            ok(notice.includes("## lucide"), "no lucide section");
             ok(
-                !existsSync(named) || !read(dir, "dist/pen-icons-NOTICE.md").startsWith("<!--"),
-                "the notice was written over the output",
+                notice.includes("## tabler-filled"),
+                "no tabler-filled section for the emitted heart",
             );
         },
     ],

@@ -140,10 +140,24 @@ await runChecks([
             ok(notice !== undefined, `no notice among ${names.join(", ")}`);
             ok(notice.text.includes("## lucide"), "the notice has no lucide section");
             ok(!exists(dir, "out"), "the in-memory build wrote out/");
+            // without an output path (esbuild's <stdout>): the notice is at the working folder
+            const bare = succeeded(
+                await buildIn(dir, {
+                    entryPoints: ["src/url.mjs"],
+                    outdir: undefined,
+                    write: false,
+                }),
+                "write: false without an output path",
+            );
+            const bareNotice = bare.outputFiles.find(
+                (f) => f.path === join(dir, "pen-icons-NOTICE.md"),
+            );
+            ok(bareNotice?.text.includes("## lucide") === true, "no notice without an output path");
+            ok(!exists(dir, "pen-icons-NOTICE.md"), "the in-memory build wrote the notice");
         },
     ],
     [
-        "names: an outfile, an entry or an outExtension giving pen-icons-NOTICE.md is refused before anything is written",
+        "names: an outfile, an entry, entry/chunk/asset names or an outExtension giving pen-icons-NOTICE.md are refused before anything is written",
         async () => {
             const dir = copy(shared, { "src/icon.mjs": ICON, "src/pen-icons-NOTICE.mjs": ICON });
             write(dir, "out/pen-icons-NOTICE.md", HAND_WRITTEN);
@@ -157,6 +171,8 @@ await runChecks([
                 { entryPoints: { "pen-icons-NOTICE": "src/icon.mjs" }, outdir: "out" },
                 { entryPoints: ["src/icon.mjs"], outdir: "out", entryNames: "pen-icons-NOTICE" },
                 { entryPoints: ["src/icon.mjs"], outdir: "out", outExtension: { ".js": ".md" } },
+                { entryPoints: ["src/icon.mjs"], outdir: "out", chunkNames: "pen-icons-NOTICE" },
+                { entryPoints: ["src/icon.mjs"], outdir: "out", assetNames: "pen-icons-NOTICE" },
             ];
             for (const t of tries) {
                 const r = await buildIn(dir, t);

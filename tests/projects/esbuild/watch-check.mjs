@@ -44,7 +44,7 @@ async function generatedOnly(name, opts, file) {
             ok(same(r.calendar, expected.calendar), `${name}: start: the calendar differs`);
             s.mark();
             writeConfig(dir, { ...SEED2, out: OUT });
-            await good(
+            const seeded = await good(
                 s,
                 dir,
                 `${name}: seed edit`,
@@ -54,12 +54,13 @@ async function generatedOnly(name, opts, file) {
             await s.settle();
             s.mark();
             write(dir, "custom/ring.svg", RING_EDITED);
+            // the ring of seed 2 (the seed edit redrew it too) gives way to the edited one
             await good(
                 s,
                 dir,
                 `${name}: ring edit`,
                 (r2) =>
-                    same(r2.ring, r.ring)
+                    same(r2.ring, seeded.ring)
                         ? `${name}: the ring edit did not redraw the ring`
                         : undefined,
                 file,

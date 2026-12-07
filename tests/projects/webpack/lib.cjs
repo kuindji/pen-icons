@@ -54,9 +54,9 @@ function compile(config) {
 }
 
 /** Starts a watch session; `onBuild(stats)` after each build. Resolves with `{ close() }`. */
-function watch(config, onBuild) {
+function watch(config, onBuild, watchOptions = {}) {
     const compiler = api(config);
-    const watching = compiler.watch({ aggregateTimeout: 50 }, (err, stats) => {
+    const watching = compiler.watch({ aggregateTimeout: 50, ...watchOptions }, (err, stats) => {
         if (err) onBuild(undefined, err);
         else onBuild(stats);
     });

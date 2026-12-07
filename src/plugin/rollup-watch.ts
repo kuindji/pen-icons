@@ -86,7 +86,14 @@ export function uncoveredOutputs(
         if (dir === undefined || !within(dir, customDir)) continue;
         needed.push({
             name: `${dir}/`,
-            sample: [join(dir, "index.js"), join(dir, "assets", "index.js")],
+            // what a build writes there: scripts, maps, styles, `?url` assets, the notice
+            sample: [
+                join(dir, "index.js"),
+                join(dir, "index.js.map"),
+                join(dir, "assets", "index.css"),
+                join(dir, "assets", "lucide-calendar-0123abcd.svg"),
+                join(dir, "pen-icons-NOTICE.md"),
+            ],
             pattern: `${dir.replace(/\\/g, "/")}/**`,
         });
     }

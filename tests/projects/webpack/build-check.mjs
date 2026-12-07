@@ -1,7 +1,9 @@
-// Production builds with pen-icons/webpack or /rspack, in copies of this project under checks/: mode B before
-// resolution, the notice and `?url` assets as owned files (a hand-written one survives a failed build; a build
-// without icons removes our notice), and an unused import's pack left out of the notice. Exits non-zero naming the
-// failed check.
+// Builds with pen-icons/webpack or /rspack, in copies of this project under checks/: mode B before resolution, the
+// notice and `?url` assets as owned files (a hand-written one survives a failed build, also in development; a build
+// without icons removes our notice), asset names from a function, and unused imports' packs (left out of the notice
+// unless their SVG is emitted). Exits non-zero naming the failed check.
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import {
     buildNode,
     copy,
@@ -56,23 +58,66 @@ await runChecks([
         },
     ],
     [
-        "?url: a hand-written file at the asset's name fails the build and survives",
+        "?url: a hand-written file at the asset's name fails the build and survives (production and development)",
+        async () => {
+            for (const mode of ["production", "development"]) {
+                const dir = copy(shared, {
+                    "src/url.js":
+                        'import url from "pen-icons/svg/lucide/calendar?url";\nconsole.log(url);\n',
+                });
+                write(dir, "dist/lucide-calendar.svg", HAND_WRITTEN);
+                const config = { root: dir, entry: "./src/url.js", cache: false, mode };
+                const stats = await compile(
+                    make({ ...config, assetModuleFilename: "[name][ext]" }),
+                );
+                ok(stats.hasErrors(), `${mode}: the build succeeded over a hand-written asset`);
+                ok(
+                    errorsOf(stats).includes("lucide-calendar.svg"),
+                    `${mode}: the error does not name the asset:\n${errorsOf(stats)}`,
+                );
+                ok(
+                    read(dir, "dist/lucide-calendar.svg") === HAND_WRITTEN,
+                    `${mode}: the hand-written asset changed`,
+                );
+            }
+        },
+    ],
+    [
+        "?url: assetModuleFilename as a function names the asset; the url finds it",
         async () => {
             const dir = copy(shared, {
                 "src/url.js":
-                    'import url from "pen-icons/svg/lucide/calendar?url";\nconsole.log(url);\n',
+                    'import url from "pen-icons/svg/lucide/calendar?url";\nconsole.log(JSON.stringify({ url }));\n',
             });
-            write(dir, "dist/lucide-calendar.svg", HAND_WRITTEN);
-            const config = { root: dir, entry: "./src/url.js", cache: false };
-            const stats = await compile(make({ ...config, assetModuleFilename: "[name][ext]" }));
-            ok(stats.hasErrors(), "the build succeeded over a hand-written asset");
-            ok(
-                errorsOf(stats).includes("lucide-calendar.svg"),
-                `the error does not name the asset:\n${errorsOf(stats)}`,
+            const stats = await buildNode(dir, "./src/url.js", {
+                assetModuleFilename: () => "svg/[hash][ext]",
+            });
+            ok(!stats.hasErrors(), `the build failed:\n${errorsOf(stats)}`);
+            const { url } = runOutput(dir);
+            ok(/^svg\/[0-9a-f]+\.svg$/.test(url), `the url is ${url}`);
+            ok(exists(dir, `dist-node/${url}`), `${url} was not emitted`);
+        },
+    ],
+    [
+        "notice: an unused ?url import counts exactly when its SVG is emitted",
+        async () => {
+            const dir = copy(shared, {
+                "src/unused-url.js":
+                    'import Cal from "pen-icons/react/lucide/calendar";\nimport heart from "pen-icons/svg/tabler-filled/heart?url";\nconsole.log(typeof Cal);\n',
+            });
+            const stats = await compile(
+                make({ root: dir, entry: "./src/unused-url.js", cache: false }),
             );
+            ok(!stats.hasErrors(), `the build failed:\n${errorsOf(stats)}`);
+            const svgs = readdirSync(join(dir, "dist"), { recursive: true }).filter((f) =>
+                String(f).endsWith(".svg"),
+            );
+            const notice = read(dir, "dist/pen-icons-NOTICE.md");
             ok(
-                read(dir, "dist/lucide-calendar.svg") === HAND_WRITTEN,
-                "the hand-written asset changed",
+                notice.includes("## tabler-filled") === svgs.length > 0,
+                svgs.length > 0
+                    ? `the heart SVG was emitted (${svgs.join(", ")}) without a tabler-filled section`
+                    : "a tabler-filled section without the heart SVG",
             );
         },
     ],
@@ -100,16 +145,20 @@ await runChecks([
                 "src/unused.js":
                     'import Cal from "pen-icons/react/lucide/calendar";\nimport Heart from "pen-icons/react/tabler-filled/heart";\nconsole.log(typeof Cal);\n',
             });
-            const stats = await compile(
-                make({ root: dir, entry: "./src/unused.js", cache: false }),
-            );
-            ok(!stats.hasErrors(), `the build failed:\n${errorsOf(stats)}`);
-            const notice = read(dir, "dist/pen-icons-NOTICE.md");
-            ok(notice.includes("## lucide"), "no lucide section");
-            ok(
-                !notice.includes("## tabler-filled"),
-                "a tabler-filled section for an unused import",
-            );
+            // with optimization.sideEffects off the module stays in the chunk, its drawing dropped as unused
+            for (const optimization of [undefined, { sideEffects: false }]) {
+                const what = optimization === undefined ? "default" : "sideEffects: false";
+                const stats = await compile(
+                    make({ root: dir, entry: "./src/unused.js", cache: false, optimization }),
+                );
+                ok(!stats.hasErrors(), `${what}: the build failed:\n${errorsOf(stats)}`);
+                const notice = read(dir, "dist/pen-icons-NOTICE.md");
+                ok(notice.includes("## lucide"), `${what}: no lucide section`);
+                ok(
+                    !notice.includes("## tabler-filled"),
+                    `${what}: a tabler-filled section for an unused import`,
+                );
+            }
         },
     ],
 ]);

@@ -1,7 +1,7 @@
 // The persistent cache across processes, in copies of this project under checks/: a pack installed at another path
 // with a new version (its link re-pointed, the old copy left, as pnpm does) is drawn anew on a warm cache, and
-// switching the plugin's `config` option between two config files never restores the other's drawing. Exits
-// non-zero naming the failed check.
+// switching the plugin's `config` option between two config files never restores the other's drawing, and a new
+// assetModuleFilename renames a cached `?url` asset. Exits non-zero naming the failed check.
 import {
     cpSync,
     mkdirSync,
@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
     buildInNewProcess,
     copy,
+    exists,
     expected,
     expected2,
     ok,
@@ -42,13 +43,38 @@ function warmBuild(root, cacheName, plugin = {}) {
     return runOutput(root);
 }
 
-/** Every file of the Node build's output folder. */
+/** The scripts of the Node build and their extracted licence comments (not its SVGs or notice). */
 const outputText = (root) =>
     readdirSync(join(root, "dist-node"))
+        .filter((f) => f.endsWith(".js") || f.endsWith(".LICENSE.txt"))
         .map((f) => readFileSync(join(root, "dist-node", f), "utf8"))
         .join("\n");
 
 await runChecks([
+    [
+        "a warm cache with another assetModuleFilename names the ?url asset anew",
+        async () => {
+            const dir = copy(shared, {
+                "src/print.js":
+                    'import url from "pen-icons/svg/lucide/calendar?url";\nconsole.log(JSON.stringify({ url }));\n',
+            });
+            const cacheName = `asset-names-${process.pid}`;
+            for (const folder of ["old", "new"]) {
+                rmSync(join(dir, "dist-node"), { recursive: true, force: true });
+                const r = buildInNewProcess({
+                    target: "node",
+                    root: dir,
+                    entry: "./src/print.js",
+                    cacheName,
+                    assetModuleFilename: `${folder}/[name][ext]`,
+                });
+                ok(r.status === 0, `the ${folder} build failed:\n${r.out}`);
+                const { url } = runOutput(dir);
+                ok(url === `${folder}/lucide-calendar.svg`, `the ${folder} build's url is ${url}`);
+                ok(exists(dir, `dist-node/${url}`), `${url} was not emitted`);
+            }
+        },
+    ],
     [
         "a re-linked pack with a new version and another calendar is drawn anew on a warm cache",
         async () => {
