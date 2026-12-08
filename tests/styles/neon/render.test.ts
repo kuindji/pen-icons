@@ -47,12 +47,34 @@ describe("tubeRuns", () => {
         expect(tubeRuns(L, false, 52, mulberry32(1)).length).toBe(2);
         expect(tubeRuns(L, false, 120, mulberry32(1)).length).toBe(1);
     });
-    test("each run's ends are pulled back 0.4 units", () => {
+    test("a bend of up to 120° is a seam: both runs reach it; a line's own ends are pulled back 0.4", () => {
         const [a, b] = tubeRuns(L, false, 52, mulberry32(1));
-        expect(a![0]![0]).toBeCloseTo(0.4, 10);
-        expect(a![a!.length - 1]![0]).toBeCloseTo(4.6, 10);
-        expect(b![0]![1]).toBeCloseTo(0.4, 10);
-        expect(b![b!.length - 1]![1]).toBeCloseTo(4.6, 10);
+        expect(a!.pts[0]![0]).toBeCloseTo(0.4, 10);
+        expect(a!.pts[a!.pts.length - 1]).toEqual([5, 0]);
+        expect(a!.start).toBeUndefined();
+        expect(a!.end!.at).toEqual([5, 0]);
+        expect(a!.end!.k[0]).toBeCloseTo(Math.SQRT1_2, 10);
+        expect(a!.end!.k[1]).toBeCloseTo(Math.SQRT1_2, 10);
+        expect(b!.start).toEqual(a!.end);
+        expect(b!.pts[0]).toEqual([5, 0]);
+        expect(b!.pts[b!.pts.length - 1]![1]).toBeCloseTo(4.6, 10);
+        expect(b!.end).toBeUndefined();
+    });
+    test("a sharper bend ends both runs round, pulled back 0.4", () => {
+        const [a, b] = tubeRuns(
+            [
+                [0, 0],
+                [5, 0],
+                [0, 1],
+            ],
+            false,
+            52,
+            mulberry32(1),
+        );
+        expect(a!.end).toBeUndefined();
+        expect(b!.start).toBeUndefined();
+        expect(a!.pts[a!.pts.length - 1]![0]).toBeCloseTo(4.6, 10);
+        expect(hypot(b!.pts[0]![0] - 5, b!.pts[0]![1])).toBeCloseTo(0.4, 10);
     });
     test("a 32-point circle gives exactly one run, with a gap where it was opened", () => {
         const circle: P[] = Array.from({ length: 32 }, (_, i) => {
@@ -61,13 +83,15 @@ describe("tubeRuns", () => {
         });
         const runs = tubeRuns(circle, true, 52, mulberry32(7));
         expect(runs.length).toBe(1);
-        const r = runs[0]!;
+        const r = runs[0]!.pts;
+        expect(runs[0]!.start).toBeUndefined();
+        expect(runs[0]!.end).toBeUndefined();
         const gap = hypot(r[0]![0] - r[r.length - 1]![0], r[0]![1] - r[r.length - 1]![1]);
         expect(gap).toBeGreaterThan(0.7);
         expect(gap).toBeLessThan(0.81);
         expect(len(r)).toBeCloseTo(len([...circle, circle[0]!]) - 0.8, 6);
     });
-    test("a closed square breaks at its four corners, the loop's start included", () => {
+    test("a closed square is four runs joined by seams, the loop's start included", () => {
         const sq: P[] = [
             [0, 0],
             [6, 0],
@@ -76,7 +100,12 @@ describe("tubeRuns", () => {
         ];
         const runs = tubeRuns(sq, true, 52, mulberry32(1));
         expect(runs.length).toBe(4);
-        for (const r of runs) expect(len(r)).toBeCloseTo(5.2, 10);
+        for (const r of runs) {
+            expect(len(r.pts)).toBeCloseTo(6, 10);
+            expect(r.start).toBeDefined();
+            expect(r.end).toBeDefined();
+        }
+        expect(runs[0]!.start).toEqual(runs[3]!.end);
     });
     test("a 0.5-unit run keeps a visible middle: 20 % pulled back at each end", () => {
         const [r] = tubeRuns(
@@ -88,8 +117,8 @@ describe("tubeRuns", () => {
             52,
             mulberry32(1),
         );
-        expect(r![0]![0]).toBeCloseTo(0.1, 10);
-        expect(r![r!.length - 1]![0]).toBeCloseTo(0.4, 10);
+        expect(r!.pts[0]![0]).toBeCloseTo(0.1, 10);
+        expect(r!.pts[r!.pts.length - 1]![0]).toBeCloseTo(0.4, 10);
     });
     test("repeated points neither bend nor break; one point is one run, none is none", () => {
         expect(
@@ -105,7 +134,9 @@ describe("tubeRuns", () => {
                 mulberry32(1),
             ).length,
         ).toBe(1);
-        expect(tubeRuns([[3, 3]], false, 52, mulberry32(1))).toEqual([[[3, 3]]]);
+        expect(tubeRuns([[3, 3]], false, 52, mulberry32(1))).toEqual([
+            { pts: [[3, 3]], start: undefined, end: undefined },
+        ]);
         expect(tubeRuns([], true, 52, mulberry32(1))).toEqual([]);
     });
 });

@@ -4,7 +4,7 @@
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
 import { atan2, hypot, PI } from "../../math.js";
 import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
-import { strokeOutline } from "../shared/outline.js";
+import { offsetLine } from "../shared/outline.js";
 import { bbox, curve, f, poly, resample, resampleCount } from "../shared/path.js";
 
 /** The tube in the art's units, as `neonForSize` makes it for one size. */
@@ -22,6 +22,10 @@ const TUBE_STEP = 0.7;
 /** Each run's ends are pulled back this far, or by `PULL_SHARE` of the run when that is less: the gap between tubes. */
 const PULL = 0.4;
 const PULL_SHARE = 0.2;
+/** A bend turning at most this much (radians, 120°) is a seam; a sharper one ends both runs round. */
+const MITRE_MAX = (2 * PI) / 3;
+/** The open gap at a seam, between the walls' outer edges. */
+const SEAM = 0.35;
 /** The wall is at most this share of the tube's width, so the hollow stays open at any settings. */
 const WALL_CAP = 0.4;
 /** A filled region's glow is this multiple of the strokes' glow opacity, at most `FILL_GLOW_MAX`. */
@@ -83,32 +87,45 @@ function between(pts: readonly P[], a: number, b: number): P[] {
     return out.length ? out : [pts[0]!];
 }
 
-/** A run with its ends pulled back by 0.4 units each, or 20 % of its length when that is less. */
-function pullBack(run: readonly P[]): P[] {
-    const l = lengthOf(run);
-    if (!(l > 0)) return [run[0]!];
-    const cut = Math.min(PULL, PULL_SHARE * l);
-    return between(run, cut, l - cut);
+/** The unit vector from `a` to `b` ([0, 0] when they meet). */
+function unit(a: P, b: P): P {
+    const l = hypot(b[0] - a[0], b[1] - a[1]);
+    return l > 0 ? [(b[0] - a[0]) / l, (b[1] - a[1]) / l] : [0, 0];
+}
+
+/** Where a run meets the next across a sharp bend: the bend's point and the seam's normal (unit, along the way). */
+export interface Seam {
+    at: P;
+    k: P;
+}
+
+/** One piece of tube: its centre line, and the seam at each end that meets another piece (none: a round end). */
+export interface Run {
+    pts: P[];
+    start: Seam | undefined;
+    end: Seam | undefined;
 }
 
 /**
  * A stroke as the tube's runs: split wherever its direction turns by more than `bendDegrees` (the turn from
- * `atan2(cross, dot)`); a closed stroke with no such point opened once at a seeded point (one draw); each run's ends
- * pulled back by 0.4 units, or 20 % of the run's length when that is less. A stroke of one distinct point is one run
- * of that point; an empty one gives none.
+ * `atan2(cross, dot)`); a closed stroke with no such point opened once at a seeded point (one draw). A bend that turns
+ * at most 120° is a seam: both runs reach the bend's point and are cut along its bisector when outlined. Every other
+ * end (a line's own end, a loop's opening, a sharper bend) is round, pulled back by 0.4 units, or by 20 % of the
+ * run's length when that is less. A stroke of one distinct point is one run of that point; an empty one gives none.
  */
 export function tubeRuns(
     pts: readonly P[],
     closed: boolean,
     bendDegrees: number,
     rnd: () => number,
-): P[][] {
+): Run[] {
     const q = distinct(pts, closed),
         n = q.length;
     if (n === 0) return [];
-    if (n === 1) return [[q[0]!]];
+    if (n === 1) return [{ pts: [q[0]!], start: undefined, end: undefined }];
     const limit = (bendDegrees * PI) / 180;
     const bends: number[] = [];
+    const seams = new Map<number, Seam>();
     for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
         const a = q[(i - 1 + n) % n]!,
             b = q[i]!,
@@ -117,26 +134,128 @@ export function tubeRuns(
             uy = b[1] - a[1],
             vx = c[0] - b[0],
             vy = c[1] - b[1];
-        if (Math.abs(atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > limit) bends.push(i);
+        const turn = Math.abs(atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+        if (turn <= limit) continue;
+        bends.push(i);
+        if (turn <= MITRE_MAX) {
+            const u = unit(a, b),
+                v = unit(b, c);
+            seams.set(i, { at: b, k: unit([0, 0], [u[0] + v[0], u[1] + v[1]]) });
+        }
     }
     let line: P[];
     let cuts: number[];
+    let seamAt: (j: number) => Seam | undefined;
     if (!closed) {
         line = q;
         cuts = bends;
+        seamAt = (j) => seams.get(j);
     } else {
         // start the loop at its first bend, or at a seeded point, and come back to it
         const k = bends.length ? bends[0]! : Math.floor(rnd() * n);
         line = [...q.slice(k), ...q.slice(0, k), q[k]!];
         cuts = bends.slice(1).map((i) => i - k);
+        seamAt = (j) => seams.get((j + k) % n);
     }
-    const runs: P[][] = [];
+    const runs: Run[] = [];
     let from = 0;
     for (const i of [...cuts, line.length - 1]) {
-        runs.push(pullBack(line.slice(from, i + 1)));
+        const run = line.slice(from, i + 1),
+            l = lengthOf(run),
+            start = from > 0 || closed ? seamAt(from) : undefined,
+            end = i < line.length - 1 || closed ? seamAt(i) : undefined;
+        if (!(l > 0)) runs.push({ pts: [run[0]!], start: undefined, end: undefined });
+        else {
+            const cut = Math.min(PULL, PULL_SHARE * l);
+            runs.push({
+                pts: between(run, start ? 0 : cut, end ? l : l - cut),
+                start,
+                end,
+            });
+        }
         from = i;
     }
     return runs;
+}
+
+/**
+ * One side of a tube fitted to the seam at its end: cut where it crosses the line `gap / 2` short of the seam, or
+ * carried on along `u` to that line when it stops short of it. Empty when the whole side lies past the line.
+ */
+function fitEnd(side: P[], s: Seam, u: P, gap: number): P[] {
+    const depth = (x: P): number => (x[0] - s.at[0]) * s.k[0] + (x[1] - s.at[1]) * s.k[1] + gap / 2;
+    let i = side.length - 1;
+    if (i < 0) return [];
+    const d = depth(side[i]!);
+    if (d <= 0) {
+        const t = -d / (u[0] * s.k[0] + u[1] * s.k[1]);
+        return t > SAME ? [...side, [side[i]![0] + u[0] * t, side[i]![1] + u[1] * t]] : side;
+    }
+    while (i >= 0 && depth(side[i]!) > 0) i--;
+    if (i < 0) return [];
+    const a = side[i]!,
+        b = side[i + 1]!,
+        da = depth(a),
+        t = da / (da - depth(b));
+    return [...side.slice(0, i + 1), [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]];
+}
+
+/** As `fitEnd`, at the side's start. */
+const fitStart = (side: P[], s: Seam, u: P, gap: number): P[] =>
+    fitEnd([...side].reverse(), { at: s.at, k: [-s.k[0], -s.k[1]] }, [-u[0], -u[1]], gap).reverse();
+
+/** Three points of a round end at `e` facing `u`, from the side at `+n` to the side at `-n`, radius `h`. */
+function cap(e: P, u: P, n: P, h: number): P[] {
+    const r = h * Math.SQRT1_2;
+    return [
+        [e[0] + (n[0] + u[0]) * r, e[1] + (n[1] + u[1]) * r],
+        [e[0] + u[0] * h, e[1] + u[1] * h],
+        [e[0] + (u[0] - n[0]) * r, e[1] + (u[1] - n[1]) * r],
+    ];
+}
+
+/**
+ * A run's tube as outline path data, half width `h`: its two sides, round where the run ends and cut straight along
+ * a seam (`gap` short of it on each side). A run too short for its seams is drawn with round ends, pulled back. None
+ * for a run of one point.
+ */
+function tubeOutline(run: Run, h: number, gap: number): string {
+    const line = resample(run.pts, false, TUBE_STEP),
+        n = line.length;
+    if (n < 2) return "";
+    const u0 = unit(line[0]!, line[1]!),
+        u1 = unit(line[n - 2]!, line[n - 1]!);
+    let left = offsetLine(line, false, h),
+        right = offsetLine(line, false, -h);
+    if (run.end) {
+        left = fitEnd(left, run.end, u1, gap);
+        right = fitEnd(right, run.end, u1, gap);
+    }
+    if (run.start) {
+        left = fitStart(left, run.start, u0, gap);
+        right = fitStart(right, run.start, u0, gap);
+    }
+    if (left.length < 2 || right.length < 2) {
+        const l = lengthOf(run.pts),
+            cut = Math.min(PULL, PULL_SHARE * l);
+        return tubeOutline(
+            {
+                pts: between(run.pts, run.start ? cut : 0, run.end ? l - cut : l),
+                start: undefined,
+                end: undefined,
+            },
+            h,
+            gap,
+        );
+    }
+    const back = right.reverse(),
+        endCap = run.end ? [] : cap(line[n - 1]!, u1, [-u1[1], u1[0]], h),
+        startCap = run.start ? [] : cap(line[0]!, [-u0[0], -u0[1]], [u0[1], -u0[0]], h);
+    if (!run.start && !run.end) return curve([...left, ...endCap, ...back, ...startCap], true);
+    // a seam is a straight edge: the outline is open curves joined by straight lines, closed by one
+    if (!run.start) return curve([...left, ...endCap, ...back, ...startCap], false) + "Z";
+    if (!run.end) return curve([...back, ...startCap, ...left, ...endCap], false) + "Z";
+    return `${curve(left, false)}${curve(back, false).replace(/^M/, "L")}Z`;
 }
 
 /** One width's tubes: their glow (centre lines) and their outlines. */
@@ -176,23 +295,17 @@ function inkArt(c: Canvas, a: Art, p: Neon): string {
                 return;
             }
         }
-        const g = tubes(w);
+        const g = tubes(w),
+            wall = effectiveWall(p, w);
         for (const run of tubeRuns(pts, closed, p.bend, c.rnd)) {
-            if (run.length < 2) {
-                const [x, y] = run[0]!;
+            if (run.pts.length < 2) {
+                const [x, y] = run.pts[0]!;
                 ring(x, y, w / 2, w);
-                g.glow.push(curve(run, false));
+                g.glow.push(curve(run.pts, false));
                 continue;
             }
-            const line = resample(run, false, TUBE_STEP);
-            g.glow.push(curve(line, false));
-            g.tube.push(
-                strokeOutline(
-                    line,
-                    false,
-                    line.map(() => w / 2),
-                ),
-            );
+            g.glow.push(curve(resample(run.pts, false, TUBE_STEP), false));
+            g.tube.push(tubeOutline(run, w / 2, SEAM + wall));
         }
     };
     const region = (s: Shape): void => {
