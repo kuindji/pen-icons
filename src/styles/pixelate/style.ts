@@ -16,7 +16,7 @@ export interface PixelateSettings {
 export const PIXELATE_DEFAULTS: PixelateSettings = {
     width: 2.0,
     grid: 16,
-    coverage: 0.4,
+    coverage: 0.5,
 };
 
 export const PIXELATE_RANGES: RangeTree<PixelateSettings> = {
