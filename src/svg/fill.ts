@@ -562,29 +562,31 @@ function split(
     return plain;
 }
 
+/** A piece for `unionPieces`: rings and the rule they fill under. */
+export interface Piece {
+    rings: readonly P[][];
+    rule: "nonzero" | "evenodd";
+}
+
 /**
- * The area of several pieces laid one over another: each piece's rings filled even-odd on its own, then every piece
+ * The area of several pieces laid one over another: each piece's rings filled under its own rule, then every piece
  * united under nonzero, so overlapping pieces do not cancel. Returns the union's contours (outers and holes, to be
  * filled even-odd). Throws `too-complex` when the pieces' rings cross more than MAX_CROSSINGS times (checked before
  * Clipper runs).
  */
-export function unionPieces(pieces: readonly (readonly P[][])[]): P[][] {
+export function unionPieces(pieces: readonly Piece[]): P[][] {
     const resolved: IntPath[] = [];
-    const ints = pieces.map((rs) => rs.filter((r) => r.length > 0).map(toInt));
+    const ints = pieces.map((pc) => pc.rings.filter((r) => r.length > 0).map(toInt));
     checkCrossings(ints.flat());
-    for (const paths of ints) {
-        if (paths.length === 0) continue;
+    ints.forEach((paths, i) => {
+        if (paths.length === 0) return;
         const clipper = new ClipperLib.Clipper();
         clipper.AddPaths(paths, ClipperLib.PolyType.ptSubject, true);
         const out: IntPath[] = [];
-        clipper.Execute(
-            ClipperLib.ClipType.ctUnion,
-            out,
-            ClipperLib.PolyFillType.pftEvenOdd,
-            ClipperLib.PolyFillType.pftEvenOdd,
-        );
+        const rule = fillType(pieces[i]!.rule);
+        clipper.Execute(ClipperLib.ClipType.ctUnion, out, rule, rule);
         resolved.push(...out);
-    }
+    });
     if (resolved.length === 0) return [];
     const clipper = new ClipperLib.Clipper();
     clipper.AddPaths(resolved, ClipperLib.PolyType.ptSubject, true);

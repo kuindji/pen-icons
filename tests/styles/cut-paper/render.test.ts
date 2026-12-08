@@ -116,20 +116,33 @@ describe("cut paper", () => {
         expect(subpaths(strips[0]!).length).toBe(lines.length);
     });
 
-    test("lucide calendar, still paper: the paper lies on the frame's resampled ring; the tabs above it are strips", () => {
+    test("lucide calendar, still paper: the paper is the frame grown by half its stroke; the tabs above it are strips", () => {
         const { art, n } = fromSvg(readCase(LUCIDE_CALENDAR), still);
         const frame = resample(rings(art.bodies![0]!)[0]!, true, 0.35);
         const paper = subpaths(papers(n)[0]!);
         expect(paper.length).toBe(1);
-        for (const [x, y] of paper[0]!) {
-            const d = Math.min(...frame.map(([fx, fy]) => Math.hypot(fx - x, fy - y)));
-            expect(d).toBeLessThan(0.01);
+        const toFrame = ([x, y]: P): number =>
+            Math.min(
+                ...frame.map((a, i) => {
+                    const b = frame[(i + 1) % frame.length]!;
+                    const dx = b[0] - a[0],
+                        dy = b[1] - a[1];
+                    const t = Math.max(
+                        0,
+                        Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)),
+                    );
+                    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+                }),
+            );
+        for (const pt of paper[0]!) {
+            expect(toFrame(pt)).toBeGreaterThan(still.width / 2 - 0.02);
+            expect(toFrame(pt)).toBeLessThan(still.width / 2 + 0.01);
         }
         const clip = clipRegion(n);
         const strips = subpaths(all(clipGroups(n)[0]!, "path")[0]!);
         for (const tab of [
-            [8, 2.5],
-            [16, 2.5],
+            [8, 1.5],
+            [16, 1.5],
         ] as P[]) {
             expect(evenOdd(tab, clip)).toBe(true);
             expect(nonzero(tab, strips)).toBe(true);
@@ -190,7 +203,8 @@ describe("cut paper", () => {
             [18, 18],
             [6, 18],
         ];
-        const art: Art = { bodies: [square] };
+        // filled: the piece is the square itself (an outlined one grows by half the width)
+        const art: Art = { bodies: [square], filled: [0] };
         const toEdge = ([x, y]: P): number =>
             Math.min(
                 ...square.map((a, i) => {
@@ -261,6 +275,41 @@ describe("cut paper", () => {
         const mask = all(n, "mask")[0]!;
         expect(all(mask, "circle").filter((c) => c.attrs.fill === "#000").length).toBe(1);
         expect(evenOdd([12, 12], clipRegion(n))).toBe(false);
+    });
+
+    test("a dot drawn as a stroke is punched out round, at 0.85 × its width; a longer line is cut at 0.6 ×", () => {
+        const art: Art = {
+            bodies: [
+                [
+                    [4, 4],
+                    [20, 4],
+                    [20, 20],
+                    [4, 20],
+                ],
+            ],
+            lines: [
+                {
+                    pts: [
+                        [12, 8],
+                        [12.01, 8],
+                    ],
+                },
+                {
+                    pts: [
+                        [8, 14],
+                        [16, 14],
+                    ],
+                },
+            ],
+        };
+        const mask = all(draw(art, still), "mask")[0]!;
+        const punch = all(mask, "circle");
+        expect(punch.length).toBe(1);
+        expect(Number(punch[0]!.attrs.cx)).toBeCloseTo(12, 1);
+        expect(Number(punch[0]!.attrs.r)).toBeCloseTo((0.85 * still.width) / 2, 2);
+        const cuts = all(mask, "path").filter((x) => x.attrs.stroke === "#000");
+        expect(cuts.flatMap(subpaths).length).toBe(1);
+        expect(Number(cuts[0]!.attrs["stroke-width"])).toBeCloseTo(0.6 * still.width, 2);
     });
 
     test("strips drawn in opposite directions stay inked where they cross (one orientation, nonzero)", () => {

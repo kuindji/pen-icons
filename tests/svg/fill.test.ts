@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { P } from "../../src/geom/types.js";
 import { SvgError } from "../../src/svg/errors.js";
-import { type FilledRegion, resolveFill, unionPieces } from "../../src/svg/fill.js";
+import { type FilledRegion, type Piece, resolveFill, unionPieces } from "../../src/svg/fill.js";
 
 /** An axis-aligned rectangle, clockwise in SVG's y-down coordinates (positive shoelace area). */
 const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [
@@ -396,9 +396,19 @@ const insideAll = (pt: P, contours: readonly P[][]): boolean => {
 const contourArea = (cs: readonly P[][]): number =>
     Math.abs(cs.reduce((a, r) => a + shoelace(r), 0));
 
+const eo = (rings: P[][]): Piece => ({ rings, rule: "evenodd" });
+
 describe("unionPieces", () => {
+    test("a nonzero piece's overlapping rings, wound one way, stay one area", () => {
+        const u = unionPieces([
+            { rings: [rect(2, 2, 14, 14), rect(8, 8, 20, 20)], rule: "nonzero" },
+        ]);
+        expect(insideAll([11, 11], u)).toBe(true);
+        near(contourArea(u), 144 + 144 - 36);
+    });
+
     test("two overlapping pieces, wound either way: their overlap stays covered (nonzero union, not parity)", () => {
-        const u = unionPieces([[rect(2, 2, 14, 14)], [reversed(rect(8, 8, 20, 20))]]);
+        const u = unionPieces([eo([rect(2, 2, 14, 14)]), eo([reversed(rect(8, 8, 20, 20))])]);
         expect(insideAll([11, 11], u)).toBe(true);
         expect(insideAll([4, 4], u)).toBe(true);
         expect(insideAll([18, 18], u)).toBe(true);
@@ -407,19 +417,22 @@ describe("unionPieces", () => {
     });
 
     test("a piece's own rings are filled even-odd: its hole stays a hole, whatever their winding", () => {
-        const u = unionPieces([[rect(2, 2, 22, 22), rect(8, 8, 16, 16)]]);
+        const u = unionPieces([eo([rect(2, 2, 22, 22), rect(8, 8, 16, 16)])]);
         expect(insideAll([12, 12], u)).toBe(false);
         expect(insideAll([4, 12], u)).toBe(true);
         near(contourArea(u), 400 - 64);
         // another piece laid over the hole fills it
-        const v = unionPieces([[rect(2, 2, 22, 22), rect(8, 8, 16, 16)], [rect(10, 10, 14, 14)]]);
+        const v = unionPieces([
+            eo([rect(2, 2, 22, 22), rect(8, 8, 16, 16)]),
+            eo([rect(10, 10, 14, 14)]),
+        ]);
         expect(insideAll([12, 12], v)).toBe(true);
         expect(insideAll([9, 9], v)).toBe(false);
     });
 
     test("no pieces, or only empty rings: nothing", () => {
         expect(unionPieces([])).toEqual([]);
-        expect(unionPieces([[[]]])).toEqual([]);
+        expect(unionPieces([eo([[]])])).toEqual([]);
     });
 
     test("pieces whose rings cross too often fail as too complex before Clipper runs", () => {
@@ -440,7 +453,7 @@ describe("unionPieces", () => {
         };
         let err: unknown;
         try {
-            unionPieces([[comb(true)], [comb(false)]]);
+            unionPieces([eo([comb(true)]), eo([comb(false)])]);
         } catch (e) {
             err = e;
         }

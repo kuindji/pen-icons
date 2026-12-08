@@ -7,7 +7,7 @@ import { cos, hypot, PI, sin } from "../../math.js";
 import { unionPieces } from "../../svg/fill.js";
 import { type Canvas, clipDef, finish, layered, maskDef, newCanvas } from "../shared/canvas.js";
 import { outlineRings } from "../shared/outline.js";
-import { f, nums, resample, resampleCount } from "../shared/path.js";
+import { bbox, f, nums, resample, resampleCount } from "../shared/path.js";
 
 /** The paper in the art's units, as `cutPaperForSize` makes it for one size. */
 export interface Paper {
@@ -23,9 +23,11 @@ const PIECE_STEP = 0.35;
 /** A strip's centre line is resampled at this step. */
 const STRIP_STEP = 0.4;
 /** A strip's edges tear this share of `tear`. */
-const STRIP_TEAR = 0.4;
+const STRIP_TEAR = 0.7;
 /** A line is cut out of the paper this share of its width. */
 const CUT = 0.6;
+/** A dot drawn as a stroke is punched out of the paper at this share of its width. */
+const PUNCH = 0.85;
 /** A dot is a torn disc of this multiple of its radius, its edge torn by this share of `tear`. */
 const DOT = 1.2;
 const DOT_TEAR = 0.6;
@@ -67,17 +69,20 @@ const ringsD = (rs: readonly (readonly P[])[]): string =>
         .map((r) => `M${nums(r.flat())}Z`)
         .join("");
 
-/** The points with consecutive repeats dropped (and, round a ring, a last point repeating the first). */
-function distinct(pts: readonly P[], closed: boolean): P[] {
+/**
+ * The points with each one within `gap` of the last kept dropped (and, round a ring, last points within `gap` of the
+ * first).
+ */
+function distinct(pts: readonly P[], closed: boolean, gap = 1e-6): P[] {
     const out: P[] = [];
     for (const p of pts) {
         const q = out[out.length - 1];
-        if (q === undefined || hypot(p[0] - q[0], p[1] - q[1]) > 1e-6) out.push(p);
+        if (q === undefined || hypot(p[0] - q[0], p[1] - q[1]) > gap) out.push(p);
     }
     while (closed && out.length > 1) {
         const a = out[0]!,
             z = out[out.length - 1]!;
-        if (hypot(a[0] - z[0], a[1] - z[1]) > 1e-6) break;
+        if (hypot(a[0] - z[0], a[1] - z[1]) > gap) break;
         out.pop();
     }
     return out;
@@ -122,22 +127,92 @@ function strip(c: Canvas, pts: readonly P[], closed: boolean, w: number, p: Pape
     return [wound(a, aOuter), wound(b, !aOuter)];
 }
 
+/** A bevel's apex is pulled this share of the half width past its corner. */
+const APEX = 0.1;
+
+/**
+ * The band a stroke of half width `h` covers along a closed ring, as small polygons to unite under nonzero (each
+ * wound clockwise): a quad along each edge, and at each corner a bevel on either side, filling the wedge between
+ * two quads on the corner's outer side (without it each corner is a slit reaching the ring).
+ */
+function bandPolygons(r: readonly P[], h: number): P[][] {
+    const n = r.length;
+    const nm: P[] = r.map((a, i) => {
+        const b = r[(i + 1) % n]!;
+        const l = hypot(b[0] - a[0], b[1] - a[1]);
+        return [(-(b[1] - a[1]) / l) * h, ((b[0] - a[0]) / l) * h];
+    });
+    const out: P[][] = [];
+    for (let i = 0; i < n; i++) {
+        const [ax, ay] = r[i]!,
+            [bx, by] = r[(i + 1) % n]!,
+            [nx, ny] = nm[i]!;
+        out.push(
+            wound(
+                [
+                    [ax + nx, ay + ny],
+                    [bx + nx, by + ny],
+                    [bx - nx, by - ny],
+                    [ax - nx, ay - ny],
+                ],
+                true,
+            ),
+        );
+        const [px, py] = nm[(i - 1 + n) % n]!;
+        for (const k of [1, -1])
+            out.push(
+                wound(
+                    [
+                        // the apex pulled a little to the other side, so the bevel overlaps both quads
+                        [ax - (px + nx) * k * APEX, ay - (py + ny) * k * APEX],
+                        [ax + px * k, ay + py * k],
+                        [ax + nx * k, ay + ny * k],
+                    ],
+                    true,
+                ),
+            );
+    }
+    return out;
+}
+
+/**
+ * An outlined body's area as the source draws it: its rings filled even-odd, united with the band a stroke of width
+ * `w` covers along each ring, resampled at the piece step with points closer than half a step dropped. A ring of
+ * fewer than three distinct points has no band.
+ */
+function grown(rs: readonly P[][], w: number): P[][] {
+    const band = rs
+        .map((r) => distinct(r, true))
+        .filter((r) => r.length >= 3)
+        .flatMap((r) => bandPolygons(r, w / 2));
+    return unionPieces([
+        { rings: rs, rule: "evenodd" },
+        { rings: band, rule: "nonzero" },
+    ]).map((r) => distinct(resample(r, true, PIECE_STEP), true, PIECE_STEP / 2));
+}
+
 function inkArt(c: Canvas, a: Art, p: Paper): string {
     const wk = a.wk ?? 1;
     const lines = a.lines ?? [],
         fills = a.fills ?? [],
         dots = a.dots ?? [];
-    // each body a piece: its rings resampled and torn, turned about its outer ring's centre and shifted
-    const pieces = (a.bodies ?? []).map((b) => {
+    const filled = new Set(a.filled ?? []);
+    // each body a piece: an outlined body grown to its stroke's outer edge (a filled one as it is), its rings
+    // resampled and torn, turned about its outer ring's centre and shifted
+    const pieces = (a.bodies ?? []).map((b, i) => {
         const rs = rings(b)
             .filter((r) => r.length > 0)
             .map((r) => resample(r, true, PIECE_STEP));
         const deg = (c.rnd() - 0.5) * p.tilt;
         const d: P = [(c.rnd() - 0.5) * p.shift, (c.rnd() - 0.5) * p.shift];
         const o = centroid(rs[0] ?? []);
-        return rs.map((r) => place(torn(r, c.rnd, p.tear), o, deg, d));
+        const shape = filled.has(i) ? rs : grown(rs, p.width * wk);
+        return shape.map((r) => place(torn(r, c.rnd, p.tear), o, deg, d));
     });
-    const paper = pieces.length > 0 ? unionPieces(pieces) : [];
+    const paper =
+        pieces.length > 0
+            ? unionPieces(pieces.map((rs) => ({ rings: rs, rule: "evenodd" as const })))
+            : [];
     const paperD = ringsD(paper);
 
     // strips, torn fills and torn discs
@@ -150,10 +225,11 @@ function inkArt(c: Canvas, a: Art, p: Paper): string {
         strips.push(...strip(c, l.pts, closed, w, p));
         const key = f(w * CUT);
         const line = distinct(l.pts, closed);
-        if (line.length < 2) {
-            const [x, y] = line[0] ?? [0, 0];
+        // a dot drawn as a stroke (no longer than half its width): a round punch, wider than a cut
+        const [x0, y0, x1, y1] = bbox([line]);
+        if (line.length < 2 || hypot(x1 - x0, y1 - y0) <= w / 2) {
             cutShapes.push(
-                `<circle cx="${f(x)}" cy="${f(y)}" r="${f((w * CUT) / 2)}" fill="#000"/>`,
+                `<circle cx="${f((x0 + x1) / 2)}" cy="${f((y0 + y1) / 2)}" r="${f((w * PUNCH) / 2)}" fill="#000"/>`,
             );
             continue;
         }
@@ -211,19 +287,39 @@ export function cutPaperBody(art: Art, opts: { seed: string; idPrefix: string; p
 /** Points a shape's rings give once resampled at the piece step. */
 const shapePoints = (s: Shape): number =>
     rings(s).reduce((n, r) => n + (r.length > 0 ? resampleCount(r, true, PIECE_STEP) : 0), 0);
+
+/**
+ * Points a piece computes and writes: its rings resampled; for an outlined body also its band's polygons (four
+ * points an edge, three a bevel), and the grown outline (at most two points an edge, as the band's sides give them,
+ * with a third where they cross).
+ */
+function piecePoints(s: Shape, outlined: boolean): { computed: number; written: number } {
+    const k = shapePoints(s);
+    if (!outlined) return { computed: k, written: k };
+    // the band is built on the resampled rings: k edges
+    return { computed: k * 11, written: k * 3 };
+}
+
 /** Points a disc of radius `r` writes. */
 const discPoints = (r: number): number => disc(0, 0, r).length;
 
 /**
- * An estimate of the points `cutPaperBody` writes for `art`: the pieces' union three times (paper, shadow, clip)
- * and once more for computing it (its crossing count is guarded before Clipper runs); each strip's two sides (or its
+ * An estimate of the points `cutPaperBody` writes for `art`: the pieces (an outlined body with its band) three
+ * times (paper, shadow, clip) and once more for computing their union (its crossing count is guarded before Clipper runs); each strip's two sides (or its
  * disc) and its cut; each fill torn and cut; each dot's disc.
  */
 export function cutPaperWork(art: Art, p: Paper): number {
     const wk = art.wk ?? 1;
     let n = 0;
-    const piece = (art.bodies ?? []).reduce((s, b) => s + shapePoints(b), 0);
-    if (piece > 0) n += piece * 4 + 16;
+    const filled = new Set(art.filled ?? []);
+    let computed = 0,
+        written = 0;
+    (art.bodies ?? []).forEach((b, i) => {
+        const pc = piecePoints(b, !filled.has(i));
+        computed += pc.computed;
+        written += pc.written;
+    });
+    if (computed > 0) n += computed + written * 3 + 16;
     for (const l of art.lines ?? []) {
         const w = (l.w ?? p.width) * wk;
         n += Math.max(
