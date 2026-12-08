@@ -32,10 +32,12 @@ const PRESSURE = 0.55;
 const GAP_JITTER = 0.04;
 /** Fibres spread across this much of the stroke's width, a little past its loaded part. */
 const FIBRE_SPREAD = 1.05;
+/** A gesture shorter than this many units has no fibres: on a short stroke they are only noise. */
+const FIBRE_RUN = 4;
 /** A dab is this much wider than tall. */
 const DAB = 1.35;
 /** The scrub's strokes: their resampling step, their spacing (a fraction of their width), their drift. */
-const SCRUB_STEP = 1;
+const SCRUB_STEP = 1.6;
 const SCRUB_SPACING = 0.55;
 const SCRUB_DRIFT = 0.5;
 /** The scrub's direction: this many degrees, plus up to SCRUB_TURN more (seeded per shape). */
@@ -122,10 +124,10 @@ function fibresOf(c: Canvas, line: readonly P[], w: number, p: DryBrush): string
 function gesture(c: Canvas, s: Stroke, p: DryBrush, m: Marks): void {
     const bw = s.w * BODY;
     if (s.closed) {
-        // a loop no wider than the brush is a dab: its gesture would only smudge round itself
+        // a loop no wider than the stroke is a dab: its gesture would only smudge round itself
         const [x0, y0, x1, y1] = bbox([s.pts]),
             size = Math.max(x1 - x0, y1 - y0);
-        if (size <= bw) {
+        if (size <= s.w) {
             m.ink.push(dab(c, (x0 + x1) / 2, (y0 + y1) / 2, ((size + bw) / 2) * 0.85));
             return;
         }
@@ -139,7 +141,7 @@ function gesture(c: Canvas, s: Stroke, p: DryBrush, m: Marks): void {
     }
     const hw = taperedHalfWidths(line, false, bw, PRESSURE, p.taper, c.rnd);
     m.ink.push(`<path d="${strokeOutline(line, false, hw)}"/>`);
-    m.fibres.push(...fibresOf(c, line, s.w, p));
+    if ((line.length - 1) * STEP >= FIBRE_RUN) m.fibres.push(...fibresOf(c, line, s.w, p));
 }
 
 /**
