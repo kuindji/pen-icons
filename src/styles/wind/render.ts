@@ -1,7 +1,7 @@
 // Draws an Art in a gust: the icon drawn plainly, scaled down a little and moved upwind, with streaks trailing
 // downwind off every edge where the ink ends. Ink is currentColor; deterministic.
 import type { Art, P } from "../../geom/types.js";
-import { cos, PI, sin } from "../../math.js";
+import { cos, hypot, PI, sin } from "../../math.js";
 import { type Canvas, finish, newCanvas } from "../shared/canvas.js";
 import { inkCoverage, inkCoverageWork } from "../shared/coverage.js";
 import { f, nums } from "../shared/path.js";
@@ -50,11 +50,14 @@ export const GAP = 0.8;
 /** A streak that would reach other ink (inside a hole, between parts) runs at most this share of the way there. */
 const INNER = 0.5;
 
+/** A residue of the trigonometry this small is zero: a cardinal direction's axes are exact. */
+const snap = (x: number): number => (Math.abs(x) < 1e-12 ? 0 : x);
+
 /** The wind's unit vector (downwind) and its across vector (a quarter turn clockwise on screen). */
 function axes(direction: number): { u: P; v: P } {
     const a = (direction * PI) / 180;
-    const c = cos(a),
-        s = sin(a);
+    const c = snap(cos(a)),
+        s = snap(sin(a));
     return { u: [c, s], v: [-s, c] };
 }
 
@@ -82,7 +85,7 @@ export function scanRows(p: Wind): Row[] {
             t1 = Infinity;
         for (const a of [0, 1] as const) {
             const o = s * v[a];
-            if (Math.abs(u[a]) < 1e-12) {
+            if (u[a] === 0) {
                 if (o < -BOX / 2 || o > BOX / 2) t1 = -Infinity;
                 continue;
             }
@@ -115,9 +118,48 @@ function placed(art: Art, p: Wind): { art: Art; width: number } {
 }
 
 /**
+ * How far downwind a streak starting at `from`, `w` wide, can run before a corner of its butt end leaves the box.
+ */
+function boxRoom(u: P, v: P, from: P, w: number): number {
+    let t = Infinity;
+    for (const a of [0, 1] as const) {
+        const h = (w / 2) * Math.abs(v[a]);
+        if (u[a] > 0) t = Math.min(t, (BOX - h - from[a]) / u[a]);
+        else if (u[a] < 0) t = Math.min(t, (h - from[a]) / u[a]);
+    }
+    return t;
+}
+
+/**
+ * Along the line `off` across from `from`, downwind, the first sample (every `STEP`, up to `limit`) where ink begins:
+ * after the ink the line starts in when `skip` (a streak's own edge), at once otherwise. Infinity when none.
+ */
+function inkAhead(
+    ink: (p: P) => boolean,
+    u: P,
+    v: P,
+    from: P,
+    off: number,
+    limit: number,
+    skip: boolean,
+): number {
+    const x0 = from[0] + off * v[0],
+        y0 = from[1] + off * v[1];
+    let own = skip;
+    for (let k = 0; k * STEP <= limit + 1e-9; k++) {
+        const t = k * STEP;
+        const hit = ink([x0 + t * u[0], y0 + t * u[1]]);
+        if (own) own = hit;
+        else if (hit) return t;
+    }
+    return Infinity;
+}
+
+/**
  * The streaks: along each row, at every sample that is inked where the next is not (the row's end counts as not
  * inked), with chance `density` a streak from that sample downwind, seeded long (skewed short), wide (one of three
- * levels) and opaque (the mean ± 0.25, to a tenth), stopped `GAP` before the next ink on its row and at the box.
+ * levels) and opaque (the mean ± 0.25, to a tenth), stopped short of the next ink on its row (part of the way, or
+ * not drawn when small), `GAP` short of ink along either edge, and where its end would leave the box.
  * Streaks of one width and opacity share one path. Draws, per trailing edge: the chance, then when it passes the
  * length (two), the width and the opacity.
  */
@@ -144,21 +186,29 @@ function streaks(c: Canvas, art: Art, width: number, p: Wind): string {
                 Math.round(
                     Math.min(1, Math.max(0, p.opacity + (c.rnd() - 0.5) * 2 * SPREAD)) * 10,
                 ) / 10;
-            const start = (row.m0 + i) * STEP + p.lead;
-            const room =
-                next[i] === Infinity
-                    ? row.end - start
-                    : p.inner
-                      ? Math.min((next[i]! - i) * STEP - GAP, (next[i]! - i) * STEP * INNER) -
-                        p.lead
-                      : 0;
-            const len = Math.min(p.length * (SHORTEST + (1 - SHORTEST) * r1 * r2), room);
-            if (!(len >= p.shortest) || o <= 0) continue;
             const w = p.spacing * level;
-            const key = `${f(w)} ${o}`;
-            const [x, y] = at(u, v, row.s, row.m0 + i + p.lead / STEP);
+            const from = at(u, v, row.s, row.m0 + i + p.lead / STEP);
+            // other ink ahead on the row: part of the way there when inner streaks are drawn, none otherwise
+            const ahead = next[i]! === Infinity ? Infinity : (next[i]! - i) * STEP - p.lead;
+            const room =
+                ahead === Infinity ? Infinity : p.inner ? Math.min(ahead - GAP, ahead * INNER) : 0;
+            let len = Math.min(
+                p.length * (SHORTEST + (1 - SHORTEST) * r1 * r2),
+                room,
+                boxRoom(u, v, from, w),
+            );
+            if (!(len >= p.shortest) || o <= 0) continue;
+            // the streak's two edges keep GAP off other ink too (the ink an edge starts in is its own edge's,
+            // drawn over it, when the streak starts at its edge)
+            for (const side of [-1, 1]) {
+                const hit = inkAhead(ink, u, v, from, (side * w) / 2, len + GAP, p.inner);
+                len = Math.min(len, hit - GAP);
+            }
             const dx = Math.round(len * u[0] * 100) / 100,
                 dy = Math.round(len * u[1] * 100) / 100;
+            if (!(hypot(dx, dy) >= p.shortest)) continue;
+            const key = `${f(w)} ${o}`;
+            const [x, y] = from;
             const step =
                 dy === 0 ? `h${nums([dx])}` : dx === 0 ? `v${nums([dy])}` : `l${nums([dx, dy])}`;
             const entry = paths.get(key) ?? { w, o, d: "" };
@@ -184,16 +234,22 @@ export function windBody(art: Art, opts: { seed: string; idPrefix: string; p: Wi
 
 /**
  * An estimate of the points `windBody` writes and of its coverage tests: the plain icon, a streak (two points) at
- * every other sample at most, and the ink index's tests at every sample.
+ * every other sample at most, the ink index's tests at every sample, and each streak's edge tests.
  */
 export function windWork(art: Art, p: Wind): number {
     const { u, v } = axes(p.direction);
     const { art: a, width } = placed(art, p);
     const samples: P[] = [];
-    let streakWork = 0;
+    let streakWork = 0,
+        edges = 0;
     for (const row of scanRows(p)) {
+        const n = row.m1 - row.m0 + 1,
+            most = Math.ceil(n / 2);
         for (let m = row.m0; m <= row.m1; m++) samples.push(at(u, v, row.s, m));
-        streakWork += 2 * Math.ceil((row.m1 - row.m0 + 1) / 2);
+        streakWork += 2 * most;
+        // a row's streaks never overlap (each stops short of the next ink, the next starts past it) and stay on the
+        // row, so each edge tests the row's length once, plus the gap and a sample or two per streak
+        edges += 2 * (n + 1 + most * (Math.floor(GAP / STEP) + 2));
     }
-    return 8 + plainWork(a) + streakWork + inkCoverageWork(a, width, samples);
+    return 8 + plainWork(a) + streakWork + inkCoverageWork(a, width, samples, 0, edges);
 }

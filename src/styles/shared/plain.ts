@@ -1,5 +1,5 @@
 // The icon drawn plainly (Wind's ink): strokes at their width with round ends, fills and filled bodies solid, dots as
-// discs, `clear` and `over` through `layered`; and an art scaled about the box's centre to leave room around it.
+// discs, `clear` (as straight segments) and `over` through `layered`; and an art scaled about the box's centre to leave room around it.
 import { type Art, type Dot, type P, rings, type Shape } from "../../geom/types.js";
 import { type Canvas, layered } from "./canvas.js";
 import { DISC_WORK, discs, f, nums } from "./path.js";
@@ -53,7 +53,14 @@ function plainLevel(c: Canvas, art: Art, width: number): string {
     for (const [w, d] of byWidth) out += `<path d="${d}" stroke-width="${f(w)}"/>`;
     const dots = discs(art.dots ?? []);
     if (dots !== "") out += `<path fill="currentColor" stroke="none" d="${dots}"/>`;
-    return layered(c, art, out, (over) => plainLevel(c, over, width));
+    // the clear regions as straight segments too, as the coverage test reads them
+    return layered(
+        c,
+        art,
+        out,
+        (over) => plainLevel(c, over, width),
+        (r) => plainPath(r, true),
+    );
 }
 
 /**
@@ -75,9 +82,9 @@ export function plainWork(art: Art): number {
     for (const fl of art.fills ?? []) shape(fl);
     for (const l of art.lines ?? []) n += l.pts.length + 2;
     n += (art.dots?.length ?? 0) * DISC_WORK;
-    // the clear mask's box and white rect, then each region (a smooth curve, three points to each)
+    // the clear mask's box and white rect, then each region
     if (art.clear?.length) n += 8;
-    for (const r of art.clear ?? []) n += r.length * 3 + 1;
+    for (const r of art.clear ?? []) n += r.length + 1;
     return n + (art.over ? plainWork(art.over) : 0);
 }
 

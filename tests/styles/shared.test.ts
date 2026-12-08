@@ -589,6 +589,38 @@ describe("ink coverage", () => {
         expect(idx.visits([12, 12])).toBe(2);
         expect(idx.visits([4, 4])).toBe(3);
         expect(inkCoverageWork(art, 2, samples)).toBe(Math.ceil((idx.size + visits) / 16));
+        // `busiest` more tests, each charged as the busiest query
+        const cost = inkCost(art, 2);
+        expect(inkCoverageWork(art, 2, samples, 0, 10)).toBe(
+            Math.ceil((idx.size + visits + 10 * (1 + cost.maxVisits)) / 16),
+        );
+    });
+    test("inkCost's maxVisits bounds every query", () => {
+        const art: Art = {
+            lines: [
+                {
+                    pts: [
+                        [2, 12],
+                        [22, 12],
+                    ],
+                },
+                {
+                    pts: [
+                        [12, 2],
+                        [12, 22],
+                    ],
+                },
+            ],
+            fills: [sq(2, 2, 6, 6), sq(4, 4, 9, 9)],
+            clear: [sq(3, 3, 5, 5)],
+            over: { dots: [[12, 12, 3]] },
+        };
+        const cost = inkCost(art, 2);
+        let most = 0;
+        for (let y = -6; y <= 30; y += 0.25)
+            for (let x = -6; x <= 30; x += 0.25) most = Math.max(most, cost.visits([x, y]));
+        expect(cost.maxVisits).toBeGreaterThanOrEqual(most);
+        expect(cost.maxVisits).toBeLessThanOrEqual(most + 4);
     });
 });
 
@@ -820,6 +852,29 @@ describe("plain", () => {
             true,
         );
         expect(c.defs.length).toBe(1);
+    });
+    test("layered writes clear regions with the region writer when given", () => {
+        const art: Art = {
+            clear: [
+                [
+                    [1, 1],
+                    [5, 1],
+                    [5, 5],
+                ],
+            ],
+        };
+        const c = newCanvas("s", "p");
+        layered(
+            c,
+            art,
+            "",
+            () => "",
+            (r) => plainPath(r, true),
+        );
+        expect(c.defs[0]).toContain('<path d="M1 1l4 0l0 4Z" fill="#000"/>');
+        const d = newCanvas("s", "p");
+        layered(d, art, "", () => "");
+        expect(d.defs[0]).toContain("C");
     });
     test("plainWork counts every point at least once", () => {
         const n = plainWork(LAYERED_ART);

@@ -1,5 +1,5 @@
 // One drawing in progress: its random stream, its id counter and the defs its clips and masks need.
-import type { Art } from "../../geom/types.js";
+import type { Art, P } from "../../geom/types.js";
 import { mulberry32, seedOf } from "../../random.js";
 import { curve } from "./path.js";
 
@@ -38,15 +38,24 @@ export function maskDef(c: Canvas, content: string, kind = "m"): string {
     return id;
 }
 
-/** `body` with the art's `clear` regions erased (a mask, kind `k`), then its `over` drawn on top by `recurse`. */
-export function layered(c: Canvas, art: Art, body: string, recurse: (a: Art) => string): string {
+/**
+ * `body` with the art's `clear` regions erased (a mask, kind `k`; each region written by `region`, a smooth curve
+ * unless given), then its `over` drawn on top by `recurse`.
+ */
+export function layered(
+    c: Canvas,
+    art: Art,
+    body: string,
+    recurse: (a: Art) => string,
+    region: (p: readonly P[]) => string = (p) => curve(p, true),
+): string {
     let out = body;
     // an empty region erases nothing
     const clear = (art.clear ?? []).filter((p) => p.length > 0);
     if (clear.length) {
         const id = maskDef(
             c,
-            clear.map((p) => `<path d="${curve(p, true)}" fill="#000"/>`).join(""),
+            clear.map((p) => `<path d="${region(p)}" fill="#000"/>`).join(""),
             "k",
         );
         out = `<g mask="url(#${id})">${out}</g>`;

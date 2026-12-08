@@ -141,6 +141,99 @@ describe("wind streaks", () => {
     });
 });
 
+/** The streak's butt-capped rectangle: points along both edges and its centre, every 0.1. */
+function footprint(from: P, by: P, width: number): { edge: P[][]; corners: P[] } {
+    const len = Math.hypot(by[0], by[1]);
+    const u: P = [by[0] / len, by[1] / len],
+        v: P = [-u[1], u[0]];
+    const edge = [-1, 1].map((side) => {
+        const out: P[] = [];
+        for (let t = 0; t <= len + 1e-9; t += 0.1)
+            out.push([
+                from[0] + t * u[0] + (side * width * v[0]) / 2,
+                from[1] + t * u[1] + (side * width * v[1]) / 2,
+            ]);
+        return out;
+    });
+    const corners = edge.flatMap((e) => [e[0]!, e[e.length - 1]!]);
+    return { edge, corners };
+}
+
+describe("wind review", () => {
+    test("16 px, any direction: no part of a streak touches ink", () => {
+        for (const direction of [0, 30, 60, 135, 200, 290]) {
+            const p = windForSize({ ...WIND_DEFAULTS, direction }, 16);
+            const a = p.direction * (Math.PI / 180);
+            for (const c of [MINUS, SETTINGS, TABLER_FILLED_HEART]) {
+                const placed = scaleArt(artOf(c), p.scale, [
+                    -SHIFT * Math.cos(a),
+                    -SHIFT * Math.sin(a),
+                ]);
+                const ink = inkCoverage(placed, p.width * p.scale);
+                const s = streaks(drawn(c, { size: 16, settings: { direction } }));
+                for (const { from, by, width } of s)
+                    for (const e of footprint(from, by, width).edge)
+                        for (const q of e) expect(ink(q)).toBe(false);
+            }
+        }
+    });
+    test("full size: past the ink it starts in, neither edge of a streak meets ink", () => {
+        const p = windForSize(WIND_DEFAULTS, undefined);
+        const placed = scaleArt(artOf(SETTINGS), p.scale, [-SHIFT, 0]);
+        const ink = inkCoverage(placed, p.width * p.scale);
+        const s = streaks(drawn(SETTINGS));
+        expect(s.length).toBeGreaterThan(20);
+        for (const { from, by, width } of s)
+            for (const e of footprint(from, by, width).edge) {
+                let k = 0;
+                while (k < e.length && ink(e[k]!)) k++;
+                for (; k < e.length; k++) expect(ink(e[k]!)).toBe(false);
+            }
+    });
+    test("a streak's butt end stays in the box; none is written shorter than the shortest", () => {
+        for (const [c, size, settings] of [
+            [SETTINGS, 16, { direction: 60 }],
+            [SETTINGS, undefined, { direction: 60, streaks: { density: 1, length: 12 } }],
+            [MINUS, 16, { direction: 45, streaks: { density: 1, length: 9.194 } }],
+        ] as const) {
+            const s = streaks(drawn(c, { size, settings }));
+            expect(s.length).toBeGreaterThan(0);
+            const shortest = windForSize(WIND_DEFAULTS, size).shortest;
+            for (const { from, by, width } of s) {
+                for (const [x, y] of footprint(from, by, width).corners) {
+                    expect(x).toBeGreaterThanOrEqual(-0.02);
+                    expect(x).toBeLessThanOrEqual(24.02);
+                    expect(y).toBeGreaterThanOrEqual(-0.02);
+                    expect(y).toBeLessThanOrEqual(24.02);
+                }
+                expect(Math.hypot(by[0], by[1])).toBeGreaterThanOrEqual(shortest);
+            }
+        }
+    });
+    test("direction 360 draws as 0, 270 as straight up", () => {
+        const body = (direction: number) =>
+            drawCase("wind", SETTINGS, { settings: { direction } }).drawings[0]!.body;
+        expect(body(360)).toBe(body(0));
+        for (const { by } of streaks(parseBody(body(270)))) {
+            expect(by[0]).toBe(0);
+            expect(by[1]).toBeLessThan(0);
+        }
+    });
+    test("a clear region's mask is straight segments, as the coverage reads it", () => {
+        const b = bindStyle("wind", {}).draw(LAYERED_ART, {
+            seed: "s",
+            size: undefined,
+            idPrefix: "p",
+        });
+        const mask = all(parseBody(b), "mask")[0]!;
+        const d = all(mask, "path")
+            .map((p) => p.attrs.d!)
+            .join("");
+        expect(d).not.toMatch(/[Cc]/);
+        expect(d).toMatch(/^M[^M]*l/);
+    });
+});
+
 describe("wind plain icon", () => {
     test("scale 1: the plain icon's points are the art's, moved 1.5 upwind", () => {
         const n = drawn(MINUS, { settings: { scale: 1, streaks: { density: 0 } } });

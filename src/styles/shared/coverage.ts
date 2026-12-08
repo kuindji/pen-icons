@@ -158,6 +158,8 @@ export function ringIndex(
 /** What a query visits and what building cost, without building: `ringIndex`'s `visits` and `size`, counted. */
 interface Cost {
     visits(p: P): number;
+    /** The most any query visits (at most: the busiest cell and bands together). */
+    readonly maxVisits: number;
     readonly size: number;
 }
 
@@ -175,12 +177,15 @@ function ringCost(rings: readonly (readonly P[])[]): Cost {
         size += k1 - k0 + 1;
     });
     const perBand = new Int32Array(count);
-    for (let k = 0, run = 0; k < count; k++) perBand[k] = run += diff[k]!;
+    let maxVisits = 0;
+    for (let k = 0, run = 0; k < count; k++)
+        maxVisits = Math.max(maxVisits, (perBand[k] = run += diff[k]!));
     return {
         visits: ([, y]) => {
             const k = bandOf(y);
             return k >= 0 && k < count ? perBand[k]! : 0;
         },
+        maxVisits,
         size,
     };
 }
@@ -364,7 +369,11 @@ export function inkCost(art: Art, width: number, minHalf = 0): Cost {
         clear = ringCost(m.clear);
     const over = art.over ? inkCost(art.over, width, minHalf) : undefined;
     size += regions.size + clear.size + (over?.size ?? 0);
+    let busiestCell = 0;
+    for (let y = 0; y < CELLS; y++)
+        for (let x = 0; x < CELLS; x++) busiestCell = Math.max(busiestCell, diff[y * side + x]!);
     return {
+        maxVisits: 1 + busiestCell + regions.maxVisits + clear.maxVisits + (over?.maxVisits ?? 0),
         visits: (p) =>
             1 +
             diff[cellOf(p[1]) * side + cellOf(p[0])]! +
@@ -377,16 +386,18 @@ export function inkCost(art: Art, width: number, minHalf = 0): Cost {
 
 /**
  * Work for building the ink index of `art` and testing `samples` against it, in points: the index's size plus, per
- * sample, one and what it visits, `TEST_COST` of those to a point (counted, not built: `inkCost`).
+ * sample, one and what it visits, `TEST_COST` of those to a point (counted, not built: `inkCost`); and `busiest`
+ * more tests anywhere, each charged as the busiest query.
  */
 export function inkCoverageWork(
     art: Art,
     width: number,
     samples: readonly P[],
     minHalf = 0,
+    busiest = 0,
 ): number {
     const cost = inkCost(art, width, minHalf);
-    let n = cost.size;
+    let n = cost.size + busiest * (1 + cost.maxVisits);
     for (const p of samples) n += 1 + cost.visits(p);
     return Math.ceil(n / TEST_COST);
 }
