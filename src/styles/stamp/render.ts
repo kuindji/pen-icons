@@ -2,9 +2,10 @@
 // speckles where the ink missed and one pale patch where the stamp pressed lightly. Ink is currentColor;
 // deterministic.
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
+import { insideRing } from "../../geom/polygon.js";
 import { hypot } from "../../math.js";
 import { type Canvas, clipDef, finish, layered, maskDef, newCanvas } from "../shared/canvas.js";
-import { bbox, curve, DISC_WORK, discs, f, resample, resampleCount } from "../shared/path.js";
+import { bbox, curve, DISC_WORK, discs, f, poly, resample, resampleCount } from "../shared/path.js";
 
 /** The stamp in the art's units, as `stampForSize` makes it for one size. */
 export interface Stamp {
@@ -77,37 +78,35 @@ function maskContent(c: Canvas, p: Stamp): string {
 function inkArt(c: Canvas, a: Art, p: Stamp): string {
     const wk = a.wk ?? 1;
     const solids: string[] = [],
-        marks: string[] = [];
-    // consecutive strokes of one width share a path
-    let w = NaN,
-        d = "";
-    const flush = (): void => {
-        if (d !== "") marks.push(`<path d="${d}" stroke-width="${f(w)}"/>`);
-        d = "";
-    };
+        dots: string[] = [];
+    // strokes of one width share a path (in the order their widths first appear), so an overlap paints once whatever
+    // lies between them in the source
+    const byWidth = new Map<number, string>();
     const stroke = (pts: readonly P[], closed: boolean, width: number): void => {
         if (pts.length === 0) return;
         // a dot drawn as a stroke: a round disc, not the square its caps would make
         if (!closed && lengthOf(pts) <= width / 2) {
             const [x0, y0, x1, y1] = bbox([pts as P[]]);
-            flush();
-            marks.push(disc((x0 + x1) / 2, (y0 + y1) / 2, (width / 2) * DOT_GROW));
+            dots.push(disc((x0 + x1) / 2, (y0 + y1) / 2, (width / 2) * DOT_GROW));
             return;
         }
-        if (width !== w) flush();
-        w = width;
-        d += curve(worn(pts, closed, c.rnd, p.wear), closed);
+        byWidth.set(
+            width,
+            (byWidth.get(width) ?? "") + curve(worn(pts, closed, c.rnd, p.wear), closed),
+        );
     };
-    // a solid: the outer ring worn, holes as they are (wear could pinch one shut), kept out of the holes where the
-    // worn ring could cross one
+    // a solid: the outer ring worn; every other ring exact (wear could pinch a hole shut). The rings inside the outer
+    // one (holes, and islands within them, even-odd) are clipped out too, so the worn ring cannot ink a hole; a ring
+    // outside it is an island and stays.
     const solid = (s: Shape): void => {
         const rs = rings(s).filter((r) => r.length > 0);
         const outer = rs[0];
         if (outer === undefined) return;
-        const holes = rs.slice(1).map((r) => curve(resample(r, true, WEAR_STEP), true));
-        const fill = `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="${curve(worn(outer, true, c.rnd, p.wear), true)}${holes.join("")}"/>`;
-        if (holes.length === 0) return void solids.push(fill);
-        const id = clipDef(c, `M-4 -4H28V28H-4Z${holes.join("")}`);
+        const rest = rs.slice(1);
+        const fill = `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="${curve(worn(outer, true, c.rnd, p.wear), true)}${rest.map((r) => poly(r, true)).join("")}"/>`;
+        const inner = rest.filter((r) => insideRing(r[0]!, outer));
+        if (inner.length === 0) return void solids.push(fill);
+        const id = clipDef(c, `M-4 -4H28V28H-4Z${inner.map((r) => poly(r, true)).join("")}`);
         solids.push(`<g clip-path="url(#${id})">${fill}</g>`);
     };
     const filled = new Set(a.filled ?? []);
@@ -117,9 +116,10 @@ function inkArt(c: Canvas, a: Art, p: Stamp): string {
     });
     for (const fl of a.fills ?? []) solid(fl);
     for (const l of a.lines ?? []) stroke(l.pts, l.closed === true, (l.w ?? p.width) * wk);
-    flush();
-    for (const [x, y, r] of a.dots ?? []) marks.push(disc(x, y, r * DOT_GROW));
-    return layered(c, a, solids.join("") + marks.join(""), (over) => inkArt(c, over, p));
+    for (const [x, y, r] of a.dots ?? []) dots.push(disc(x, y, r * DOT_GROW));
+    let marks = "";
+    for (const [w, d] of byWidth) marks += `<path d="${d}" stroke-width="${f(w)}"/>`;
+    return layered(c, a, solids.join("") + marks + dots.join(""), (over) => inkArt(c, over, p));
 }
 
 /** The icon's inner markup: defs (ids prefixed `idPrefix`) and the stamped group, seeded from `seed`. */
@@ -146,12 +146,16 @@ export function stampWork(art: Art, p: Stamp): number {
 function inkWork(art: Art): number {
     let n = 0;
     const filled = new Set(art.filled ?? []);
-    // every ring is visited, an empty one too; a ring is resampled, worn and written once (a hole twice, with its clip)
+    // every ring is visited, an empty one too; the outer ring resampled, worn and written once; every other ring
+    // written exactly, twice when clipped, and tested against the outer ring (charged ÷ 16, like the other styles' tests)
     const solidWork = (s: Shape): number => {
-        let k = rings(s).length + 8;
-        rings(s).forEach((r, i) => {
-            if (r.length > 0) k += curveOf(resampleCount(r, true, WEAR_STEP)) * (i === 0 ? 1 : 2);
-        });
+        const rs = rings(s);
+        let k = rs.length + 8;
+        const outer = rs.find((r) => r.length > 0);
+        if (outer === undefined) return k;
+        k += curveOf(resampleCount(outer, true, WEAR_STEP));
+        for (const r of rs)
+            if (r !== outer && r.length > 0) k += 2 * r.length + 1 + outer.length / 16;
         return k;
     };
     (art.bodies ?? []).forEach((b, i) => {

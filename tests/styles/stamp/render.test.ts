@@ -229,3 +229,48 @@ describe("stamp work", () => {
         expect(stampWork({ fills: [empty] }, p0)).toBeGreaterThanOrEqual(1000);
     });
 });
+
+describe("stamp review", () => {
+    const flat = stampForSize({ ...STAMP_DEFAULTS, wear: 0, speckles: 0, patch: 0 }, undefined);
+
+    test("a second ring outside the first is an island, not a hole: it is not clipped away", () => {
+        const n = draw({ fills: [[sq(2, 2, 8, 8), sq(16, 16, 22, 22)]] }, flat);
+        expect(solids(n).length).toBe(1);
+        expect(all(n, "clipPath")).toEqual([]);
+        // a hole and an island inside it: only the hole (inside the first ring) is clipped
+        const m = draw({ fills: [[sq(2, 2, 22, 22), sq(6, 6, 18, 18), sq(10, 10, 14, 14)]] }, flat);
+        const clip = all(m, "clipPath");
+        expect(clip.length).toBe(1);
+        const d = all(clip[0]!, "path")[0]!.attrs.d!;
+        expect(flattenPath(d).length).toBe(3);
+    });
+
+    test("holes are drawn exactly, through their own points, in the fill and the clip", () => {
+        const hole: P[] = [
+            [6, 6],
+            [18, 6],
+            [18, 18],
+            [12, 18],
+            [12, 12],
+            [6, 12],
+        ];
+        const n = draw({ fills: [[sq(2, 2, 22, 22), hole]] }, flat);
+        const exact = "M6 6L18 6L18 18L12 18L12 12L6 12Z";
+        expect(solids(n)[0]!.attrs.d!.endsWith(exact)).toBe(true);
+        expect(all(all(n, "clipPath")[0]!, "path")[0]!.attrs.d).toBe(`M-4 -4H28V28H-4Z${exact}`);
+    });
+
+    test("strokes of one width share one path whatever lies between them in source order", () => {
+        const line = (y: number, w?: number) => ({
+            pts: [
+                [4, y],
+                [20, y],
+            ] as P[],
+            ...(w === undefined ? {} : { w }),
+        });
+        const n = draw({ lines: [line(6), line(12, 1), line(18)] }, flat);
+        const paths = all(n, "path").filter((p) => p.attrs["stroke-width"] !== undefined);
+        expect(paths.map((p) => p.attrs["stroke-width"])).toEqual(["2.4", "1"]);
+        expect(flattenPath(paths[0]!.attrs.d!).length).toBe(2);
+    });
+});
