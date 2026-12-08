@@ -12,6 +12,7 @@ import { pixelateStyle } from "./pixelate/style.js";
 import { roughStyle } from "./rough/style.js";
 import { spatterStyle } from "./spatter/style.js";
 import { stampStyle } from "./stamp/style.js";
+import { windStyle } from "./wind/style.js";
 import type { BoundStyle, Style } from "./types.js";
 
 export type { BoundStyle, DrawContext, Style } from "./types.js";
@@ -32,6 +33,7 @@ const REGISTRY = {
     "cut-paper": cutPaperStyle,
     stamp: stampStyle,
     pixelate: pixelateStyle,
+    wind: windStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;

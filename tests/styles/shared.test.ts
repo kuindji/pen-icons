@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Art, P } from "../../src/geom/types.js";
+import { type Art, type P, rings } from "../../src/geom/types.js";
 import { cos, PI, sin } from "../../src/math.js";
 import { clipDef, finish, layered, newCanvas, nextId } from "../../src/styles/shared/canvas.js";
 import {
@@ -21,6 +21,8 @@ import {
 } from "../../src/styles/shared/simplify.js";
 import { isSmall, lerp, smallness } from "../../src/styles/shared/size.js";
 import { strokesOf } from "../../src/styles/shared/strokes.js";
+import { plainBody, plainPath, plainWork, scaleArt } from "../../src/styles/shared/plain.js";
+import { parseSvg } from "../../src/svg/xml.js";
 import { LAYERED_ART } from "./cases.js";
 
 describe("size", () => {
@@ -716,5 +718,114 @@ describe("simplify review", () => {
         const keys = new Set(out.map((p) => p.join()));
         expect(keys.has("10,20")).toBe(true);
         expect(keys.has("14,20")).toBe(true);
+    });
+});
+
+describe("plain", () => {
+    test("scaleArt scales a line's w and a dot's radius by k, about the centre, then moves", () => {
+        const a = scaleArt(
+            {
+                lines: [
+                    {
+                        pts: [
+                            [2, 12],
+                            [22, 12],
+                        ],
+                        w: 2,
+                    },
+                    { pts: [[12, 2]] },
+                ],
+                dots: [[22, 12, 1]],
+                bodies: [
+                    [
+                        [2, 2],
+                        [4, 2],
+                        [4, 4],
+                    ],
+                ],
+                clear: [
+                    [
+                        [0, 0],
+                        [24, 0],
+                        [24, 24],
+                    ],
+                ],
+                filled: [0],
+                wk: 0.5,
+                hatch: 0.3,
+                over: { dots: [[12, 2, 2]] },
+            },
+            0.5,
+            [-1, 0],
+        );
+        expect(a.lines![0]).toEqual({
+            pts: [
+                [6, 12],
+                [16, 12],
+            ],
+            w: 1,
+        });
+        expect(a.lines![1]).toEqual({ pts: [[11, 7]] });
+        expect(a.dots).toEqual([[16, 12, 0.5]]);
+        expect(a.bodies).toEqual([
+            [
+                [
+                    [6, 7],
+                    [7, 7],
+                    [7, 8],
+                ],
+            ],
+        ]);
+        expect(a.clear).toEqual([
+            [
+                [5, 6],
+                [17, 6],
+                [17, 18],
+            ],
+        ]);
+        expect([a.filled, a.wk, a.hatch]).toEqual([[0], 0.5, 0.3]);
+        expect(a.over!.dots).toEqual([[11, 7, 1]]);
+    });
+    test("plainPath: compact relative segments that add up to the points; one point a dot", () => {
+        expect(
+            plainPath(
+                [
+                    [1, 2],
+                    [3.333, 2.5],
+                    [0, 0],
+                ],
+                true,
+            ),
+        ).toBe("M1 2l2.33.5l-3.33-2.5Z");
+        expect(plainPath([[1, 2]], false)).toBe("M1 2h.01");
+        expect(plainPath([], false)).toBe("");
+    });
+    test("plainBody: solids even-odd, strokes by width, dots in one path, clear and over layered", () => {
+        const c = newCanvas("s", "p");
+        const body = plainBody(c, LAYERED_ART, 2);
+        const n = parseSvg(`<svg>${finish(c, body)}</svg>`);
+        const paths: { attrs: Record<string, string> }[] = [];
+        const walk = (x: {
+            name: string;
+            attrs: Record<string, string>;
+            children: unknown[];
+        }): void => {
+            if (x.name === "path") paths.push(x);
+            (x.children as (typeof x)[]).forEach(walk);
+        };
+        walk(n as never);
+        expect(paths.some((p) => p.attrs["fill-rule"] === "evenodd")).toBe(true);
+        expect(paths.some((p) => p.attrs["stroke-width"] !== undefined)).toBe(true);
+        expect(body.startsWith('<g fill="none" stroke="currentColor" stroke-linecap="round"')).toBe(
+            true,
+        );
+        expect(c.defs.length).toBe(1);
+    });
+    test("plainWork counts every point at least once", () => {
+        const n = plainWork(LAYERED_ART);
+        let pts = 0;
+        for (const b of LAYERED_ART.bodies ?? []) for (const r of rings(b)) pts += r.length;
+        for (const l of LAYERED_ART.lines ?? []) pts += l.pts.length;
+        expect(n).toBeGreaterThanOrEqual(pts);
     });
 });

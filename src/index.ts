@@ -128,3 +128,4 @@ export {
     PIXELATE_RANGES,
     type PixelateSettings,
 } from "./styles/pixelate/style.js";
+export { WIND_DEFAULTS, WIND_RANGES, type WindSettings } from "./styles/wind/style.js";
