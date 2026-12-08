@@ -5,6 +5,7 @@ import { clipDef, finish, layered, newCanvas, nextId } from "../../src/styles/sh
 import {
     coverageWork,
     inkCoverage,
+    inkCost,
     inkCoverageWork,
     inkIndex,
     ringIndex,
@@ -20,6 +21,7 @@ import {
 } from "../../src/styles/shared/simplify.js";
 import { isSmall, lerp, smallness } from "../../src/styles/shared/size.js";
 import { strokesOf } from "../../src/styles/shared/strokes.js";
+import { LAYERED_ART } from "./cases.js";
 
 describe("size", () => {
     test("smallness is 1 at 16 px and below, 0 from 20 px and without a size", () => {
@@ -395,7 +397,9 @@ describe("coverage", () => {
     });
     test("groups: one even-odd test per group of rings", () => {
         // a square with its hole, and a second square over the hole: the hole is inside the second shape
-        const idx = ringIndex([sq(2, 2, 22, 22), sq(8, 8, 16, 16), sq(10, 10, 14, 14)], [0, 0, 1]);
+        const idx = ringIndex([sq(2, 2, 22, 22), sq(8, 8, 16, 16), sq(10, 10, 14, 14)], {
+            groups: [0, 0, 1],
+        });
         expect(idx.depth([4, 12])).toBe(1);
         expect(idx.depth([9, 12])).toBe(0);
         expect(idx.depth([12, 12])).toBe(1);
@@ -476,11 +480,11 @@ describe("ink coverage", () => {
             },
             2,
         );
-        // the stroke, the segment and its 1024 entries; two empty region indexes
-        expect(idx.size).toBe(1 + 1 + 1024);
+        // the level, the stroke read, the segment and its 1024 entries; two empty region indexes
+        expect(idx.size).toBe(16 + 1 + 1 + 1024);
         expect(idx.test([-30, 40])).toBe(true);
         expect(idx.test([120, 12])).toBe(false);
-        expect(idx.visits([5, 5])).toBe(1);
+        expect(idx.visits([5, 5])).toBe(2);
     });
     test("minHalf: no stroke or dot thinner than it each side", () => {
         const art: Art = {
@@ -499,6 +503,67 @@ describe("ink coverage", () => {
         expect(inkCoverage(art, 2, 0.375)([12, 12.3])).toBe(true);
         expect(inkCoverage(art, 2, 0.375)([4.3, 4])).toBe(true);
         expect(inkCoverage(art, 2, 0.375)([12, 12.4])).toBe(false);
+    });
+    test("nonzero: a self-crossing ring holds its centre (winding 2), as an SVG path's default fill does", () => {
+        const star: P[] = [
+            [12, 2],
+            [19, 22],
+            [2, 9],
+            [22, 9],
+            [5, 22],
+        ];
+        expect(ringIndex([star]).depth([12, 12])).toBe(0);
+        expect(ringIndex([star], { nonzero: true }).depth([12, 12])).toBe(1);
+        expect(ringIndex([star], { nonzero: true }).depth([12, 3])).toBe(1);
+        expect(ringIndex([star], { nonzero: true }).depth([3, 3])).toBe(0);
+        // the clear region erases its centre
+        const ink = inkCoverage({ fills: [sq(0, 0, 24, 24)], clear: [star] }, 2);
+        expect(ink([12, 12])).toBe(false);
+        expect(ink([1, 1])).toBe(true);
+    });
+    test("inkCost counts what inkIndex builds and visits, without building it", () => {
+        const arts: Art[] = [
+            LAYERED_ART,
+            {},
+            {
+                lines: [
+                    {
+                        pts: [
+                            [-30, -30],
+                            [60, 50],
+                            [12, 12],
+                        ],
+                        w: 9,
+                    },
+                ],
+                dots: [[30, -10, 2]],
+            },
+            {
+                bodies: [[sq(2, 2, 22, 22), [], sq(8, 8, 16, 16)]],
+                filled: [0],
+                clear: [[], sq(-60, 0, 90, 4)],
+                over: { fills: [sq(4, 4, 8, 8)], over: { lines: [{ pts: [[1, 1]] }] } },
+            },
+        ];
+        const points: P[] = [];
+        for (let y = -6; y <= 30; y += 0.7) for (let x = -6; x <= 30; x += 1.3) points.push([x, y]);
+        for (const art of arts)
+            for (const minHalf of [0, 0.6]) {
+                const idx = inkIndex(art, 2, minHalf),
+                    cost = inkCost(art, 2, minHalf);
+                expect(cost.size).toBe(idx.size);
+                for (const p of points) expect(cost.visits(p)).toBe(idx.visits(p));
+            }
+    });
+    test("every level, and every ring read, costs work even when empty", () => {
+        const base = inkCost({}, 2).size;
+        expect(inkCost({ clear: Array.from({ length: 1000 }, (): P[] => []) }, 2).size).toBe(
+            base + 1000,
+        );
+        let deep: Art = {};
+        for (let k = 0; k < 100; k++) deep = { over: deep };
+        expect(inkCost(deep, 2).size).toBe(101 * base);
+        expect(inkCost(deep, 2).visits([12, 12])).toBe(101);
     });
     test("inkCoverageWork: the index's size and each sample's visits, a sixteenth each", () => {
         const art: Art = {
@@ -519,8 +584,8 @@ describe("ink coverage", () => {
             [20, 20],
         ];
         const visits = samples.reduce((n, p) => n + 1 + idx.visits(p), 0);
-        expect(idx.visits([12, 12])).toBe(1);
-        expect(idx.visits([4, 4])).toBe(2);
+        expect(idx.visits([12, 12])).toBe(2);
+        expect(idx.visits([4, 4])).toBe(3);
         expect(inkCoverageWork(art, 2, samples)).toBe(Math.ceil((idx.size + visits) / 16));
     });
 });

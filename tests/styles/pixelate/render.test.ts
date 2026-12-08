@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { WORK_BUDGET } from "../../../src/draw.js";
+import { drawIcon, WORK_BUDGET } from "../../../src/draw.js";
 import type { P } from "../../../src/geom/types.js";
 import { pixelateBody } from "../../../src/styles/pixelate/render.js";
 import { PIXELATE_DEFAULTS, pixelateForSize } from "../../../src/styles/pixelate/style.js";
@@ -144,8 +144,37 @@ describe("pixelate", () => {
     test("a thin icon at the highest coverage still inks its best-covered cells", () => {
         const rs = rects(body(MINUS, { settings: { width: 0.5, coverage: 0.9 } }));
         expect(rs.length).toBeGreaterThan(0);
-        // drawn half a cell across (0.75), it reaches two samples of rows 7 and 8, never five: those with the most
+        // drawn at least 0.53 each side, it reaches two samples of rows 7 and 8, never five: those with the most
         expect(rs.map(([, y]) => y)).toEqual([10.5, 12]);
+    });
+    test("a tiny dot between the samples is still drawn (every mark reaches a sample)", () => {
+        const p = pixelateForSize(PIXELATE_DEFAULTS, undefined);
+        for (const dot of [
+            [12, 12.75, 0.2],
+            [12.75, 12, 0.05],
+            [3, 0.75, 0.01],
+        ] as const) {
+            const b = pixelateBody({ dots: [[...dot]] }, { seed: "s", idPrefix: "p", p });
+            expect(rects(parseBody(b)).length).toBeGreaterThan(0);
+        }
+    });
+    test("a stroke too dense for the budget is refused before its index is built", () => {
+        const pts: P[] = Array.from({ length: 19_998 }, (_, k): P =>
+            k % 2 ? [71, 70] : [-47, -47],
+        );
+        const svg = `<svg viewBox="0 0 24 24"><polyline fill="none" stroke="#000" stroke-width="2" points="${pts.map((q) => q.join(",")).join(" ")}"/></svg>`;
+        const t = performance.now();
+        expect(() =>
+            drawIcon({
+                svg,
+                pack: "custom",
+                name: "dense",
+                style: bindStyle("pixelate", { grid: 48 }),
+                seed: "s",
+                idPrefix: "p",
+            }),
+        ).toThrow(/budget/);
+        expect(performance.now() - t).toBeLessThan(2000);
     });
     test("budget regression: tabler filled keyboard draws at defaults, at 16 and 24 px", () => {
         const art = importSvg(readCase(KEYBOARD), { lineWidth: 2 }).art;

@@ -35,8 +35,12 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 const cellSamples = (i: number, j: number, cs: number): P[] =>
     SAMPLES.map(([u, v]): P => [(i + u) * cs, (j + v) * cs]);
 
-/** Each stroke and dot reaches at least a quarter cell each side (half a cell across, the samples' widest spacing). */
-const minHalf = (cs: number): number => cs / 4;
+/**
+ * Each stroke and dot reaches at least this far each side: the farthest any point lies from a sample (a cell edge's
+ * midpoint, a quarter cell from two samples each way; a hair more, so rounding cannot lose one), so no mark slips
+ * between the samples.
+ */
+const minHalf = (cs: number): number => (cs * Math.SQRT2) / 4 + 1e-9;
 
 /** How many of a cell's samples must be inked: `coverage` of them, at least one. */
 export const needed = (coverage: number): number =>
