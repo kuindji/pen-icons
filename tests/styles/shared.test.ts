@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { Art, P } from "../../src/geom/types.js";
+import { cos, PI, sin } from "../../src/math.js";
 import { clipDef, finish, layered, newCanvas, nextId } from "../../src/styles/shared/canvas.js";
 import { coverageWork, ringIndex } from "../../src/styles/shared/coverage.js";
 import { bbox, nums, poly, resample } from "../../src/styles/shared/path.js";
+import {
+    bits,
+    simplify,
+    simplifyCap,
+    simplifyRing,
+    simplifyRingCap,
+    simplifyStats,
+} from "../../src/styles/shared/simplify.js";
 import { isSmall, lerp, smallness } from "../../src/styles/shared/size.js";
 import { strokesOf } from "../../src/styles/shared/strokes.js";
 
@@ -386,5 +395,73 @@ describe("compact numbers", () => {
         expect(nums([1.5, 0.25])).toBe("1.5.25");
         expect(nums([2, 0.25])).toBe("2 .25");
         expect(nums([-0.001])).toBe("0");
+    });
+});
+
+describe("simplify", () => {
+    test("bits counts the doublings from 1 past n", () => {
+        expect([0, 1, 2, 3, 4, 7, 8, 1000].map(bits)).toEqual([0, 1, 2, 2, 3, 3, 4, 10]);
+    });
+    test("a straight 50-point line is its two ends", () => {
+        const line = Array.from({ length: 50 }, (_, i): P => [i * 0.4, i * 0.2]);
+        expect(simplify(line, 0.85)).toEqual([line[0]!, line[49]!]);
+    });
+    test("an L with 20 points per leg is its three corners", () => {
+        const corner: P[] = [
+            ...Array.from({ length: 20 }, (_, i): P => [2, 2 + i]),
+            ...Array.from({ length: 21 }, (_, i): P => [2 + i, 22]),
+        ];
+        expect(simplify(corner, 0.85)).toEqual([
+            [2, 2],
+            [2, 22],
+            [22, 22],
+        ]);
+    });
+    test("a 64-point circle of radius 8 keeps 6 to 16 points at 0.85, none repeated", () => {
+        const ring = Array.from({ length: 64 }, (_, i): P => [
+            12 + 8 * cos((i / 64) * 2 * PI),
+            12 + 8 * sin((i / 64) * 2 * PI),
+        ]);
+        const key = simplifyRing(ring, 0.85);
+        expect(key.length).toBeGreaterThanOrEqual(6);
+        expect(key.length).toBeLessThanOrEqual(16);
+        expect(new Set(key.map((p) => p.join())).size).toBe(key.length);
+        expect(key[0]).toEqual(ring[0]!);
+    });
+    test("short input is kept as it is", () => {
+        expect(simplify([[1, 1]], 1)).toEqual([[1, 1]]);
+        expect(
+            simplifyRing(
+                [
+                    [1, 1],
+                    [2, 2],
+                    [3, 1],
+                ],
+                5,
+            ),
+        ).toEqual([
+            [1, 1],
+            [2, 2],
+            [3, 1],
+        ]);
+    });
+    test("a 20 000-point zig-zag does not throw (no recursion)", () => {
+        const zig = Array.from({ length: 20000 }, (_, i): P => [i * 0.001, i % 2 === 0 ? 0 : 3]);
+        expect(() => simplify(zig, 0.2)).not.toThrow();
+        expect(() => simplifyRing(zig, 0.2)).not.toThrow();
+    });
+    test("a 2 000-point zig-zag stays within its operation cap, then keeps every 4th point", () => {
+        const zig = Array.from({ length: 2000 }, (_, i): P => [i * 0.01, i % 2 === 0 ? 0 : 3]);
+        simplifyStats.measured = 0;
+        simplifyStats.capped = 0;
+        const out = simplify(zig, 0.2);
+        expect(simplifyStats.measured).toBeLessThanOrEqual(simplifyCap(2000));
+        expect(simplifyStats.capped).toBe(1);
+        expect(out.length).toBeLessThan(2000);
+        expect(out[0]).toEqual(zig[0]!);
+        expect(out[out.length - 1]).toEqual(zig[1999]!);
+        simplifyStats.measured = 0;
+        simplifyRing(zig, 0.2);
+        expect(simplifyStats.measured).toBeLessThanOrEqual(simplifyRingCap(2000));
     });
 });
