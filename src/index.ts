@@ -111,3 +111,4 @@ export {
 export { PENCIL_DEFAULTS, PENCIL_RANGES, type PencilSettings } from "./styles/pencil/style.js";
 export { ROUGH_DEFAULTS, ROUGH_RANGES, type RoughSettings } from "./styles/rough/style.js";
 export { SPATTER_DEFAULTS, SPATTER_RANGES, type SpatterSettings } from "./styles/spatter/style.js";
+export { NEON_DEFAULTS, NEON_RANGES, type NeonSettings } from "./styles/neon/style.js";

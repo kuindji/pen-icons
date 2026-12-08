@@ -4,6 +4,7 @@ import { ConfigError } from "../config/errors.js";
 import { brushStyle } from "./brush/style.js";
 import { dryBrushStyle } from "./dry-brush/style.js";
 import { penStyle } from "./pen/style.js";
+import { neonStyle } from "./neon/style.js";
 import { pencilStyle } from "./pencil/style.js";
 import { roughStyle } from "./rough/style.js";
 import { spatterStyle } from "./spatter/style.js";
@@ -22,6 +23,7 @@ const REGISTRY = {
     pencil: pencilStyle,
     rough: roughStyle,
     spatter: spatterStyle,
+    neon: neonStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;
