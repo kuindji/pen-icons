@@ -4,6 +4,7 @@
 import { centroid, signedArea } from "../../geom/polygon.js";
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
 import { cos, hypot, PI, sin } from "../../math.js";
+import { SvgError } from "../../svg/errors.js";
 import { unionPieces } from "../../svg/fill.js";
 import { type Canvas, clipDef, finish, layered, maskDef, newCanvas } from "../shared/canvas.js";
 import { outlineRings } from "../shared/outline.js";
@@ -92,15 +93,32 @@ function distinct(pts: readonly P[], closed: boolean, gap = 1e-6): P[] {
 const wound = (r: P[], positive: boolean): P[] =>
     signedArea(r) > 0 === positive ? r : [...r].reverse();
 
+/** Rings enclosing no area (fewer than three points, or all on one line) fill nothing: dropped. */
+const withArea = (rs: readonly P[][]): P[][] => rs.filter((r) => Math.abs(signedArea(r)) > 1e-9);
+
+/** The polyline's length. */
+function lengthOf(pts: readonly P[], closed: boolean): number {
+    let l = 0;
+    for (let i = 1; i < pts.length; i++)
+        l += hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+    const a = pts[0],
+        z = pts[pts.length - 1];
+    return closed && a && z ? l + hypot(a[0] - z[0], a[1] - z[1]) : l;
+}
+
+/** A closed line that encloses an area is a loop; one that does not (out and back along itself) is drawn open. */
+const isLoop = (pts: readonly P[], closed: boolean): boolean =>
+    closed && Math.abs(signedArea(distinct(pts, true))) > 1e-9;
+
 /**
- * A torn strip along a line of width `w`, as rings to fill nonzero, all wound one way so that strips crossing each
- * other stay inked: an open line reaches half its width past each end, a closed one is a band (its inner side wound
- * the other way), a line that never moves is a torn disc.
+ * A torn strip along a line of width `w`, as rings to fill nonzero (its own path, so that another strip's torn
+ * folds never cancel it): an open line reaches half its width past each end, a loop is a band (its inner side wound
+ * the other way), a line that never moves is a torn disc. A closed line enclosing no area is drawn open.
  */
 function strip(c: Canvas, pts: readonly P[], closed: boolean, w: number, p: Paper): P[][] {
     const amp = p.tear * STRIP_TEAR;
-    let line = distinct(resample(pts, closed, STRIP_STEP), closed);
-    const loop = closed && line.length >= 3;
+    const loop = isLoop(pts, closed);
+    let line = distinct(resample(pts, loop, STRIP_STEP), loop);
     if (line.length < 2) {
         const [x, y] = line[0] ?? pts[0] ?? [0, 0];
         return [wound(torn(disc(x, y, w / 2), c.rnd, amp), true)];
@@ -203,43 +221,58 @@ function inkArt(c: Canvas, a: Art, p: Paper): string {
         const rs = rings(b)
             .filter((r) => r.length > 0)
             .map((r) => resample(r, true, PIECE_STEP));
+        // a solid ring without area fills nothing (torn, it would)
         const deg = (c.rnd() - 0.5) * p.tilt;
         const d: P = [(c.rnd() - 0.5) * p.shift, (c.rnd() - 0.5) * p.shift];
         const o = centroid(rs[0] ?? []);
-        const shape = filled.has(i) ? rs : grown(rs, p.width * wk);
+        const shape = filled.has(i) ? withArea(rs) : grown(rs, p.width * wk);
         return shape.map((r) => place(torn(r, c.rnd, p.tear), o, deg, d));
     });
     const paper =
         pieces.length > 0
             ? unionPieces(pieces.map((rs) => ({ rings: rs, rule: "evenodd" as const })))
             : [];
+    // the union written three times may not outgrow what work charged for it (thin crossing pieces make many holes)
+    const count = (rs: readonly P[][]): number => rs.reduce((n, r) => n + r.length, 0);
+    const charged = (a.bodies ?? []).reduce(
+        (n, b, i) => n + piecePoints(b, !filled.has(i)).written,
+        0,
+    );
+    if (count(pieces.flat()) + count(paper) > 4 * charged + 32)
+        throw new SvgError(
+            "too-complex",
+            "its paper's outline has far more points than its pieces (thin pieces crossing)",
+        );
     const paperD = ringsD(paper);
 
     // strips, torn fills and torn discs
-    const strips: P[][] = [];
+    const strips: string[] = [];
     const cuts = new Map<string, string[]>();
     const cutShapes: string[] = [];
     for (const l of lines) {
+        // a line without points draws nothing
+        if (l.pts.length === 0) continue;
         const w = (l.w ?? p.width) * wk,
-            closed = l.closed === true;
-        strips.push(...strip(c, l.pts, closed, w, p));
+            closed = isLoop(l.pts, l.closed === true);
+        strips.push(`<path d="${ringsD(strip(c, l.pts, l.closed === true, w, p))}"/>`);
         const key = f(w * CUT);
         const line = distinct(l.pts, closed);
         // a dot drawn as a stroke (no longer than half its width): a round punch, wider than a cut
         const [x0, y0, x1, y1] = bbox([line]);
-        if (line.length < 2 || hypot(x1 - x0, y1 - y0) <= w / 2) {
+        if (line.length < 2 || lengthOf(line, closed) <= w / 2) {
             cutShapes.push(
                 `<circle cx="${f((x0 + x1) / 2)}" cy="${f((y0 + y1) / 2)}" r="${f((w * PUNCH) / 2)}" fill="#000"/>`,
             );
             continue;
         }
         const list = cuts.get(key) ?? [];
-        list.push(`M${nums(line.flat())}${closed && line.length >= 3 ? "Z" : ""}`);
+        list.push(`M${nums(line.flat())}${closed ? "Z" : ""}`);
         cuts.set(key, list);
     }
     const solids: string[] = [];
     for (const fl of fills) {
-        const rs = rings(fl).filter((r) => r.length > 0);
+        const rs = withArea(rings(fl));
+        if (rs.length === 0) continue;
         solids.push(
             `<path fill-rule="evenodd" d="${ringsD(rs.map((r) => torn(resample(r, true, PIECE_STEP), c.rnd, p.tear)))}"/>`,
         );
@@ -251,7 +284,7 @@ function inkArt(c: Canvas, a: Art, p: Paper): string {
         cutShapes.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="#000"/>`);
     }
     const marks = [
-        ...(strips.length ? [`<path d="${ringsD(strips)}"/>`] : []),
+        ...strips,
         ...solids,
         ...(discs.length ? [`<path d="${ringsD(discs)}"/>`] : []),
     ].join("");
@@ -305,8 +338,8 @@ const discPoints = (r: number): number => disc(0, 0, r).length;
 
 /**
  * An estimate of the points `cutPaperBody` writes for `art`: the pieces (an outlined body with its band) three
- * times (paper, shadow, clip) and once more for computing their union (its crossing count is guarded before Clipper runs); each strip's two sides (or its
- * disc) and its cut; each fill torn and cut; each dot's disc.
+ * times (paper, shadow, clip) and once more for computing their union (its crossing count is guarded before
+ * Clipper runs); each strip's two sides (or its disc) and its cut; each fill torn and cut; each dot's disc.
  */
 export function cutPaperWork(art: Art, p: Paper): number {
     const wk = art.wk ?? 1;
@@ -320,6 +353,8 @@ export function cutPaperWork(art: Art, p: Paper): number {
         written += pc.written;
     });
     if (computed > 0) n += computed + written * 3 + 16;
+    // each body, even an empty one, is visited (and draws three numbers)
+    n += art.bodies?.length ?? 0;
     for (const l of art.lines ?? []) {
         const w = (l.w ?? p.width) * wk;
         n += Math.max(

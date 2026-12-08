@@ -86,6 +86,9 @@ const evenOdd = (pt: P, rs: readonly P[][]): boolean =>
     rs.reduce((a, r) => a !== crossings(pt, r).parity, false);
 const nonzero = (pt: P, rs: readonly P[][]): boolean =>
     rs.reduce((a, r) => a + crossings(pt, r).winding, 0) !== 0;
+/** Inked by any of the paths, each filled nonzero on its own. */
+const inked = (pt: P, paths: readonly SvgNode[]): boolean =>
+    paths.some((x) => nonzero(pt, subpaths(x)));
 
 describe("cut paper", () => {
     test("lucide calendar: a shadow and a paper path, a mask cutting every line, strips in a clip", () => {
@@ -112,8 +115,8 @@ describe("cut paper", () => {
         const g = clipGroups(n);
         expect(g.length).toBe(1);
         const strips = all(g[0]!, "path");
-        expect(strips.length).toBe(1);
-        expect(subpaths(strips[0]!).length).toBe(lines.length);
+        expect(strips.length).toBe(lines.length);
+        for (const x of strips) expect(subpaths(x).length).toBe(1);
     });
 
     test("lucide calendar, still paper: the paper is the frame grown by half its stroke; the tabs above it are strips", () => {
@@ -139,13 +142,13 @@ describe("cut paper", () => {
             expect(toFrame(pt)).toBeLessThan(still.width / 2 + 0.01);
         }
         const clip = clipRegion(n);
-        const strips = subpaths(all(clipGroups(n)[0]!, "path")[0]!);
+        const strips = all(clipGroups(n)[0]!, "path");
         for (const tab of [
             [8, 1.5],
             [16, 1.5],
         ] as P[]) {
             expect(evenOdd(tab, clip)).toBe(true);
-            expect(nonzero(tab, strips)).toBe(true);
+            expect(inked(tab, strips)).toBe(true);
         }
         // inside the frame: outside the clip
         expect(evenOdd([12, 15], clip)).toBe(false);
@@ -312,7 +315,7 @@ describe("cut paper", () => {
         expect(Number(cuts[0]!.attrs["stroke-width"])).toBeCloseTo(0.6 * still.width, 2);
     });
 
-    test("strips drawn in opposite directions stay inked where they cross (one orientation, nonzero)", () => {
+    test("strips drawn in opposite directions stay inked where they cross; a closed strip is a band", () => {
         const art: Art = {
             lines: [
                 {
@@ -338,14 +341,15 @@ describe("cut paper", () => {
                 },
             ],
         };
-        const strips = subpaths(drawnPaths(draw(art, still))[0]!);
-        expect(nonzero([12, 12], strips)).toBe(true);
-        expect(nonzero([2.5, 12], strips)).toBe(true);
+        const strips = drawnPaths(draw(art, still));
+        expect(strips.length).toBe(3);
+        expect(inked([12, 12], strips)).toBe(true);
+        expect(inked([2.5, 12], strips)).toBe(true);
         // an open end reaches half the strip's width past its point
-        expect(nonzero([1.3, 12], strips)).toBe(true);
+        expect(inked([1.3, 12], strips)).toBe(true);
         // a closed strip is a band: its middle is empty
-        expect(nonzero([4, 6], strips)).toBe(true);
-        expect(nonzero([6, 6], strips)).toBe(false);
+        expect(inked([4, 6], strips)).toBe(true);
+        expect(inked([6, 6], strips)).toBe(false);
     });
 
     test("pieces whose rings cross too often fail as too complex", () => {
@@ -369,5 +373,135 @@ describe("cut paper", () => {
             const out = cutPaperBody(art, { seed: "s", idPrefix: "p", p: p0 });
             expect(numberCount(out) / 2).toBeLessThanOrEqual(cutPaperWork(art, p0) * 4 + 64);
         }
+    });
+});
+
+describe("cut paper review", () => {
+    const tooComplex = (f: () => unknown): boolean => {
+        try {
+            f();
+        } catch (e) {
+            if (e instanceof SvgError && e.code === "too-complex") return true;
+            throw e;
+        }
+        return false;
+    };
+
+    test("a union with far more points than its pieces fails as too complex; work covers what it writes", () => {
+        const bar = (x0: number, y0: number, x1: number, y1: number): P[] => [
+            [x0, y0],
+            [x1, y0],
+            [x1, y1],
+            [x0, y1],
+        ];
+        const bodies: P[][] = [];
+        for (let i = 0; i < 24; i++) {
+            const a = 2 + 0.03 * i;
+            bodies.push(bar(a, 2, a + 0.01, 2.72), bar(2, a, 2.72, a + 0.01));
+        }
+        const art: Art = { bodies, filled: bodies.map((_, i) => i), dots: [[12, 12, 0.5]] };
+        let out = "";
+        if (!tooComplex(() => (out = cutPaperBody(art, { seed: "s", idPrefix: "p", p: still }))))
+            expect(numberCount(out) / 2).toBeLessThanOrEqual(cutPaperWork(art, still) * 4 + 64);
+    });
+
+    test("every body is charged, even an empty one", () => {
+        const art: Art = { bodies: Array.from({ length: 100 }, (): P[] => []) };
+        expect(cutPaperWork(art, p0)).toBeGreaterThanOrEqual(100);
+    });
+
+    test("a closed stroke of two points is an open strip: its middle stays inked", () => {
+        const art: Art = {
+            lines: [
+                {
+                    pts: [
+                        [5, 12],
+                        [19, 12],
+                    ],
+                    closed: true,
+                },
+            ],
+        };
+        const strips = drawnPaths(draw(art, still)).flatMap(subpaths);
+        expect(nonzero([12, 12], strips)).toBe(true);
+    });
+
+    test("each strip is its own path, so a torn strip's folds never erase another strip", () => {
+        const art: Art = {
+            lines: [
+                {
+                    pts: [
+                        [4, 12],
+                        [20, 12],
+                    ],
+                },
+                {
+                    pts: [
+                        [12, 20],
+                        [12, 4],
+                    ],
+                },
+            ],
+        };
+        const paths = drawnPaths(draw(art, { ...p0, width: 0.5, tear: 1.5 }));
+        expect(paths.length).toBe(2);
+    });
+
+    test("the punch is decided by the stroke's length, not its box", () => {
+        const art: Art = {
+            bodies: [
+                [
+                    [4, 4],
+                    [20, 4],
+                    [20, 20],
+                    [4, 20],
+                ],
+            ],
+            lines: [
+                {
+                    pts: [
+                        [12, 8],
+                        [12.8, 8],
+                        [12.8, 8.5],
+                    ],
+                },
+            ],
+        };
+        const mask = all(draw(art, still), "mask")[0]!;
+        expect(all(mask, "circle")).toEqual([]);
+        expect(all(mask, "path").filter((x) => x.attrs.stroke === "#000").length).toBe(1);
+    });
+
+    test("an empty line draws nothing and writes no NaN", () => {
+        const square: P[] = [
+            [4, 4],
+            [20, 4],
+            [20, 20],
+            [4, 20],
+        ];
+        const alone = cutPaperBody(
+            { lines: [{ pts: [] }], dots: [[12, 12, 1]] },
+            { seed: "s", idPrefix: "p", p: p0 },
+        );
+        expect(drawnPaths(parseBody(alone)).length).toBe(1);
+        const onPaper = cutPaperBody(
+            { bodies: [square], lines: [{ pts: [] }] },
+            { seed: "s", idPrefix: "p", p: p0 },
+        );
+        expect(onPaper).not.toContain("NaN");
+        expect(all(parseBody(onPaper), "mask")).toEqual([]);
+    });
+
+    test("a filled ring without area makes no paper", () => {
+        const art: Art = {
+            bodies: [
+                [
+                    [5, 12],
+                    [19, 12],
+                ],
+            ],
+            filled: [0],
+        };
+        expect(papers(draw(art))).toEqual([]);
     });
 });
