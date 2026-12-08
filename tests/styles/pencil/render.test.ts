@@ -140,3 +140,36 @@ describe("pencil work", () => {
         expect(numberCount(out) / 2).toBeLessThanOrEqual(4 * pencilWork(art, p) + 64);
     });
 });
+
+describe("pencil review", () => {
+    const p = pencilForSize({ ...PENCIL_DEFAULTS, wobble: 1 }, undefined);
+    const sq = (x0: number, y0: number, x1: number, y1: number): P[] => [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+    ];
+    const clipD = (n: SvgNode, g: SvgNode): string => {
+        const id = /url\(#(.+)\)/.exec(g.attrs["clip-path"]!)![1];
+        return all(
+            all(n, "clipPath").find((c) => c.attrs.id === id)!,
+            "path",
+        )[0]!.attrs.d!;
+    };
+    test("a solid with a hole is kept out of the hole, where its drifted outer ring could cross it", () => {
+        const art: Art = { fills: [[sq(2, 2, 22, 22), sq(2.1, 5, 18, 19)]] };
+        const n = parseBody(pencilBody(art, { seed: "samples", idPrefix: "p", p }));
+        const g = all(n, "g").find((x) =>
+            x.children.some((ch) => ch.name === "path" && ch.attrs.fill === "currentColor"),
+        )!;
+        expect(g.attrs["clip-path"]).toBeDefined();
+        expect(clipD(n, g)).toStartWith("M-4 -4H28V28H-4Z");
+    });
+    test("the shading is clipped to the body as its first pass drew it", () => {
+        const art: Art = { bodies: [sq(4, 4, 20, 20)] };
+        const n = parseBody(pencilBody(art, { seed: "samples", idPrefix: "p", p }));
+        const first = all(n, "path").find((x) => x.attrs["stroke-opacity"] === "0.85")!;
+        const bodyClip = all(n, "clipPath").find((c) => all(c, "rect").length === 0)!;
+        expect(all(bodyClip, "path")[0]!.attrs.d).toBe(first.attrs.d);
+    });
+});

@@ -272,3 +272,24 @@ describe("dry brush review", () => {
         expect(Math.abs(y - 12)).toBeCloseTo((2.4 * 1.05) / 2, 6);
     });
 });
+
+describe("dry brush: holes", () => {
+    test("the scrub is kept out of the holes, where its drifted outer ring could cross one", () => {
+        const sq = (x0: number, y0: number, x1: number, y1: number): P[] => [
+            [x0, y0],
+            [x1, y0],
+            [x1, y1],
+            [x0, y1],
+        ];
+        const p = dryBrushForSize({ ...DRY_BRUSH_DEFAULTS, wobble: 1 }, undefined);
+        const art: Art = { fills: [[sq(2, 2, 22, 22), sq(2.1, 5, 18, 19)]] };
+        const n = parseBody(dryBrushBody(art, { seed: "samples", idPrefix: "p", p }));
+        const holes = all(n, "clipPath").find((c) =>
+            all(c, "path")[0]!.attrs.d!.startsWith("M-4 -4H28V28H-4Z"),
+        )!;
+        const outer = all(n, "g").filter((g) => g.attrs["clip-path"] === `url(#${holes.attrs.id})`);
+        // the scrub (itself clipped to the region) and the edge
+        expect(outer.length).toBe(2);
+        expect(outer.some((g) => g.children[0]?.attrs["clip-path"] !== undefined)).toBe(true);
+    });
+});

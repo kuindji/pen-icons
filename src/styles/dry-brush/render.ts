@@ -217,13 +217,17 @@ function scrub(c: Canvas, s: Shape, w: number, p: DryBrush, m: Marks): void {
         return curve(i === 0 ? wander(pts, c.rnd, amp) : pts, true);
     });
     const id = clipDef(c, region.join(""));
-    m.under.push(`<g clip-path="url(#${id})"><path d="${strokes.join("")}"/></g>`);
-    if (rs.length === 1)
+    const scrubbed = `<g clip-path="url(#${id})"><path d="${strokes.join("")}"/></g>`;
+    if (rs.length === 1) {
+        m.under.push(scrubbed);
         return gesture(c, { pts: outer, closed: true, w, body: true, filled: true }, p, m, false);
-    // the outer gesture is clipped to everything but the holes
+    }
+    // the outer gesture is clipped to everything but the holes, and so is the scrub: where the drifted outer ring
+    // crosses a hole, the even-odd region would let it into the hole
     const edge: Marks = { under: [], ink: [], fibres: [] };
     gesture(c, { pts: outer, closed: true, w, body: true, filled: true }, p, edge, false);
     const hid = clipDef(c, `M-4 -4H28V28H-4Z${region.slice(1).join("")}`);
+    m.under.push(`<g clip-path="url(#${hid})">${scrubbed}</g>`);
     m.ink.push(`<g clip-path="url(#${hid})">${edge.ink.join("")}</g>`);
 }
 

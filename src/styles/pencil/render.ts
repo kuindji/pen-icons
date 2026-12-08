@@ -38,14 +38,27 @@ const SOLID_DRIFT = 0.5;
 /** A wandered stroke's farthest drift, for `amp` (`wander` moves a point up to 3 × amp). */
 const reach = (amp: number): number => 3 * amp;
 
-/** A line or ring gone over `passes` times, each pass its own drift. */
-function passesOf(c: Canvas, pts: readonly P[], closed: boolean, w: number, p: Pencil): string {
-    if (pts.length === 0) return "";
-    let out = "";
+/** A line or ring's `passes` passes, each its own drift (none for an empty one). */
+function passLines(c: Canvas, pts: readonly P[], closed: boolean, p: Pencil): P[][] {
+    const out: P[][] = [];
+    if (pts.length === 0) return out;
     for (let k = 0; k < p.passes; k++)
-        out += `<path d="${curve(wander(resample(pts, closed, PASS_STEP), c.rnd, p.wobble), closed)}" stroke-width="${f(w)}" stroke-opacity="${k === 0 ? FIRST_PASS : LATER_PASS}"/>`;
+        out.push(wander(resample(pts, closed, PASS_STEP), c.rnd, p.wobble));
     return out;
 }
+
+/** Passes drawn: the first the firmest, the others lighter. */
+const passMarks = (lines: readonly P[][], closed: boolean, w: number): string =>
+    lines
+        .map(
+            (l, k) =>
+                `<path d="${curve(l, closed)}" stroke-width="${f(w)}" stroke-opacity="${k === 0 ? FIRST_PASS : LATER_PASS}"/>`,
+        )
+        .join("");
+
+/** A line or ring gone over `passes` times. */
+const passesOf = (c: Canvas, pts: readonly P[], closed: boolean, w: number, p: Pencil): string =>
+    passMarks(passLines(c, pts, closed, p), closed, w);
 
 /** The part of a shape's box that is shaded: its right-hand `frac` of the width. */
 function shadedBox(
@@ -56,20 +69,40 @@ function shadedBox(
     return [x0 + (1 - frac) * (x1 - x0), y0, x1, y1];
 }
 
+/** The box the shading's lines cover: the shaded part, grown by how far the first pass may drift off it. */
+function shadeArea(
+    rs: readonly P[][],
+    frac: number,
+    p: Pencil,
+): [x0: number, y0: number, x1: number, y1: number] {
+    const [sx, y0, x1, y1] = shadedBox(rs, frac),
+        r = reach(p.wobble);
+    return [sx - r, y0 - r, x1 + r, y1 + r];
+}
+
 /**
- * A body's shading: `layers` layers of fine strokes along parallel lines over its shaded part, clipped to the body
- * (even-odd) and to its right-hand `frac` of the width.
+ * A body's shading: `layers` layers of fine strokes along parallel lines over its shaded part, clipped to the body as
+ * its first pass drew it (even-odd), so the shading stays inside the drawn outline, and to its right-hand `frac` of
+ * the width.
  */
-function shading(c: Canvas, rs: readonly P[][], frac: number, p: Pencil): string {
+function shading(
+    c: Canvas,
+    rs: readonly P[][],
+    drawn: readonly P[][],
+    frac: number,
+    p: Pencil,
+): string {
     const h = p.shading;
     const [x0, y0, x1, y1] = bbox(rs as P[][]);
-    const [sx] = shadedBox(rs, frac);
+    const [sx] = shadedBox(rs, frac),
+        [ax0, ay0, ax1, ay1] = shadeArea(rs, frac, p),
+        r = reach(p.wobble);
     // lines only over the shaded part, reaching past it by their drift
     const area: P[] = [
-        [sx, y0],
-        [x1, y0],
-        [x1, y1],
-        [sx, y1],
+        [ax0, ay0],
+        [ax1, ay0],
+        [ax1, ay1],
+        [ax0, ay1],
     ];
     const amp = p.wobble * SHADE_DRIFT;
     let layers = "";
@@ -85,10 +118,10 @@ function shading(c: Canvas, rs: readonly P[][], frac: number, p: Pencil): string
             .join("");
         layers += `<path d="${d}" stroke-width="${f(h.width)}" stroke-opacity="${h.opacity}"/>`;
     }
-    const id = clipDef(c, rs.map((r) => curve(resample(r, true), true)).join(""), "h"),
+    const id = clipDef(c, drawn.map((l) => curve(l, true)).join(""), "h"),
         sid = nextId(c, "s");
     c.defs.push(
-        `<clipPath id="${sid}"><rect x="${f(sx)}" y="${f(y0 - 1)}" width="${f(x1 - x0 + 1)}" height="${f(y1 - y0 + 2)}"/></clipPath>`,
+        `<clipPath id="${sid}"><rect x="${f(sx)}" y="${f(y0 - 1 - r)}" width="${f(x1 - x0 + 1 + r)}" height="${f(y1 - y0 + 2 + 2 * r)}"/></clipPath>`,
     );
     return `<g clip-path="url(#${id})"><g clip-path="url(#${sid})">${layers}</g></g>`;
 }
@@ -111,22 +144,35 @@ function inkArt(c: Canvas, a: Art, p: Pencil): string {
             const pts = resample(r, true);
             return curve(i === 0 ? wander(pts, c.rnd, p.wobble * SOLID_DRIFT) : pts, true);
         });
-        under.push(
-            `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="${ds.join("")}"/>`,
-        );
+        const fill = `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="${ds.join("")}"/>`;
         const edge = passesOf(c, outer, true, w, p);
-        if (rs.length === 1) ink.push(edge);
-        else
-            ink.push(
-                `<g clip-path="url(#${clipDef(c, `M-4 -4H28V28H-4Z${ds.slice(1).join("")}`)})">${edge}</g>`,
-            );
+        if (rs.length === 1) {
+            under.push(fill);
+            ink.push(edge);
+            return;
+        }
+        // where the drifted outer ring crosses a hole, even-odd would paint the hole: the solid is kept out of the
+        // holes too
+        const id = clipDef(c, `M-4 -4H28V28H-4Z${ds.slice(1).join("")}`);
+        under.push(`<g clip-path="url(#${id})">${fill}</g>`);
+        ink.push(`<g clip-path="url(#${id})">${edge}</g>`);
     };
     (a.bodies ?? []).forEach((b, n) => {
         if (filled.has(n)) return solid(b);
         const rs = rings(b).filter((r) => r.length > 0);
         if (rs.length === 0) return;
-        if (shaded) under.push(shading(c, rs, frac, p));
-        for (const r of rs) ink.push(passesOf(c, r, true, w, p));
+        const passes = rs.map((r) => passLines(c, r, true, p));
+        if (shaded)
+            under.push(
+                shading(
+                    c,
+                    rs,
+                    passes.map((l) => l[0]!),
+                    frac,
+                    p,
+                ),
+            );
+        for (const l of passes) ink.push(passMarks(l, true, w));
     });
     for (const fl of a.fills ?? []) solid(fl);
     for (const l of a.lines ?? [])
@@ -158,13 +204,13 @@ const passWork = (pts: readonly P[], closed: boolean, p: Pencil): number =>
 /** Points a body's shading writes: every layer's lines over the shaded box's diagonal, and its clips. */
 function shadingWork(rs: readonly P[][], frac: number, p: Pencil): number {
     const h = p.shading;
-    const [sx, y0, x1, y1] = shadedBox(rs, frac);
+    const [sx, y0, x1, y1] = shadeArea(rs, frac, p);
     const diag = hypot(x1 - sx, y1 - y0),
         margin = 1 + reach(p.wobble * SHADE_DRIFT);
     const lines = Math.ceil(diag / h.spacing) + 1,
         perLine = Math.round((diag + 2 * margin) / SHADE_STEP) + 2;
     let n = h.layers * lines * perLine + 4;
-    for (const r of rs) n += curveWork(r, true);
+    for (const r of rs) n += curveWork(r, true, PASS_STEP);
     return n;
 }
 
