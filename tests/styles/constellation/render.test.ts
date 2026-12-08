@@ -53,7 +53,7 @@ describe("constellation", () => {
         const l = links(n);
         expect(l.length).toBe(1);
         expect(flattenPath(l[0]!.attrs.d!).map((x) => x.pts.length)).toEqual([3]);
-        expect(l[0]!.attrs["stroke-opacity"]).toBe("0.7");
+        expect(l[0]!.attrs["stroke-opacity"]).toBe(String(CONSTELLATION_DEFAULTS.link.opacity));
         const w1 = Number(l[0]!.attrs["stroke-width"]);
         const w2 = Number(
             links(body(CHEVRON, { settings: { width: 2 } }))[0]!.attrs["stroke-width"],
@@ -94,11 +94,11 @@ describe("constellation", () => {
         });
     });
 
-    test("a filled heart: its rings tinted at 0.18, even-odd, outlined by links, stars at its key points", () => {
+    test("a filled heart: its rings tinted at the tint, even-odd, outlined by links, stars at its key points", () => {
         const n = body(TABLER_FILLED_HEART);
         const t = tints(n);
         expect(t.length).toBe(1);
-        expect(t[0]!.attrs["fill-opacity"]).toBe("0.18");
+        expect(t[0]!.attrs["fill-opacity"]).toBe(String(CONSTELLATION_DEFAULTS.tint));
         expect(t[0]!.attrs["fill-rule"]).toBe("evenodd");
         expect(links(n).length).toBe(1);
         expect(starPaths(n).length).toBe(1);
@@ -122,6 +122,42 @@ describe("constellation", () => {
         expect(Math.max(...ringCounts)).toBeGreaterThan(5);
         const t = tints(body(KEYBOARD, { size: 16 }));
         expect(t.map((x) => flattenPath(x.attrs.d!).length).sort()).toEqual(ringCounts);
+    });
+
+    test("stars of one stroke closer than 1.6 × star are one; the links keep every key point", () => {
+        const art: Art = {
+            lines: [
+                {
+                    pts: [
+                        [2, 2],
+                        [12, 2],
+                        [12.5, 3],
+                        [12.5, 12],
+                    ],
+                },
+            ],
+        };
+        const n = draw(art, { ...p0, detail: 0.2 });
+        expect(flattenPath(links(n)[0]!.attrs.d!)[0]!.pts.length).toBe(4);
+        expect(flattenPath(starPaths(n)[0]!.attrs.d!).length).toBe(3);
+    });
+
+    test("a stroked loop too small for its stars is a dot: one star of 1.8 × (its reach + half its width)", () => {
+        const ring = Array.from({ length: 24 }, (_, i): P => [
+            12 + Math.cos((i / 24) * 2 * Math.PI),
+            12 + Math.sin((i / 24) * 2 * Math.PI),
+        ]);
+        const n = draw({ lines: [{ pts: ring, closed: true, w: 1 }] });
+        expect(links(n)).toEqual([]);
+        const s = flattenPath(starPaths(n)[0]!.attrs.d!);
+        expect(s.length).toBe(1);
+        expect(12 - s[0]!.pts[0]![1]).toBeCloseTo(1.8 * 1.5, 1);
+        // a small filled loop keeps its tint and takes one star of the usual size
+        const f = draw({ fills: [ring] });
+        expect(tints(f).length).toBe(1);
+        const fs = flattenPath(starPaths(f)[0]!.attrs.d!);
+        expect(fs.length).toBe(1);
+        expect(12 - fs[0]!.pts[0]![1]).toBeLessThanOrEqual(1.25 * p0.star + 0.01);
     });
 
     test("dots are stars of 1.8 × their radius", () => {
@@ -149,7 +185,10 @@ describe("constellation", () => {
         expect(Number(links(small)[0]!.attrs["stroke-width"])).toBeGreaterThan(
             Number(links(big)[0]!.attrs["stroke-width"]),
         );
-        expect(links(small)[0]!.attrs["stroke-opacity"]).toBe("0.85");
+        expect(Number(links(small)[0]!.attrs["stroke-opacity"])).toBeCloseTo(
+            (CONSTELLATION_DEFAULTS.link.opacity * 0.85) / 0.7,
+            2,
+        );
     });
 
     test("links of one width share a path; link opacity 0 draws no links", () => {

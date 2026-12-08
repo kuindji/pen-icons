@@ -23,10 +23,10 @@ export interface ConstellationSettings {
 
 export const CONSTELLATION_DEFAULTS: ConstellationSettings = {
     width: 1.0,
-    detail: 0.85,
-    star: 1.0,
-    link: { width: 0.5, opacity: 0.7 },
-    tint: 0.18,
+    detail: 0.7,
+    star: 1.1,
+    link: { width: 0.6, opacity: 0.75 },
+    tint: 0.25,
 };
 
 export const CONSTELLATION_RANGES: RangeTree<ConstellationSettings> = {
@@ -41,9 +41,10 @@ const INTEGERS: string[] = [];
 
 /**
  * The small form, in full at 16 px and below: fewer key points, bigger stars, heavier links (their opacity raised
- * by the same factor that takes 0.7 to 0.85, at most 1; an invisible link stays invisible).
+ * by the same factor that takes 0.7 to 0.85, at most 1; an invisible link stays invisible), a stronger tint (at
+ * most the tint's own maximum).
  */
-const SMALL = { detail: 1.3, star: 1.25, linkWidth: 1.5, linkOpacity: 0.85 / 0.7 };
+const SMALL = { detail: 1.3, star: 1.25, linkWidth: 1.8, linkOpacity: 0.85 / 0.7, tint: 1.4 };
 
 /** The renderer's constellation for a drawing at `size` pixels. */
 export function constellationForSize(
@@ -59,7 +60,7 @@ export function constellationForSize(
             width: lerp(s.link.width, s.link.width * SMALL.linkWidth, t),
             opacity: lerp(s.link.opacity, Math.min(1, s.link.opacity * SMALL.linkOpacity), t),
         },
-        tint: s.tint,
+        tint: lerp(s.tint, Math.min(0.6, s.tint * SMALL.tint), t),
     };
 }
 

@@ -52,14 +52,18 @@ describe("constellationForSize", () => {
         expect(constellationForSize(s, undefined)).toEqual(s);
         expect(constellationForSize(s, 20)).toEqual(s);
     });
-    test("16 px: detail × 1.3, star × 1.25, link width × 1.5, link opacity 0.85", () => {
+    test("16 px: detail × 1.3, star × 1.25, link width × 1.8, link opacity × 0.85 / 0.7, tint × 1.4", () => {
         const p = constellationForSize(s, 16);
         expect(p.detail).toBeCloseTo(s.detail * 1.3, 10);
         expect(p.star).toBeCloseTo(s.star * 1.25, 10);
-        expect(p.link.width).toBeCloseTo(s.link.width * 1.5, 10);
-        expect(p.link.opacity).toBeCloseTo(0.85, 10);
+        expect(p.link.width).toBeCloseTo(s.link.width * 1.8, 10);
+        expect(p.link.opacity).toBeCloseTo((s.link.opacity * 0.85) / 0.7, 10);
+        expect(
+            constellationForSize({ ...s, link: { width: 0.5, opacity: 0.7 } }, 16).link.opacity,
+        ).toBeCloseTo(0.85, 10);
         expect(p.width).toBe(s.width);
-        expect(p.tint).toBe(s.tint);
+        expect(p.tint).toBeCloseTo(s.tint * 1.4, 10);
+        expect(constellationForSize({ ...s, tint: 0.6 }, 16).tint).toBe(0.6);
         // raised by the same factor, at most 1; an invisible link stays invisible
         expect(
             constellationForSize({ ...s, link: { width: 0.5, opacity: 1 } }, 16).link.opacity,
@@ -72,7 +76,11 @@ describe("constellationForSize", () => {
         const p = constellationForSize(s, 18);
         expect(p.detail).toBeCloseTo(s.detail * 1.15, 10);
         expect(p.star).toBeCloseTo(s.star * 1.125, 10);
-        expect(p.link.width).toBeCloseTo(s.link.width * 1.25, 10);
-        expect(p.link.opacity).toBeCloseTo(0.775, 10);
+        expect(p.link.width).toBeCloseTo(s.link.width * 1.4, 10);
+        expect(p.link.opacity).toBeCloseTo(
+            (s.link.opacity + (s.link.opacity * 0.85) / 0.7) / 2,
+            10,
+        );
+        expect(p.tint).toBeCloseTo(s.tint * 1.2, 10);
     });
 });

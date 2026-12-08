@@ -2,6 +2,7 @@
 // joined by fine lines; filled shapes a faint tint with stars round their edges; dots larger stars. Ink is
 // currentColor; deterministic.
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
+import { hypot } from "../../math.js";
 import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
 import { f, nums } from "../shared/path.js";
 import { simplify, simplifyCap, simplifyRing, simplifyRingCap } from "../shared/simplify.js";
@@ -22,6 +23,8 @@ const DOT_STAR = 1.8;
 /** A key point's star is seeded between these multiples of `star`. */
 const STAR_MIN = 0.75;
 const STAR_SPREAD = 0.5;
+/** Stars of one stroke closer than this multiple of `star` are one star. */
+const STAR_GAP = 1.6;
 
 // the star's eight corners on a unit circle: points up, right, down, left; inner corners between them
 const D = Math.sqrt(0.5) * INNER;
@@ -67,8 +70,27 @@ function constellate(
     w: number,
     wk: number,
     p: Constellation,
+    tinted = false,
 ): void {
     if (pts.length === 0) return;
+    if (closed) {
+        // a loop too small for its own stars (within the stroke's width or a star's gap of its centre) is a dot
+        let cx = 0,
+            cy = 0,
+            reach = 0;
+        for (const [x, y] of pts) {
+            cx += x / pts.length;
+            cy += y / pts.length;
+        }
+        for (const [x, y] of pts) reach = Math.max(reach, hypot(x - cx, y - cy));
+        if (reach <= Math.max(w, STAR_GAP * p.star * wk)) {
+            // a tinted one keeps its tint and takes one star; a stroked one is drawn as the dot it looks like
+            if (tinted)
+                m.stars.push(star(cx, cy, p.star * wk * (STAR_MIN + c.rnd() * STAR_SPREAD)));
+            else m.stars.push(star(cx, cy, DOT_STAR * (reach + w / 2)));
+            return;
+        }
+    }
     const key = closed ? simplifyRing(pts, p.detail) : simplify(pts, p.detail);
     if (key.length > 1 && p.link.opacity > 0) {
         const sw = f(w * p.link.width);
@@ -76,8 +98,18 @@ function constellate(
         list.push(polyline(key, closed && key.length > 2));
         m.links.set(sw, list);
     }
-    for (const [x, y] of key)
-        m.stars.push(star(x, y, p.star * wk * (STAR_MIN + c.rnd() * STAR_SPREAD)));
+    // a star closer than STAR_GAP × star to the last one kept (or, round a ring, to its first) is left out
+    const gap = STAR_GAP * p.star * wk;
+    let first: P | undefined, last: P | undefined;
+    key.forEach(([x, y], i) => {
+        const r = p.star * wk * (STAR_MIN + c.rnd() * STAR_SPREAD);
+        if (last !== undefined && hypot(x - last[0], y - last[1]) < gap) return;
+        const end = closed && i === key.length - 1 && first !== undefined;
+        if (end && hypot(x - first![0], y - first![1]) < gap) return;
+        m.stars.push(star(x, y, r));
+        last = [x, y];
+        first ??= last;
+    });
 }
 
 function inkArt(c: Canvas, a: Art, p: Constellation): string {
@@ -93,7 +125,7 @@ function inkArt(c: Canvas, a: Art, p: Constellation): string {
             m.tints.push(
                 `<path d="${rs.map((r) => polyline(r, true)).join("")}" fill="currentColor" fill-opacity="${f(p.tint)}" fill-rule="evenodd" stroke="none"/>`,
             );
-        for (const r of rs) constellate(c, m, r, true, w, wk, p);
+        for (const r of rs) constellate(c, m, r, true, w, wk, p, true);
     };
     (a.bodies ?? []).forEach((b, n) => {
         if (filled.has(n)) return solid(b);
