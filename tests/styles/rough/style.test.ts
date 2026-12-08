@@ -42,12 +42,13 @@ describe("roughStyle.validate", () => {
 describe("roughForSize", () => {
     const s = ROUGH_DEFAULTS;
     test("no size and 20 px: the settings as given", () => {
-        expect(roughForSize(s, undefined)).toEqual(s);
-        expect(roughForSize(s, 20)).toEqual(s);
+        expect(roughForSize(s, undefined)).toEqual({ ...s, widthScale: 1 });
+        expect(roughForSize(s, 20)).toEqual({ ...s, widthScale: 1 });
     });
-    test("16 px: one pass, scribble spacing × 1.4, roughness and overshoot × 0.6", () => {
+    test("16 px: one pass at 1.4 × width, scribble spacing × 1.4, roughness and overshoot × 0.6", () => {
         const p = roughForSize(s, 16);
         expect(p.passes).toBe(1);
+        expect(p.widthScale).toBe(1.4);
         expect(p.scribble.spacing).toBeCloseTo(s.scribble.spacing * 1.4, 10);
         expect(p.roughness).toBeCloseTo(s.roughness * 0.6, 10);
         expect(p.overshoot).toBeCloseTo(s.overshoot * 0.6, 10);
@@ -56,9 +57,10 @@ describe("roughForSize", () => {
         expect(p.scribble.width).toBe(s.scribble.width);
         expect(p.scribble.opacity).toBe(s.scribble.opacity);
     });
-    test("18 px: half way, passes kept", () => {
+    test("18 px: half way, passes and their width kept", () => {
         const p = roughForSize(s, 18);
         expect(p.passes).toBe(2);
+        expect(p.widthScale).toBe(1);
         expect(p.scribble.spacing).toBeCloseTo(s.scribble.spacing * 1.2, 10);
         expect(p.roughness).toBeCloseTo(s.roughness * 0.8, 10);
         expect(p.overshoot).toBeCloseTo(s.overshoot * 0.8, 10);

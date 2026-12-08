@@ -25,9 +25,9 @@ export interface RoughSettings {
 }
 
 export const ROUGH_DEFAULTS: RoughSettings = {
-    width: 1.4,
+    width: 1.2,
     passes: 2,
-    roughness: 0.38,
+    roughness: 0.6,
     overshoot: 0.55,
     scribble: { angle: 139, spacing: 1.6, width: 0.55, opacity: 0.75 },
 };
@@ -47,16 +47,20 @@ export const ROUGH_RANGES: RangeTree<RoughSettings> = {
 
 const INTEGERS = ["passes"];
 
-/** The small form, in full at 16 px and below: at most this many passes, these factors. */
-const SMALL = { passes: 1, spacing: 1.4, roughness: 0.6, overshoot: 0.6 };
+/** The small form, in full at 16 px and below: at most this many passes, that pass's width factor, these factors. */
+const SMALL = { passes: 1, width: 1.4, spacing: 1.4, roughness: 0.6, overshoot: 0.6 };
 
-/** The renderer's sketch for a drawing at `size` pixels: one pass and a sparser scribble at 16 px and below. */
+/**
+ * The renderer's sketch for a drawing at `size` pixels: one heavier pass and a sparser scribble at 16 px and below.
+ */
 export function roughForSize(s: RoughSettings, size: number | undefined): Rough {
     const t = smallness(size),
         small = isSmall(size),
         sc = s.scribble;
     return {
         width: s.width,
+        // the one pass is heavier, standing in for the passes dropped
+        widthScale: small ? SMALL.width : 1,
         passes: small ? Math.min(s.passes, SMALL.passes) : s.passes,
         roughness: lerp(s.roughness, s.roughness * SMALL.roughness, t),
         overshoot: lerp(s.overshoot, s.overshoot * SMALL.overshoot, t),

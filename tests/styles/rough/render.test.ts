@@ -29,14 +29,19 @@ const scribbles = (n: SvgNode): SvgNode[] =>
     all(n, "path").filter((p) => p.attrs["stroke-opacity"] !== undefined);
 
 describe("rough", () => {
-    test("each stroke is doubled, the second pass at 0.7 × the first's width; one pass at 16 px", () => {
+    test("each stroke is doubled, the second pass at 0.7 × the first's width; one heavier pass at 16 px", () => {
         const two = stroked(body(CHEVRON));
         expect(two.length).toBe(2);
         expect(Number(two[1]!.attrs["stroke-width"])).toBeCloseTo(
             0.7 * Number(two[0]!.attrs["stroke-width"]),
             1,
         );
-        expect(stroked(body(CHEVRON, { size: 16 })).length).toBe(1);
+        const one = stroked(body(CHEVRON, { size: 16 }));
+        expect(one.length).toBe(1);
+        expect(Number(one[0]!.attrs["stroke-width"])).toBeCloseTo(
+            1.4 * Number(two[0]!.attrs["stroke-width"]),
+            1,
+        );
         expect(stroked(body(CHEVRON, { settings: { passes: 3 } })).length).toBe(3);
     });
 
@@ -63,15 +68,30 @@ describe("rough", () => {
         }
     });
 
+    test("roughLine overshoots a short line's ends by at most a quarter of its length", () => {
+        const out = roughLine(
+            [
+                [5, 5],
+                [5.4, 5],
+            ],
+            false,
+            mulberry32(3),
+            0,
+            2,
+        );
+        expect(out[0]![0]).toBeGreaterThanOrEqual(4.9 - 1e-9);
+        expect(out[out.length - 1]![0]).toBeLessThanOrEqual(5.5 + 1e-9);
+    });
+
     test("roughLine runs a closed loop on past its start", () => {
         const ring = sq(0, 0, 10, 10);
         const out = roughLine(ring, true, mulberry32(7), 0, ROUGH_DEFAULTS.overshoot);
-        // the ring resampled at 1 unit is 40 points; the run covers them all and more
-        expect(out.length).toBeGreaterThan(41);
+        // the ring resampled at 1.5 units is 28 points; the run covers them all and more
+        expect(out.length).toBeGreaterThan(29);
         expect(out[0]).toEqual([0, 0]);
         const z = out[out.length - 1]!;
         // past the start along the top edge, by a few units, within its jitter
-        expect(z[0]).toBeGreaterThan(2);
+        expect(z[0]).toBeGreaterThan(2.5);
         expect(Math.abs(z[1])).toBeLessThanOrEqual(0.25);
     });
 
@@ -89,6 +109,24 @@ describe("rough", () => {
         expect(
             scribbles(body(LUCIDE_CALENDAR, { settings: { scribble: { opacity: 0 } } })),
         ).toEqual([]);
+    });
+
+    test("the scribble turns at the body's edge, not out past its box", () => {
+        const p = roughForSize({ ...ROUGH_DEFAULTS, roughness: 0 }, undefined);
+        const n = parseBody(
+            roughBody({ bodies: [sq(4, 4, 20, 20)] }, { seed: "s", idPrefix: "p", p }),
+        );
+        const pts = flattenPath(scribbles(n)[0]!.attrs.d!).flatMap((s) => s.pts);
+        expect(pts.length).toBeGreaterThan(20);
+        for (const [x, y] of pts) {
+            expect(x).toBeGreaterThan(3.8);
+            expect(x).toBeLessThan(20.2);
+            expect(y).toBeGreaterThan(3.8);
+            expect(y).toBeLessThan(20.2);
+        }
+        // a 16-unit square at the default spacing: about 2 × 22.6 / 1.6 turns
+        const turns = pts.filter(([x, y]) => Math.min(x - 4, 20 - x, y - 4, 20 - y) < 0.7).length;
+        expect(turns).toBeGreaterThan(20);
     });
 
     test("a filled body is solid: a fill and no scribble", () => {

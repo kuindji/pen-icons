@@ -10,28 +10,35 @@ import { bbox, curve, f, resample, resampleCount, wander } from "../shared/path.
 /** The sketch in the art's units, as `roughForSize` makes it for one size. */
 export interface Rough {
     width: number;
+    /** Multiplies every stroke's width (the small form's one pass is heavier). */
+    widthScale: number;
     passes: number;
     roughness: number;
     overshoot: number;
     scribble: { angle: number; spacing: number; width: number; opacity: number };
 }
 
-/** A pass's resampling step. */
-const PASS_STEP = 1;
-/** The jitter's inertia: rougher than Pen's slow drift. */
-const INERTIA = 0.6;
+/** A pass's resampling step: coarse, so a pass bends slowly instead of shaking. */
+const PASS_STEP = 1.5;
+/** The jitter's inertia: each pass drifts slowly off the line, so the passes miss each other. */
+const INERTIA = 0.85;
+/** A line jitters by at most this share of its box's longer side. */
+const JITTER_CAP = 0.1;
 /** Each later pass is this share of the first's width. */
 const LATER_PASS = 0.7;
 /** An open end's overshoot is the setting times a seeded factor in this range. */
 const OVERSHOOT_MIN = 0.55;
 const OVERSHOOT_SPAN = 0.9;
+/** An end overshoots by at most this share of its line's length. */
+const OVERSHOOT_CAP = 0.25;
 /** A closed loop runs on past its start by this share of its points, each jittered by up to `RUN_ON_JITTER`. */
 const RUN_ON = 0.12;
 const RUN_ON_JITTER = 0.25;
-/** The scribble's resampling step, its share of the roughness, and how far its turns reach past the body's box. */
+/** The scribble's resampling step and its share of the roughness. */
 const SCRIBBLE_STEP = 1.2;
 const SCRIBBLE_DRIFT = 0.5;
-const SCRIBBLE_MARGIN = 0.5;
+/** A scribble's turn falls short of the body's edge by up to this much. */
+const TURN_INSET = 0.6;
 /** A solid shape's outer ring drifts this share of the roughness, so it stays close to the source's. */
 const SOLID_DRIFT = 0.5;
 
@@ -46,9 +53,10 @@ function push(a: P, b: P, k: number): P {
 }
 
 /**
- * One loose pass over a line or ring: resampled at 1 unit and jittered (`roughness`, inertia 0.6); an open line's ends
- * pushed outward by a seeded overshoot (`overshoot` × 0.55–1.45), a closed loop run on past its start by 12 % of its
- * points (each jittered by up to 0.25). The run's points, always drawn open.
+ * One loose pass over a line or ring: resampled at 1.5 units and jittered (`roughness`, inertia 0.85, at most a tenth
+ * of the line's box); an open line's ends pushed outward by a seeded overshoot (`overshoot` × 0.55–1.45, at most a
+ * quarter of the line's length), a closed loop run on past its start by 12 % of its points (each jittered by up to
+ * 0.25). The run's points, always drawn open.
  */
 export function roughLine(
     pts: readonly P[],
@@ -59,12 +67,19 @@ export function roughLine(
 ): P[] {
     const r = resample(pts, closed, PASS_STEP),
         n = r.length;
-    const out = wander(r, rnd, roughness, INERTIA);
+    // a small mark jitters less, so a small loop stays round and a dot stays a dot
+    const [x0, y0, x1, y1] = bbox([r]);
+    const amp = Math.min(roughness, JITTER_CAP * Math.max(x1 - x0, y1 - y0, 0));
+    const out = wander(r, rnd, amp, INERTIA);
     if (n < 2) return out;
     if (!closed) {
         // pushed along the source's own end directions, so a jittered neighbour cannot turn an end round
-        const k0 = overshoot * (OVERSHOOT_MIN + rnd() * OVERSHOOT_SPAN),
-            k1 = overshoot * (OVERSHOOT_MIN + rnd() * OVERSHOOT_SPAN);
+        // a short line overshoots less, so a dot drawn as a tiny line stays a dot
+        let len = 0;
+        for (let i = 1; i < n; i++) len += hypot(r[i]![0] - r[i - 1]![0], r[i]![1] - r[i - 1]![1]);
+        const cap = len * OVERSHOOT_CAP;
+        const k0 = Math.min(cap, overshoot * (OVERSHOOT_MIN + rnd() * OVERSHOOT_SPAN)),
+            k1 = Math.min(cap, overshoot * (OVERSHOOT_MIN + rnd() * OVERSHOOT_SPAN));
         const d0 = push(r[0]!, r[1]!, k0),
             d1 = push(r[n - 1]!, r[n - 2]!, k1);
         out[0] = [out[0]![0] + d0[0] - r[0]![0], out[0]![1] + d0[1] - r[0]![1]];
@@ -99,18 +114,49 @@ function passes(
 }
 
 /**
- * A body's scribble: one zig-zag polyline through the ends of parallel lines across its box (alternating ends),
- * wandered, clipped (even-odd) to the rings as their first passes drew them.
+ * Where the line from `a` to `b` first and last crosses the rings, as fractions of the way from `a` to `b`; undefined
+ * when it misses them.
+ */
+function chord(rs: readonly P[][], a: P, b: P): [number, number] | undefined {
+    const dx = b[0] - a[0],
+        dy = b[1] - a[1];
+    let lo = Infinity,
+        hi = -Infinity;
+    for (const r of rs)
+        for (let i = 0; i < r.length; i++) {
+            const [px, py] = r[i]!,
+                [qx, qy] = r[(i + 1) % r.length]!;
+            const ex = qx - px,
+                ey = qy - py;
+            const den = dx * ey - dy * ex;
+            if (den === 0) continue;
+            const t = ((px - a[0]) * ey - (py - a[1]) * ex) / den,
+                u = ((px - a[0]) * dy - (py - a[1]) * dx) / den;
+            if (u < 0 || u > 1) continue;
+            lo = Math.min(lo, t);
+            hi = Math.max(hi, t);
+        }
+    return hi > lo ? [lo, hi] : undefined;
+}
+
+/**
+ * A body's scribble: one zig-zag through the body, its turns on alternate sides, each where a line across the body
+ * (half a spacing from the last, at the scribble's angle) meets its rings, pulled in by up to `TURN_INSET`; wandered,
+ * clipped (even-odd) to the rings as their first passes drew them.
  */
 function scribble(c: Canvas, rs: readonly P[][], drawn: readonly P[][], p: Rough): string {
     const s = p.scribble;
-    const lines = parallelLines(rs, s.angle, s.spacing, c.rnd(), SCRIBBLE_MARGIN);
-    if (lines.length === 0) return "";
     const zz: P[] = [];
-    lines.forEach(([a, b], i) => {
-        if (i % 2 === 0) zz.push(a, b);
-        else zz.push(b, a);
-    });
+    let side = 0;
+    for (const [a, b] of parallelLines(rs, s.angle, s.spacing / 2, c.rnd(), 0)) {
+        const t = chord(rs, a, b);
+        if (t === undefined) continue;
+        const len = hypot(b[0] - a[0], b[1] - a[1]),
+            inset = (c.rnd() * TURN_INSET) / len,
+            k = side++ % 2 === 0 ? t[0] + inset : t[1] - inset;
+        zz.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+    }
+    if (zz.length < 2) return "";
     const d = curve(
         wander(resample(zz, false, SCRIBBLE_STEP), c.rnd, p.roughness * SCRIBBLE_DRIFT),
         false,
@@ -120,7 +166,7 @@ function scribble(c: Canvas, rs: readonly P[][], drawn: readonly P[][], p: Rough
 }
 
 function inkArt(c: Canvas, a: Art, p: Rough): string {
-    const wk = a.wk ?? 1,
+    const wk = (a.wk ?? 1) * p.widthScale,
         w = p.width * wk;
     const under: string[] = [],
         ink: string[] = [];
@@ -195,17 +241,19 @@ function passWork(pts: readonly P[], closed: boolean, p: Rough): number {
     return p.passes * curveOf(closed && n >= 2 ? n + Math.min(n, runOn(n)) : n);
 }
 
-/** Points a body's scribble writes: the zig-zag's lines and turns over the box's diagonal, and its clip. */
+/**
+ * Points a body's scribble writes: the zig-zag through its turns, half a spacing apart over the box's diagonal, each
+ * leg at most the diagonal and a spacing long; its clip; and the crossings it tests (every line against every ring
+ * segment), so a dense body fails the budget instead of stalling.
+ */
 function scribbleWork(rs: readonly P[][], p: Rough): number {
     const [x0, y0, x1, y1] = bbox(rs as P[][]),
         s = p.scribble;
     const diag = hypot(x1 - x0, y1 - y0);
-    const lines = Math.ceil(diag / s.spacing) + 1;
-    // each line and each turn: its length over the step, and one for rounding and its corner
-    const perLine = (diag + 2 * SCRIBBLE_MARGIN) / SCRIBBLE_STEP + 2,
-        perTurn = s.spacing / SCRIBBLE_STEP + 2;
-    let n = curveOf(Math.ceil(lines * (perLine + perTurn)) + 1) + 4;
-    for (const r of rs) n += curveOf(resampleCount(r, true, PASS_STEP));
+    const lines = Math.ceil(diag / (s.spacing / 2)) + 1,
+        perLeg = (diag + s.spacing) / SCRIBBLE_STEP + 2;
+    let n = curveOf(Math.ceil(lines * perLeg) + 1) + 4;
+    for (const r of rs) n += curveOf(resampleCount(r, true, PASS_STEP)) + lines * r.length;
     return n;
 }
 
