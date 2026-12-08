@@ -41,10 +41,9 @@ const INTEGERS: string[] = [];
 
 /**
  * The small form, in full at 16 px and below: fewer key points, bigger stars, heavier links (their opacity raised
- * by the same factor that takes 0.7 to 0.85, at most 1; an invisible link stays invisible), a stronger tint (at
- * most the tint's own maximum).
+ * to at least 0.85, unless set to 0: links set off stay off), a stronger tint (at most the tint's own maximum).
  */
-const SMALL = { detail: 1.3, star: 1.25, linkWidth: 1.8, linkOpacity: 0.85 / 0.7, tint: 1.4 };
+const SMALL = { detail: 1.3, star: 1.25, linkWidth: 1.8, linkOpacity: 0.85, tint: 1.4 };
 
 /** The renderer's constellation for a drawing at `size` pixels. */
 export function constellationForSize(
@@ -58,7 +57,11 @@ export function constellationForSize(
         star: lerp(s.star, s.star * SMALL.star, t),
         link: {
             width: lerp(s.link.width, s.link.width * SMALL.linkWidth, t),
-            opacity: lerp(s.link.opacity, Math.min(1, s.link.opacity * SMALL.linkOpacity), t),
+            opacity: lerp(
+                s.link.opacity,
+                s.link.opacity > 0 ? Math.max(s.link.opacity, SMALL.linkOpacity) : 0,
+                t,
+            ),
         },
         tint: lerp(s.tint, Math.min(0.6, s.tint * SMALL.tint), t),
     };

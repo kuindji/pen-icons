@@ -4,7 +4,7 @@
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
 import { hypot } from "../../math.js";
 import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
-import { f, nums } from "../shared/path.js";
+import { bbox, f, nums } from "../shared/path.js";
 import { simplify, simplifyCap, simplifyRing, simplifyRingCap } from "../shared/simplify.js";
 
 /** The constellation in the art's units, as `constellationForSize` makes it for one size. */
@@ -61,6 +61,9 @@ interface Marks {
     stars: string[];
 }
 
+/** What a closed stroke is: a stroke, a tinted shape's outer ring (an island) or one of its holes. */
+type Role = "stroke" | "island" | "hole";
+
 /** A stroke's key points: joined by a link of `w × link.width` (two or more), a seeded star at each. */
 function constellate(
     c: Canvas,
@@ -70,46 +73,52 @@ function constellate(
     w: number,
     wk: number,
     p: Constellation,
-    tinted = false,
+    role: Role = "stroke",
 ): void {
     if (pts.length === 0) return;
-    if (closed) {
-        // a loop too small for its own stars (within the stroke's width or a star's gap of its centre) is a dot
-        let cx = 0,
-            cy = 0,
-            reach = 0;
-        for (const [x, y] of pts) {
-            cx += x / pts.length;
-            cy += y / pts.length;
-        }
-        for (const [x, y] of pts) reach = Math.max(reach, hypot(x - cx, y - cy));
-        if (reach <= Math.max(w, STAR_GAP * p.star * wk)) {
-            // a tinted one keeps its tint and takes one star; a stroked one is drawn as the dot it looks like
-            if (tinted)
-                m.stars.push(star(cx, cy, p.star * wk * (STAR_MIN + c.rnd() * STAR_SPREAD)));
-            else m.stars.push(star(cx, cy, DOT_STAR * (reach + w / 2)));
-            return;
-        }
-    }
-    const key = closed ? simplifyRing(pts, p.detail) : simplify(pts, p.detail);
-    if (key.length > 1 && p.link.opacity > 0) {
+    const gap = STAR_GAP * p.star * wk;
+    const link = (key: readonly P[]): void => {
+        if (key.length < 2 || p.link.opacity <= 0) return;
         const sw = f(w * p.link.width);
         const list = m.links.get(sw) ?? [];
         list.push(polyline(key, closed && key.length > 2));
         m.links.set(sw, list);
+    };
+    if (closed) {
+        // a loop too small for its own stars (within the stroke's width or a star's gap of its box's centre)
+        const [x0, y0, x1, y1] = bbox([pts as P[]]);
+        const cx = (x0 + x1) / 2,
+            cy = (y0 + y1) / 2;
+        let reach = 0;
+        for (const [x, y] of pts) reach = Math.max(reach, hypot(x - cx, y - cy));
+        if (reach <= Math.max(w, gap)) {
+            // a stroked one is the dot it looks like; an island keeps its tint and takes one star; a hole stays
+            // empty, its outline only
+            if (role === "stroke") m.stars.push(star(cx, cy, DOT_STAR * (reach + w / 2)));
+            else if (role === "island")
+                m.stars.push(star(cx, cy, p.star * wk * (STAR_MIN + c.rnd() * STAR_SPREAD)));
+            else link(simplifyRing(pts, p.detail));
+            return;
+        }
     }
-    // a star closer than STAR_GAP × star to the last one kept (or, round a ring, to its first) is left out
-    const gap = STAR_GAP * p.star * wk;
-    let first: P | undefined, last: P | undefined;
-    key.forEach(([x, y], i) => {
+    const key = closed ? simplifyRing(pts, p.detail) : simplify(pts, p.detail);
+    link(key);
+    // a star closer than the gap to the last one kept is left out; round a ring, the last kept is also kept clear
+    // of the first
+    const kept: { x: number; y: number; r: number }[] = [];
+    for (const [x, y] of key) {
         const r = p.star * wk * (STAR_MIN + c.rnd() * STAR_SPREAD);
-        if (last !== undefined && hypot(x - last[0], y - last[1]) < gap) return;
-        const end = closed && i === key.length - 1 && first !== undefined;
-        if (end && hypot(x - first![0], y - first![1]) < gap) return;
-        m.stars.push(star(x, y, r));
-        last = [x, y];
-        first ??= last;
-    });
+        const last = kept[kept.length - 1];
+        if (last !== undefined && hypot(x - last.x, y - last.y) < gap) continue;
+        kept.push({ x, y, r });
+    }
+    if (closed)
+        while (kept.length > 1) {
+            const z = kept[kept.length - 1]!;
+            if (hypot(z.x - kept[0]!.x, z.y - kept[0]!.y) >= gap) break;
+            kept.pop();
+        }
+    for (const k of kept) m.stars.push(star(k.x, k.y, k.r));
 }
 
 function inkArt(c: Canvas, a: Art, p: Constellation): string {
@@ -125,7 +134,7 @@ function inkArt(c: Canvas, a: Art, p: Constellation): string {
             m.tints.push(
                 `<path d="${rs.map((r) => polyline(r, true)).join("")}" fill="currentColor" fill-opacity="${f(p.tint)}" fill-rule="evenodd" stroke="none"/>`,
             );
-        for (const r of rs) constellate(c, m, r, true, w, wk, p, true);
+        rs.forEach((r, i) => constellate(c, m, r, true, w, wk, p, i === 0 ? "island" : "hole"));
     };
     (a.bodies ?? []).forEach((b, n) => {
         if (filled.has(n)) return solid(b);
@@ -166,7 +175,8 @@ const DISTANCES_PER_POINT = 16;
  * star).
  */
 function strokeWork(n: number, closed: boolean): number {
-    if (n === 0) return 0;
+    // an empty stroke is still visited
+    if (n === 0) return 1;
     const cap = closed ? simplifyRingCap(n) + n : simplifyCap(n);
     return Math.ceil(cap / DISTANCES_PER_POINT) + n * (1 + STAR_POINTS) + 2;
 }

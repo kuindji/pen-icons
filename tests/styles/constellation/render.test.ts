@@ -185,10 +185,7 @@ describe("constellation", () => {
         expect(Number(links(small)[0]!.attrs["stroke-width"])).toBeGreaterThan(
             Number(links(big)[0]!.attrs["stroke-width"]),
         );
-        expect(Number(links(small)[0]!.attrs["stroke-opacity"])).toBeCloseTo(
-            (CONSTELLATION_DEFAULTS.link.opacity * 0.85) / 0.7,
-            2,
-        );
+        expect(Number(links(small)[0]!.attrs["stroke-opacity"])).toBeCloseTo(0.85, 2);
     });
 
     test("links of one width share a path; link opacity 0 draws no links", () => {
@@ -259,5 +256,68 @@ describe("constellation work", () => {
     test("charges the simplification's operation cap: a 20 000-point stroke is over the budget", () => {
         const zig = Array.from({ length: 20000 }, (_, i): P => [i * 0.001, i % 2 === 0 ? 4 : 6]);
         expect(constellationWork({ lines: [{ pts: zig }] }, p0)).toBeGreaterThan(200_000);
+    });
+});
+
+describe("constellation review", () => {
+    const sq = (x0: number, y0: number, x1: number, y1: number): P[] => [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+    ];
+    /** Every star's centre: the mean of its outer corners. */
+    const centres = (n: SvgNode): P[] =>
+        flattenPath(starPaths(n)[0]?.attrs.d ?? "M0 0").map((s) => {
+            const o = [s.pts[0]!, s.pts[2]!, s.pts[4]!, s.pts[6]!];
+            return [o.reduce((a, q) => a + q[0], 0) / 4, o.reduce((a, q) => a + q[1], 0) / 4];
+        });
+    test("a filled shape's small hole stays empty: no star inside it", () => {
+        const hole = sq(11.4, 11.4, 12.6, 12.6);
+        const n = draw({ fills: [[sq(4, 4, 20, 20), hole]] }, { ...p0, star: 3 });
+        for (const [x, y] of centres(n))
+            expect(x > 11.4 && x < 12.6 && y > 11.4 && y < 12.6).toBe(false);
+        // its outline still drawn
+        expect(flattenPath(links(n)[0]!.attrs.d!).length).toBe(2);
+    });
+    test("a small loop is a dot whatever points its edges carry", () => {
+        const rect = sq(10.6, 11.1, 13.4, 12.9);
+        const extra: P[] = [
+            [10.6, 11.1],
+            [13.4, 11.1],
+            ...Array.from({ length: 8 }, (_, i): P => [13.4, 11.3 + 0.2 * i]),
+            [13.4, 12.9],
+            [10.6, 12.9],
+        ];
+        for (const pts of [rect, extra]) {
+            const n = draw({ lines: [{ pts, closed: true, w: 1 }] });
+            const c = centres(n);
+            expect(c.length).toBe(1);
+            expect(c[0]![0]).toBeCloseTo(12, 1);
+            expect(c[0]![1]).toBeCloseTo(12, 1);
+        }
+    });
+    test("round a ring, the last star kept is no closer than the gap to the first", () => {
+        const pts: P[] = [
+            [2, 2],
+            [22, 2],
+            [22, 22],
+            [2, 22],
+            [2.8, 3],
+            [2, 2.4],
+        ];
+        const n = draw({ lines: [{ pts, closed: true, w: 1 }] }, { ...p0, detail: 0.2 });
+        const c = centres(n);
+        const gap = 1.6 * p0.star;
+        const [a, b] = [c[0]!, c[c.length - 1]!];
+        expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThanOrEqual(gap - 0.01);
+        expect(flattenPath(links(n)[0]!.attrs.d!)[0]!.pts.length).toBe(6);
+    });
+    test("empty rings and lines are charged", () => {
+        const empties: Art = {
+            bodies: Array.from({ length: 10 }, () => []),
+            lines: Array.from({ length: 10 }, () => ({ pts: [] })),
+        };
+        expect(constellationWork(empties, p0)).toBeGreaterThanOrEqual(20);
     });
 });

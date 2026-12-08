@@ -18,12 +18,21 @@ const FALLBACK = 4;
 /** Test-only: the distances measured, and how many simplifications fell back to decimation, since the last reset. */
 export const simplifyStats = { measured: 0, capped: 0 };
 
+/** The points without any that repeats the one before it. */
+function distinct(pts: readonly P[]): P[] {
+    const out: P[] = [];
+    for (const p of pts) {
+        const q = out[out.length - 1];
+        if (q === undefined || q[0] !== p[0] || q[1] !== p[1]) out.push(p);
+    }
+    return out;
+}
+
 /**
- * The polyline's key points within `tol` of it (Ramer–Douglas–Peucker): its ends, and each point farther than `tol`
- * from the chord of the stretch it lies in. Iterative (an explicit stack). Once it has measured
- * `simplifyCap(pts.length)` distances, each stretch still open keeps every 4th of its points instead.
+ * Ramer–Douglas–Peucker on `pts` (ends kept, repeats kept): a point is kept when it lies farther than `tol` from the
+ * chord of its stretch (as a segment, so a stroke doubling back along its own line keeps its far end).
  */
-export function simplify(pts: readonly P[], tol: number): P[] {
+function rdp(pts: readonly P[], tol: number): P[] {
     const n = pts.length;
     if (n < 3) return pts.slice();
     const keep = new Uint8Array(n);
@@ -37,8 +46,8 @@ export function simplify(pts: readonly P[], tol: number): P[] {
         const b = stack.pop()!,
             a = stack.pop()!;
         if (b - a < 2) continue;
-        if (budget < b - a - 1) {
-            // out of operations: every 4th point of the stretch, counted from its start
+        if (capped || budget < b - a - 1) {
+            // out of operations: every 4th point of each stretch still open, counted from its start
             capped = true;
             for (let i = a + FALLBACK; i < b; i += FALLBACK) keep[i] = 1;
             continue;
@@ -49,15 +58,19 @@ export function simplify(pts: readonly P[], tol: number): P[] {
             [bx, by] = pts[b]!;
         const dx = bx - ax,
             dy = by - ay,
-            len = hypot(dx, dy);
+            len2 = dx * dx + dy * dy;
         let far = -1,
             max = 0;
         for (let i = a + 1; i < b; i++) {
             const [px, py] = pts[i]!;
+            // the distance to the segment: to its nearer end past either end
+            const t = len2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / len2;
             const d =
-                len === 0
+                t <= 0
                     ? hypot(px - ax, py - ay)
-                    : Math.abs(dy * (px - ax) - dx * (py - ay)) / len;
+                    : t >= 1
+                      ? hypot(px - bx, py - by)
+                      : Math.abs(dy * (px - ax) - dx * (py - ay)) / Math.sqrt(len2);
             if (d > max) {
                 max = d;
                 far = i;
@@ -75,12 +88,30 @@ export function simplify(pts: readonly P[], tol: number): P[] {
 }
 
 /**
- * A closed ring's key points, not repeating its start: split at its farthest point from its first, each half
- * simplified as a polyline. A ring of fewer than 4 points is kept as it is.
+ * The polyline's key points within `tol` of it (Ramer–Douglas–Peucker): its ends, and each point farther than `tol`
+ * from the chord of the stretch it lies in; no point repeats the one before it. Iterative (an explicit stack). Once
+ * it has measured `simplifyCap(pts.length)` distances, every stretch still open keeps every 4th of its points instead.
+ */
+export function simplify(pts: readonly P[], tol: number): P[] {
+    return distinct(rdp(pts, tol));
+}
+
+/** The ring's points without repeats, nor a last point that repeats its first. */
+function distinctRing(pts: readonly P[]): P[] {
+    const out = distinct(pts);
+    const a = out[0],
+        z = out[out.length - 1];
+    if (out.length > 1 && a![0] === z![0] && a![1] === z![1]) out.pop();
+    return out;
+}
+
+/**
+ * A closed ring's key points, not repeating its start nor any point the one before it: split at its farthest point
+ * from its first, each half simplified as a polyline. A ring of fewer than 4 points keeps its points.
  */
 export function simplifyRing(ring: readonly P[], tol: number): P[] {
     const n = ring.length;
-    if (n < 4) return ring.slice();
+    if (n < 4) return distinctRing(ring);
     const [ax, ay] = ring[0]!;
     let far = 0,
         fd = -1;
@@ -91,9 +122,9 @@ export function simplifyRing(ring: readonly P[], tol: number): P[] {
             far = i;
         }
     }
-    const first = simplify(ring.slice(0, far + 1), tol);
-    const second = simplify([...ring.slice(far), ring[0]!], tol);
-    return [...first.slice(0, -1), ...second.slice(0, -1)];
+    const first = rdp(ring.slice(0, far + 1), tol);
+    const second = rdp([...ring.slice(far), ring[0]!], tol);
+    return distinctRing([...first.slice(0, -1), ...second.slice(0, -1)]);
 }
 
 /** The distances `simplifyRing` measures at most on a ring of `n` points (both halves together). */

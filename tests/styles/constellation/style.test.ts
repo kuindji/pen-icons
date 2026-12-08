@@ -52,12 +52,12 @@ describe("constellationForSize", () => {
         expect(constellationForSize(s, undefined)).toEqual(s);
         expect(constellationForSize(s, 20)).toEqual(s);
     });
-    test("16 px: detail × 1.3, star × 1.25, link width × 1.8, link opacity × 0.85 / 0.7, tint × 1.4", () => {
+    test("16 px: detail × 1.3, star × 1.25, link width × 1.8, link opacity 0.85, tint × 1.4", () => {
         const p = constellationForSize(s, 16);
         expect(p.detail).toBeCloseTo(s.detail * 1.3, 10);
         expect(p.star).toBeCloseTo(s.star * 1.25, 10);
         expect(p.link.width).toBeCloseTo(s.link.width * 1.8, 10);
-        expect(p.link.opacity).toBeCloseTo((s.link.opacity * 0.85) / 0.7, 10);
+        expect(p.link.opacity).toBeCloseTo(0.85, 10);
         expect(
             constellationForSize({ ...s, link: { width: 0.5, opacity: 0.7 } }, 16).link.opacity,
         ).toBeCloseTo(0.85, 10);
@@ -77,10 +77,19 @@ describe("constellationForSize", () => {
         expect(p.detail).toBeCloseTo(s.detail * 1.15, 10);
         expect(p.star).toBeCloseTo(s.star * 1.125, 10);
         expect(p.link.width).toBeCloseTo(s.link.width * 1.4, 10);
-        expect(p.link.opacity).toBeCloseTo(
-            (s.link.opacity + (s.link.opacity * 0.85) / 0.7) / 2,
-            10,
-        );
+        expect(p.link.opacity).toBeCloseTo((s.link.opacity + 0.85) / 2, 10);
         expect(p.tint).toBeCloseTo(s.tint * 1.2, 10);
+    });
+});
+
+describe("constellationForSize review", () => {
+    test("16 px raises link opacity to 0.85 (never lowers it; links set off stay off)", () => {
+        const s = CONSTELLATION_DEFAULTS;
+        const at = (o: number, size: number): number =>
+            constellationForSize({ ...s, link: { ...s.link, opacity: o } }, size).link.opacity;
+        expect(at(0.75, 16)).toBeCloseTo(0.85, 10);
+        expect(at(0.75, 18)).toBeCloseTo(0.8, 10);
+        expect(at(0.95, 16)).toBeCloseTo(0.95, 10);
+        expect(at(0, 16)).toBe(0);
     });
 });

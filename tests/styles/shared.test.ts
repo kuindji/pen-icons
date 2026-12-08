@@ -465,3 +465,55 @@ describe("simplify", () => {
         expect(simplifyStats.measured).toBeLessThanOrEqual(simplifyRingCap(2000));
     });
 });
+
+describe("simplify review", () => {
+    test("a stroke that doubles back along its own line keeps its far end", () => {
+        expect(
+            simplify(
+                [
+                    [2, 12],
+                    [22, 12],
+                    [6, 12],
+                ],
+                0.2,
+            ),
+        ).toEqual([
+            [2, 12],
+            [22, 12],
+            [6, 12],
+        ]);
+    });
+    test("no point repeats the one before it; a ring does not repeat its start", () => {
+        expect(
+            simplify(
+                [
+                    [5, 5],
+                    [5, 5],
+                    [5, 5],
+                ],
+                0.2,
+            ),
+        ).toEqual([[5, 5]]);
+        expect(
+            simplifyRing(
+                [
+                    [5, 5],
+                    [12, 5],
+                    [5, 5],
+                ],
+                0.2,
+            ),
+        ).toEqual([
+            [5, 5],
+            [12, 5],
+        ]);
+    });
+    test("once the cap is reached, every stretch still open keeps every 4th point", () => {
+        const zig = Array.from({ length: 2000 }, (_, i): P => [2 + i * 0.001, i % 2 ? 4 : 1]);
+        const tail = Array.from({ length: 13 }, (_, i): P => [6 + i, 20]);
+        const out = simplify([...zig, ...tail], 0.2);
+        const keys = new Set(out.map((p) => p.join()));
+        expect(keys.has("10,20")).toBe(true);
+        expect(keys.has("14,20")).toBe(true);
+    });
+});
