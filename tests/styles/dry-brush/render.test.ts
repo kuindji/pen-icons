@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Art, P } from "../../../src/geom/types.js";
 import { mulberry32, seedOf } from "../../../src/random.js";
-import { dryBrushBody, dryBrushWork, ensoRun } from "../../../src/styles/dry-brush/render.js";
+import {
+    closeDrift,
+    dryBrushBody,
+    dryBrushWork,
+    ensoRun,
+    scrubDrift,
+} from "../../../src/styles/dry-brush/render.js";
 import { DRY_BRUSH_DEFAULTS, dryBrushForSize } from "../../../src/styles/dry-brush/style.js";
 import { strokesOf } from "../../../src/styles/shared/strokes.js";
 import { flattenPath } from "../../../src/svg/path.js";
@@ -146,5 +152,123 @@ describe("dry brush work", () => {
         const n = parseBody(dryBrushBody(art, { seed: "s", idPrefix: "p", p }));
         expect(all(n, "ellipse").length).toBe(1);
         expect(all(n, "path")).toEqual([]);
+    });
+});
+
+describe("dry brush review", () => {
+    const p = dryBrushForSize(DRY_BRUSH_DEFAULTS, undefined);
+    const draw = (art: Art, q = p, seed = "s"): string =>
+        dryBrushBody(art, { seed, idPrefix: "p", p: q });
+    test("an empty ring draws nothing, not NaN", () => {
+        for (const art of [{ bodies: [[]] }, { lines: [{ pts: [], closed: true }] }] as Art[]) {
+            const out = draw(art);
+            expect(out).not.toMatch(/NaN|Infinity/);
+            expect(all(parseBody(out), "ellipse")).toEqual([]);
+        }
+    });
+    test("an open stroke that never moves is a dab", () => {
+        const out = parseBody(
+            draw(
+                {
+                    lines: [
+                        {
+                            pts: [
+                                [6, 6],
+                                [6, 6],
+                            ],
+                        },
+                    ],
+                },
+                { ...p, wobble: 0 },
+            ),
+        );
+        expect(all(out, "ellipse").length).toBe(1);
+        expect(all(out, "path")).toEqual([]);
+    });
+    test("neighbouring scrub strokes never drift apart; the defaults are untouched", () => {
+        for (const w of [0.5, 1, 2.4, 4])
+            for (const wobble of [0, 0.22, 1]) {
+                const bw = w * 0.8;
+                expect(6 * scrubDrift(bw, wobble)).toBeLessThanOrEqual(bw * (1 - 0.55) + 1e-12);
+            }
+        expect(scrubDrift(2.4 * 0.8, 0.22)).toBe(0.22 * 0.5);
+    });
+    test("a hole keeps its shape in the clip, so a drift cannot pinch it shut", () => {
+        const art: Art = {
+            fills: [
+                [
+                    [
+                        [2, 2],
+                        [22, 2],
+                        [22, 22],
+                        [2, 22],
+                    ],
+                    [
+                        [7, 11.75],
+                        [17, 11.75],
+                        [17, 12.25],
+                        [7, 12.25],
+                    ],
+                ],
+            ],
+        };
+        const clip = all(parseBody(draw(art, { ...p, wobble: 1 })), "clipPath")[0]!;
+        expect(all(clip, "path")[0]!.attrs.d).toContain("M7 11.75C");
+    });
+    test("gap 0: the drifted run ends where it starts", () => {
+        const run: P[] = [
+            [0, 0],
+            [4, 0],
+            [4, 4],
+            [0, 4],
+            [0, 0],
+        ];
+        const line = closeDrift(
+            run,
+            run.map(([x, y], i): P => [x + i * 0.3, y - i * 0.2]),
+        );
+        expect(line[0]).toEqual([0, 0]);
+        expect(line[4]![0]).toBeCloseTo(0, 12);
+        expect(line[4]![1]).toBeCloseTo(0, 12);
+        // an open run (a gap) is left as drawn
+        const open = run.slice(0, 4);
+        const drifted = open.map(([x, y]): P => [x + 1, y]);
+        expect(closeDrift(open, drifted)).toBe(drifted);
+    });
+    test("fibres start by length, not by point count", () => {
+        const pts: P[] = [[2, 12]];
+        for (let i = 1; i <= 100; i++) pts.push([2 + i * 0.01, 12]);
+        pts.push([22, 12]);
+        const q = { ...p, fibres: 9, dryness: 0, wobble: 0 };
+        const fibres = dashed(parseBody(draw({ lines: [{ pts }] }, q)));
+        expect(fibres.length).toBeGreaterThan(0);
+        for (const fb of fibres) {
+            const x = Number(/^M(-?[\d.]+)/.exec(fb.attrs.d!)![1]);
+            // the earliest start for dryness 0 is 0.5 of the length (x 12), less a point's step
+            expect(x).toBeGreaterThan(11.3);
+        }
+    });
+    test("a lone fibre runs off the stroke's middle, where the loaded stroke would hide it", () => {
+        const q = { ...p, fibres: 1, wobble: 0 };
+        const fibres = dashed(
+            parseBody(
+                draw(
+                    {
+                        lines: [
+                            {
+                                pts: [
+                                    [2, 12],
+                                    [22, 12],
+                                ],
+                            },
+                        ],
+                    },
+                    q,
+                ),
+            ),
+        );
+        expect(fibres.length).toBe(1);
+        const y = Number(/^M-?[\d.]+ (-?[\d.]+)/.exec(fibres[0]!.attrs.d!)![1]);
+        expect(Math.abs(y - 12)).toBeCloseTo((2.4 * 1.05) / 2, 6);
     });
 });

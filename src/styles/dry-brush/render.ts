@@ -91,18 +91,52 @@ interface Marks {
     fibres: string[];
 }
 
+/**
+ * The scrub's drift, in the units `wander` takes: `wobble` × SCRUB_DRIFT, but never so much that two neighbouring
+ * strokes (each drifting up to 3 × amp) part: their overlap is `bw × (1 − SCRUB_SPACING)`.
+ */
+export function scrubDrift(bw: number, wobble: number): number {
+    return Math.min(wobble * SCRUB_DRIFT, (bw * (1 - SCRUB_SPACING)) / 6);
+}
+
+/**
+ * A loop run round the whole ring (gap 0) drifted by `wander` would end away from where it starts: take the drift
+ * back along the run, linearly, so its two ends meet again.
+ */
+export function closeDrift(run: readonly P[], line: P[]): P[] {
+    const n = line.length;
+    if (n < 3 || dist(run[0]!, run[n - 1]!) > 1e-6) return line;
+    const dx = line[n - 1]![0] - run[n - 1]![0] - (line[0]![0] - run[0]![0]),
+        dy = line[n - 1]![1] - run[n - 1]![1] - (line[0]![1] - run[0]![1]);
+    return line.map(([x, y], i): P => [x - (dx * i) / (n - 1), y - (dy * i) / (n - 1)]);
+}
+
 /** A brush dab: an ellipse at a seeded angle (one draw). */
 function dab(c: Canvas, x: number, y: number, r: number): string {
     return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(r * DAB)}" ry="${f(r)}" transform="rotate(${f(c.rnd() * 180)} ${f(x)} ${f(y)})"/>`;
 }
 
 /** The fibres of a gesture: thin dashed strokes across its width over its latter part, more broken when drier. */
-function fibresOf(c: Canvas, line: readonly P[], w: number, p: DryBrush): string[] {
+function fibresOf(
+    c: Canvas,
+    line: readonly P[],
+    at: readonly number[],
+    w: number,
+    p: DryBrush,
+): string[] {
     const out: string[] = [],
-        n = line.length;
+        total = at[at.length - 1]!;
+    // the first point at or past a share of the length
+    const index = (share: number): number => {
+        let i = 0;
+        while (i < at.length && at[i]! < share * total) i++;
+        return i;
+    };
     const broken = 0.4 + 1.2 * p.dryness;
     for (let k = 0; k < p.fibres; k++) {
-        const off = p.fibres === 1 ? 0 : (k / (p.fibres - 1) - 0.5) * w * FIBRE_SPREAD;
+        // a lone fibre runs along an edge: down the middle the loaded stroke would hide it
+        const off =
+            p.fibres === 1 ? (w * FIBRE_SPREAD) / 2 : (k / (p.fibres - 1) - 0.5) * w * FIBRE_SPREAD;
         // a drier brush splits earlier
         const from = 0.65 - 0.3 * p.dryness + (c.rnd() * 2 - 1) * 0.15,
             to = 0.8 + c.rnd() * 0.2;
@@ -115,7 +149,7 @@ function fibresOf(c: Canvas, line: readonly P[], w: number, p: DryBrush): string
         ];
         // every other point: a thin dashed fibre needs no more
         const seg = line
-            .slice(Math.floor(n * from), Math.floor(n * to))
+            .slice(index(from), index(to))
             .filter((_, i, all) => i % 2 === 0 || i === all.length - 1);
         if (seg.length < 2) continue;
         out.push(
@@ -128,17 +162,21 @@ function fibresOf(c: Canvas, line: readonly P[], w: number, p: DryBrush): string
 /** One gesture: a closed stroke opened into an ensō, drifted, inked as a tapering outline with its fibres. */
 function gesture(c: Canvas, s: Stroke, p: DryBrush, m: Marks, fibres = true): void {
     const bw = s.w * BODY;
-    if (s.closed) {
-        // a loop no wider than the stroke is a dab: its gesture would only smudge round itself
-        const [x0, y0, x1, y1] = bbox([s.pts]),
-            size = Math.max(x1 - x0, y1 - y0);
-        if (size <= s.w) {
-            m.ink.push(dab(c, (x0 + x1) / 2, (y0 + y1) / 2, ((size + bw) / 2) * 0.85));
-            return;
-        }
+    if (s.pts.length === 0) return;
+    const [x0, y0, x1, y1] = bbox([s.pts]),
+        size = Math.max(x1 - x0, y1 - y0);
+    // a loop no wider than the stroke is a dab: its gesture would only smudge round itself
+    if (s.closed && size <= s.w) {
+        m.ink.push(dab(c, (x0 + x1) / 2, (y0 + y1) / 2, ((size + bw) / 2) * 0.85));
+        return;
+    }
+    // an open stroke that never moves is a dot
+    if (!s.closed && size === 0) {
+        m.ink.push(dab(c, x0, y0, bw / 2));
+        return;
     }
     const run = s.closed ? ensoRun(s.pts, c.rnd, p.gap) : resample(s.pts, false, STEP);
-    const line = wander(run, c.rnd, p.wobble);
+    const line = closeDrift(run, wander(run, c.rnd, p.wobble));
     if (line.length < 2) {
         const [x, y] = line[0] ?? [0, 0];
         if (line.length === 1) m.ink.push(dab(c, x, y, bw / 2));
@@ -146,8 +184,10 @@ function gesture(c: Canvas, s: Stroke, p: DryBrush, m: Marks, fibres = true): vo
     }
     const hw = taperedHalfWidths(line, false, bw, PRESSURE, p.taper, c.rnd);
     m.ink.push(`<path d="${strokeOutline(line, false, hw)}"/>`);
-    if (fibres && (line.length - 1) * STEP >= FIBRE_RUN)
-        m.fibres.push(...fibresOf(c, line, s.w, p));
+    if (!fibres) return;
+    const at = [0];
+    for (let i = 1; i < line.length; i++) at.push(at[i - 1]! + dist(line[i - 1]!, line[i]!));
+    if (at[at.length - 1]! >= FIBRE_RUN) m.fibres.push(...fibresOf(c, line, at, s.w, p));
 }
 
 /**
@@ -160,7 +200,7 @@ function scrub(c: Canvas, s: Shape, w: number, p: DryBrush, m: Marks): void {
     const outer = rs[0];
     if (outer === undefined) return;
     const bw = w * BODY,
-        amp = p.wobble * SCRUB_DRIFT;
+        amp = scrubDrift(bw, p.wobble);
     const angle = SCRUB_ANGLE + c.rnd() * SCRUB_TURN;
     // the strokes are clipped to the shape, so they need no tapers and only just pass its edge
     const reach = bw;
@@ -171,7 +211,11 @@ function scrub(c: Canvas, s: Shape, w: number, p: DryBrush, m: Marks): void {
             .map((r) => poly(r, true))
             .join("");
     });
-    const region = rs.map((r) => curve(wander(resample(r, true, CLIP_STEP), c.rnd, amp), true));
+    // the outer edge drifts; holes keep their shape, so a drift can never pinch one shut
+    const region = rs.map((r, i) => {
+        const pts = resample(r, true, CLIP_STEP);
+        return curve(i === 0 ? wander(pts, c.rnd, amp) : pts, true);
+    });
     const id = clipDef(c, region.join(""));
     m.under.push(`<g clip-path="url(#${id})"><path d="${strokes.join("")}"/></g>`);
     if (rs.length === 1)
