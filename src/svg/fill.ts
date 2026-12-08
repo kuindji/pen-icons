@@ -561,3 +561,39 @@ function split(
     }
     return plain;
 }
+
+/**
+ * The area of several pieces laid one over another: each piece's rings filled even-odd on its own, then every piece
+ * united under nonzero, so overlapping pieces do not cancel. Returns the union's contours (outers and holes, to be
+ * filled even-odd). Throws `too-complex` when the pieces' rings cross more than MAX_CROSSINGS times (checked before
+ * Clipper runs).
+ */
+export function unionPieces(pieces: readonly (readonly P[][])[]): P[][] {
+    const resolved: IntPath[] = [];
+    const ints = pieces.map((rs) => rs.filter((r) => r.length > 0).map(toInt));
+    checkCrossings(ints.flat());
+    for (const paths of ints) {
+        if (paths.length === 0) continue;
+        const clipper = new ClipperLib.Clipper();
+        clipper.AddPaths(paths, ClipperLib.PolyType.ptSubject, true);
+        const out: IntPath[] = [];
+        clipper.Execute(
+            ClipperLib.ClipType.ctUnion,
+            out,
+            ClipperLib.PolyFillType.pftEvenOdd,
+            ClipperLib.PolyFillType.pftEvenOdd,
+        );
+        resolved.push(...out);
+    }
+    if (resolved.length === 0) return [];
+    const clipper = new ClipperLib.Clipper();
+    clipper.AddPaths(resolved, ClipperLib.PolyType.ptSubject, true);
+    const out: IntPath[] = [];
+    clipper.Execute(
+        ClipperLib.ClipType.ctUnion,
+        out,
+        ClipperLib.PolyFillType.pftNonZero,
+        ClipperLib.PolyFillType.pftNonZero,
+    );
+    return out.map(fromInt);
+}

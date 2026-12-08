@@ -16,7 +16,7 @@ import { bodyProblems, casePrefix, drawCase, numberCount, readCase } from "./hel
 /** Styles whose seed changes nothing (Pixelate adds itself). */
 const SEEDLESS = new Set<StyleName>([]);
 /** Styles whose filled bodies look the same as stroked ones (cut paper is solid either way). */
-const SAME_WHEN_FILLED = new Set<StyleName>(["pen"]);
+const SAME_WHEN_FILLED = new Set<StyleName>(["pen", "cut-paper"]);
 /** The work estimate may undercount the numbers written by at most this factor (Pen passes it). */
 const WORK_FACTOR = 4;
 

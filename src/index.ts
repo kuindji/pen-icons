@@ -117,3 +117,8 @@ export {
     CONSTELLATION_RANGES,
     type ConstellationSettings,
 } from "./styles/constellation/style.js";
+export {
+    CUT_PAPER_DEFAULTS,
+    CUT_PAPER_RANGES,
+    type CutPaperSettings,
+} from "./styles/cut-paper/style.js";

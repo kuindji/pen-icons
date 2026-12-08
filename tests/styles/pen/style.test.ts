@@ -166,6 +166,7 @@ describe("bindStyle", () => {
             "spatter",
             "neon",
             "constellation",
+            "cut-paper",
         ]);
         expect(configError(() => bindStyle("ink", {})).path).toBe("style");
         expect(configError(() => bindStyle("pen", { wobbel: 1 })).path).toBe("settings.wobbel");

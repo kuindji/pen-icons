@@ -3,6 +3,7 @@
 import { ConfigError } from "../config/errors.js";
 import { brushStyle } from "./brush/style.js";
 import { constellationStyle } from "./constellation/style.js";
+import { cutPaperStyle } from "./cut-paper/style.js";
 import { dryBrushStyle } from "./dry-brush/style.js";
 import { penStyle } from "./pen/style.js";
 import { neonStyle } from "./neon/style.js";
@@ -26,6 +27,7 @@ const REGISTRY = {
     spatter: spatterStyle,
     neon: neonStyle,
     constellation: constellationStyle,
+    "cut-paper": cutPaperStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { P } from "../../src/geom/types.js";
 import { SvgError } from "../../src/svg/errors.js";
-import { type FilledRegion, resolveFill } from "../../src/svg/fill.js";
+import { type FilledRegion, resolveFill, unionPieces } from "../../src/svg/fill.js";
 
 /** An axis-aligned rectangle, clockwise in SVG's y-down coordinates (positive shoelace area). */
 const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [
@@ -378,5 +378,73 @@ describe("resolveFill", () => {
             ]);
         }
         tooComplex(() => resolveFill(rings, "nonzero"));
+    });
+});
+
+/** Even-odd: is the point inside the contours? */
+const insideAll = (pt: P, contours: readonly P[][]): boolean => {
+    let inside = false;
+    for (const r of contours)
+        for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+            const [xi, yi] = r[i]!,
+                [xj, yj] = r[j]!;
+            if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi)
+                inside = !inside;
+        }
+    return inside;
+};
+const contourArea = (cs: readonly P[][]): number =>
+    Math.abs(cs.reduce((a, r) => a + shoelace(r), 0));
+
+describe("unionPieces", () => {
+    test("two overlapping pieces, wound either way: their overlap stays covered (nonzero union, not parity)", () => {
+        const u = unionPieces([[rect(2, 2, 14, 14)], [reversed(rect(8, 8, 20, 20))]]);
+        expect(insideAll([11, 11], u)).toBe(true);
+        expect(insideAll([4, 4], u)).toBe(true);
+        expect(insideAll([18, 18], u)).toBe(true);
+        expect(insideAll([18, 4], u)).toBe(false);
+        near(contourArea(u), 144 + 144 - 36);
+    });
+
+    test("a piece's own rings are filled even-odd: its hole stays a hole, whatever their winding", () => {
+        const u = unionPieces([[rect(2, 2, 22, 22), rect(8, 8, 16, 16)]]);
+        expect(insideAll([12, 12], u)).toBe(false);
+        expect(insideAll([4, 12], u)).toBe(true);
+        near(contourArea(u), 400 - 64);
+        // another piece laid over the hole fills it
+        const v = unionPieces([[rect(2, 2, 22, 22), rect(8, 8, 16, 16)], [rect(10, 10, 14, 14)]]);
+        expect(insideAll([12, 12], v)).toBe(true);
+        expect(insideAll([9, 9], v)).toBe(false);
+    });
+
+    test("no pieces, or only empty rings: nothing", () => {
+        expect(unionPieces([])).toEqual([]);
+        expect(unionPieces([[[]]])).toEqual([]);
+    });
+
+    test("pieces whose rings cross too often fail as too complex before Clipper runs", () => {
+        // two combs of thin teeth laid across each other: 260 × 260 crossings
+        const comb = (vertical: boolean): P[] => {
+            const r: P[] = [];
+            for (let i = 0; i < 130; i++) {
+                const a = 0.1 * i;
+                const tooth: P[] = [
+                    [a, 0],
+                    [a, 20],
+                    [a + 0.05, 20],
+                    [a + 0.05, 0],
+                ];
+                r.push(...tooth);
+            }
+            return vertical ? r : r.map(([x, y]): P => [y, x]);
+        };
+        let err: unknown;
+        try {
+            unionPieces([[comb(true)], [comb(false)]]);
+        } catch (e) {
+            err = e;
+        }
+        expect(err).toBeInstanceOf(SvgError);
+        expect((err as SvgError).code).toBe("too-complex");
     });
 });
