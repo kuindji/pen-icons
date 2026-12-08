@@ -122,3 +122,4 @@ export {
     CUT_PAPER_RANGES,
     type CutPaperSettings,
 } from "./styles/cut-paper/style.js";
+export { STAMP_DEFAULTS, STAMP_RANGES, type StampSettings } from "./styles/stamp/style.js";

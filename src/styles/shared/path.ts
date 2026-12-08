@@ -21,6 +21,33 @@ export function nums(values: readonly number[]): string {
     return out;
 }
 
+/** Rounded to two decimals, as `f` writes it. */
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** Points `discs` writes per circle: a move and two arcs. */
+export const DISC_WORK = 8;
+
+/**
+ * Circles (centre and radius) as one path's data in compact numbers: each two relative arcs, moved to from the last
+ * one's start; a radius that rounds to 0 is left out.
+ */
+export function discs(circles: readonly (readonly [x: number, y: number, r: number])[]): string {
+    let d = "",
+        px = 0,
+        py = 0;
+    for (const [x, y, r] of circles) {
+        const rr = round2(r);
+        if (!(rr > 0)) continue;
+        const sx = round2(x - rr),
+            sy = round2(y);
+        d += d === "" ? `M${nums([sx, sy])}` : `m${nums([sx - px, sy - py])}`;
+        d += `a${nums([rr, rr, 0, 1, 0, 2 * rr, 0])}a${nums([rr, rr, 0, 1, 0, -2 * rr, 0])}`;
+        px = sx;
+        py = sy;
+    }
+    return d;
+}
+
 /** Pen's resampling step, in art units. */
 export const STEP = 0.55;
 

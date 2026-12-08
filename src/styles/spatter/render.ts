@@ -5,7 +5,16 @@ import { type Art, type P, rings, type Shape } from "../../geom/types.js";
 import { hypot } from "../../math.js";
 import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
 import { coverageWork, type RingIndex, ringIndex } from "../shared/coverage.js";
-import { bbox, curve, f, nums, resample, resampleCount, wander } from "../shared/path.js";
+import {
+    bbox,
+    curve,
+    DISC_WORK,
+    discs,
+    f,
+    resample,
+    resampleCount,
+    wander,
+} from "../shared/path.js";
 
 /** The spray in the art's units, as `spatterForSize` makes it for one size. */
 export interface Spatter {
@@ -27,8 +36,6 @@ const CORE_REACH = 3 * CORE_DRIFT;
 const INERTIA = 0.85;
 /** The smallest droplet, as a share of the largest; sizes skew small (the product of two draws). */
 const DROP_MIN = 0.25;
-/** Points a droplet writes: a move and two arcs. */
-const DROP_WORK = 8;
 /** Points tested per droplet of a solid's halo: its centre and eight round its edge. */
 const EDGE_TESTS = 9;
 const DIAG = Math.sqrt(0.5);
@@ -188,27 +195,9 @@ function spray(c: Canvas, rs: readonly P[][], frac: number, p: Spatter, out: Dro
         }
 }
 
-/** Rounded to two decimals, as `f` writes it. */
-const round2 = (n: number): number => Math.round(n * 100) / 100;
-
-/**
- * The droplets as one path, in compact numbers: each a circle of two relative arcs, moved to from the last one's
- * start.
- */
+/** The droplets as one path (`discs`). */
 function dropPath(drops: readonly Drop[], opacity: number): string {
-    let d = "",
-        px = 0,
-        py = 0;
-    for (const [x, y, r] of drops) {
-        const rr = round2(r);
-        if (!(rr > 0)) continue;
-        const sx = round2(x - rr),
-            sy = round2(y);
-        d += d === "" ? `M${nums([sx, sy])}` : `m${nums([sx - px, sy - py])}`;
-        d += `a${nums([rr, rr, 0, 1, 0, 2 * rr, 0])}a${nums([rr, rr, 0, 1, 0, -2 * rr, 0])}`;
-        px = sx;
-        py = sy;
-    }
+    const d = discs(drops);
     return d === ""
         ? ""
         : `<path d="${d}" fill="currentColor" stroke="none" fill-opacity="${opacity}"/>`;
@@ -325,7 +314,7 @@ const curveOf = (n: number): number => n * 3 + 1;
 /** Points a line writes and walks: its core, its halo's droplets, its segments. */
 const strokeWork = (pts: readonly P[], closed: boolean, p: Spatter): number =>
     curveOf(resampleCount(pts, closed, CORE_STEP)) +
-    haloCount(pts, closed, p) * DROP_WORK +
+    haloCount(pts, closed, p) * DISC_WORK +
     pts.length;
 
 /** An estimate of the points `spatterBody` writes for `art`, and of the point tests it makes. */
@@ -349,7 +338,7 @@ export function spatterWork(art: Art, p: Spatter): number {
         }
         if (drops === 0) return k;
         const idx: RingIndex = ringIndex(rs);
-        return k + drops * DROP_WORK + coverageWork(idx, [[undefined, drops * EDGE_TESTS]]);
+        return k + drops * DISC_WORK + coverageWork(idx, [[undefined, drops * EDGE_TESTS]]);
     };
     (art.bodies ?? []).forEach((b, i) => {
         if (filled.has(i)) {
@@ -366,7 +355,7 @@ export function spatterWork(art: Art, p: Spatter): number {
         let tried = 0;
         for (const [, , k] of rows) tried += k;
         n +=
-            tried * DROP_WORK +
+            tried * DISC_WORK +
             coverageWork(
                 idx,
                 rows.map(([y0, y1, k]) => [(y0 + y1) / 2, k]),

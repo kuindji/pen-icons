@@ -10,6 +10,7 @@ import { neonStyle } from "./neon/style.js";
 import { pencilStyle } from "./pencil/style.js";
 import { roughStyle } from "./rough/style.js";
 import { spatterStyle } from "./spatter/style.js";
+import { stampStyle } from "./stamp/style.js";
 import type { BoundStyle, Style } from "./types.js";
 
 export type { BoundStyle, DrawContext, Style } from "./types.js";
@@ -28,6 +29,7 @@ const REGISTRY = {
     neon: neonStyle,
     constellation: constellationStyle,
     "cut-paper": cutPaperStyle,
+    stamp: stampStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;
