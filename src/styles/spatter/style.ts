@@ -29,11 +29,11 @@ export interface SpatterSettings {
 export const SPATTER_DEFAULTS: SpatterSettings = {
     width: 1.6,
     core: 0.7,
-    spread: 1.4,
-    density: 8,
-    drop: 0.32,
+    spread: 1.8,
+    density: 6,
+    drop: 0.42,
     opacity: 0.8,
-    body: { density: 2.5, coverage: 0.55 },
+    body: { density: 1.6, coverage: 0.55 },
 };
 
 export const SPATTER_RANGES: RangeTree<SpatterSettings> = {

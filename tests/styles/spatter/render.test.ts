@@ -190,6 +190,33 @@ describe("spatter", () => {
         for (const [x, y] of ds) expect(Math.hypot(x - 12, y - 12)).toBeGreaterThan(9.8);
     });
 
+    test("a loop whose hole would be narrower than its core is a blot, its halo kept", () => {
+        const p = spatterForSize(SPATTER_DEFAULTS, undefined);
+        const ring = (r: number): P[] =>
+            Array.from({ length: 16 }, (_, i): P => [
+                12 + r * Math.cos((i * Math.PI) / 8),
+                12 + r * Math.sin((i * Math.PI) / 8),
+            ]);
+        const draw = (r: number): SvgNode =>
+            parseBody(
+                spatterBody(
+                    { lines: [{ pts: ring(r), closed: true, w: W }] },
+                    { seed: "s", idPrefix: "p", p },
+                ),
+            );
+        // Tabler's dot: a ring of radius 1 under a stroke of 2
+        const dot = draw(1);
+        expect(cores(dot)).toEqual([]);
+        const c = all(dot, "circle");
+        expect(c.length).toBe(1);
+        expect(Number(c[0]!.attrs.r)).toBeCloseTo(1 + (p.core * W) / 2, 1);
+        expect(droplets(dot).length).toBeGreaterThan(10);
+        // a ring with room for its hole stays a ring
+        const open = draw(1.5);
+        expect(all(open, "circle")).toEqual([]);
+        expect(cores(open).length).toBe(1);
+    });
+
     test("dots are discs", () => {
         const p = spatterForSize(SPATTER_DEFAULTS, undefined);
         const c = all(

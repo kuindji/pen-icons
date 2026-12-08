@@ -154,8 +154,8 @@ function sprayRows(
 }
 
 /**
- * A body's spray: each row's droplets at seeded points in it (three draws each), kept where they fall inside the body
- * (even-odd).
+ * A body's spray: each row's droplets at seeded points in it (three draws each), thinning linearly to none at the
+ * sprayed part's left edge (an airbrush's soft shading), kept where they fall inside the body (even-odd).
  */
 function spray(c: Canvas, rs: readonly P[][], frac: number, p: Spatter, out: Drop[]): void {
     const rows = sprayRows(rs, frac, p);
@@ -164,7 +164,7 @@ function spray(c: Canvas, rs: readonly P[][], frac: number, p: Spatter, out: Dro
         idx = ringIndex(rs);
     for (const [y0, y1, n] of rows)
         for (let j = 0; j < n; j++) {
-            const q: P = [x0 + c.rnd() * (x1 - x0), y0 + c.rnd() * (y1 - y0)],
+            const q: P = [x0 + Math.sqrt(c.rnd()) * (x1 - x0), y0 + c.rnd() * (y1 - y0)],
                 r = radius(c.rnd, p.drop);
             if (idx.inside(q)) out.push([q[0], q[1], r]);
         }
@@ -211,10 +211,21 @@ function inkArt(c: Canvas, a: Art, p: Spatter): string {
         drops: Drop[] = [];
     // cores of one width go in one path
     const cores = new Map<string, string>();
+    const blots: string[] = [];
     const stroke = (pts: readonly P[], closed: boolean, sw: number): void => {
         if (pts.length === 0) return;
-        const key = f(sw * p.core);
-        cores.set(key, (cores.get(key) ?? "") + core(c, pts, closed));
+        const cw = sw * p.core;
+        // a loop whose hole would be narrower than its core is a blot (a dot drawn as a tiny ring)
+        const [x0, y0, x1, y1] = bbox([pts as P[]]),
+            size = Math.max(x1 - x0, y1 - y0);
+        if (closed && size < 2 * cw)
+            blots.push(
+                `<circle cx="${f((x0 + x1) / 2)}" cy="${f((y0 + y1) / 2)}" r="${f((size + cw) / 2)}" fill="currentColor" stroke="none"/>`,
+            );
+        else {
+            const key = f(cw);
+            cores.set(key, (cores.get(key) ?? "") + core(c, pts, closed));
+        }
         halo(c, pts, closed, sw, p, drops, true);
     };
     const filled = new Set(a.filled ?? []);
@@ -241,6 +252,7 @@ function inkArt(c: Canvas, a: Art, p: Spatter): string {
     for (const l of a.lines ?? []) stroke(l.pts, l.closed === true, (l.w ?? p.width) * wk);
     let out = solids.join("") + (p.opacity > 0 ? dropPath(drops, p.opacity) : "");
     for (const [sw, d] of cores) out += `<path d="${d}" stroke-width="${sw}"/>`;
+    out += blots.join("");
     for (const [x, y, r] of a.dots ?? [])
         out += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="currentColor" stroke="none"/>`;
     return layered(c, a, out, (over) => inkArt(c, over, p));
