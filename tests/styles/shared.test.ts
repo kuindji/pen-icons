@@ -589,13 +589,13 @@ describe("ink coverage", () => {
         expect(idx.visits([12, 12])).toBe(2);
         expect(idx.visits([4, 4])).toBe(3);
         expect(inkCoverageWork(art, 2, samples)).toBe(Math.ceil((idx.size + visits) / 16));
-        // `busiest` more tests, each charged as the busiest query
+        // each box's tests, charged as the busiest query in its box
         const cost = inkCost(art, 2);
-        expect(inkCoverageWork(art, 2, samples, 0, 10)).toBe(
-            Math.ceil((idx.size + visits + 10 * (1 + cost.maxVisits)) / 16),
+        expect(inkCoverageWork(art, 2, samples, 0, [[0, 0, 24, 24, 10]])).toBe(
+            Math.ceil((idx.size + visits + 10 * (1 + cost.maxVisitsIn(0, 0, 24, 24))) / 16),
         );
     });
-    test("inkCost's maxVisits bounds every query", () => {
+    test("inkCost's maxVisitsIn bounds every query in its box", () => {
         const art: Art = {
             lines: [
                 {
@@ -616,11 +616,18 @@ describe("ink coverage", () => {
             over: { dots: [[12, 12, 3]] },
         };
         const cost = inkCost(art, 2);
-        let most = 0;
-        for (let y = -6; y <= 30; y += 0.25)
-            for (let x = -6; x <= 30; x += 0.25) most = Math.max(most, cost.visits([x, y]));
-        expect(cost.maxVisits).toBeGreaterThanOrEqual(most);
-        expect(cost.maxVisits).toBeLessThanOrEqual(most + 4);
+        for (const [x0, y0, x1, y1] of [
+            [-6, -6, 30, 30],
+            [2, 3.1, 9, 3.3],
+            [11.5, 0, 12.5, 24],
+            [20, 20, 21, 21],
+        ] as const) {
+            let most = 0;
+            for (let y = y0; y <= y1; y += 0.05)
+                for (let x = x0; x <= x1; x += 0.05) most = Math.max(most, cost.visits([x, y]));
+            expect(cost.maxVisitsIn(x0, y0, x1, y1)).toBeGreaterThanOrEqual(most);
+            expect(cost.maxVisitsIn(x0, y0, x1, y1)).toBeLessThanOrEqual(most + 4);
+        }
     });
 });
 

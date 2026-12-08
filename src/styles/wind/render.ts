@@ -3,7 +3,7 @@
 import type { Art, P } from "../../geom/types.js";
 import { cos, hypot, PI, sin } from "../../math.js";
 import { type Canvas, finish, newCanvas } from "../shared/canvas.js";
-import { inkCoverage, inkCoverageWork } from "../shared/coverage.js";
+import { type BoxTests, inkCoverage, inkCoverageWork } from "../shared/coverage.js";
 import { f, nums } from "../shared/path.js";
 import { plainBody, plainWork, scaleArt } from "../shared/plain.js";
 
@@ -240,8 +240,10 @@ export function windWork(art: Art, p: Wind): number {
     const { u, v } = axes(p.direction);
     const { art: a, width } = placed(art, p);
     const samples: P[] = [];
-    let streakWork = 0,
-        edges = 0;
+    const edges: BoxTests[] = [];
+    let streakWork = 0;
+    // the edges lie within the widest level's half width of their row, from its start to a gap past its end
+    const across = (p.spacing * LEVELS[LEVELS.length - 1]!) / 2;
     for (const row of scanRows(p)) {
         const n = row.m1 - row.m0 + 1,
             most = Math.ceil(n / 2);
@@ -249,7 +251,17 @@ export function windWork(art: Art, p: Wind): number {
         streakWork += 2 * most;
         // a row's streaks never overlap (each stops short of the next ink, the next starts past it) and stay on the
         // row, so each edge tests the row's length once, plus the gap and a sample or two per streak
-        edges += 2 * (n + 1 + most * (Math.floor(GAP / STEP) + 2));
+        const a = at(u, v, row.s, row.m0),
+            b = at(u, v, row.s, row.m1 + (GAP + p.lead) / STEP + 1);
+        const dx = across * Math.abs(v[0]),
+            dy = across * Math.abs(v[1]);
+        edges.push([
+            Math.min(a[0], b[0]) - dx,
+            Math.min(a[1], b[1]) - dy,
+            Math.max(a[0], b[0]) + dx,
+            Math.max(a[1], b[1]) + dy,
+            2 * (n + 1 + most * (Math.floor((GAP + p.lead) / STEP) + 2)),
+        ]);
     }
     return 8 + plainWork(a) + streakWork + inkCoverageWork(a, width, samples, 0, edges);
 }
