@@ -4,9 +4,10 @@ Turn the icon packs you already use into a hand-drawn set of your own.
 
 > **Unreleased.** Pen Icons is not on npm yet. This README describes the package as it will ship.
 
-Pen Icons redraws Lucide, Tabler (outline and filled) and your own SVGs in the Pen style: a slight
-seeded wobble, outlines inked twice, and hatching on the shaded side of each closed shape. You tune
-the pen in one config file. Then either import icons and let your bundler draw them at build time,
+Pen Icons redraws Lucide, Tabler (outline and filled) and your own SVGs in a hand-drawn style. The
+default, Pen, has a slight seeded wobble, outlines inked twice, and hatching on the shaded side of
+each closed shape; eleven more [styles](#styles) go from brush and pencil to neon tubes, torn paper
+and pixels. You pick a style and tune it in one config file. Then either import icons and let your bundler draw them at build time,
 or have the CLI write them into your project as SVG files, React components or React Native
 components. The same config, pack versions and source SVGs always draw the same icons, byte for
 byte, on any machine.
@@ -34,6 +35,7 @@ a bundler plugin you can start without one (see [Without a config](#without-a-co
 import { defineConfig } from "pen-icons";
 
 export default defineConfig({
+    style: "pen", // or brush, dry-brush, pencil, rough, spatter, neon, constellation, cut-paper, stamp, pixelate, wind
     seed: "my-app",
     icons: {
         lucide: ["calendar", "settings", "chevron-right"],
@@ -49,8 +51,8 @@ names the missing key when it fails.
 
 | Key | What it does |
 |---|---|
-| `style` | The drawing style. `"pen"`, the only one so far. |
-| `settings` | The pen's settings (below). Leave out any you don't change. |
+| `style` | The drawing style, one per project: `"pen"` (default) or another of the [styles](#styles). |
+| `settings` | The style's settings (see [Settings](#settings) and [Styles](#styles)), checked against that style. Leave out any you don't change. |
 | `seed` | Makes the wobble yours. Each icon draws with `<seed>/<pack>/<name>`; a new seed gives a new, equally stable set. Default `"pen-icons"`. |
 | `sizes` | Pixel sizes to draw separately, for example `[16, 24]` (see Sizes). |
 | `icons` | Icon names per pack, or `"*"` for a whole pack. Packs: `lucide`, `tabler`, `tabler-filled`, `custom`. |
@@ -99,9 +101,9 @@ when the file is out of date, which is the CI check for projects that use the ba
 `custom.dir` is set. `--out <file>` picks the path. Use it where the bundler can't emit the notice
 itself: Metro, and Next under Turbopack.
 
-**`preview`** writes an HTML sheet of the configured icons at 16, 20, 24 and 32 px, on light and
-dark. Open it in a browser to judge your settings. `--out <file>` picks the path, and `--indices`
-numbers each shape for `overrides`.
+**`preview`** writes an HTML sheet of the configured icons in the config's style, at 16, 20, 24 and
+32 px, on light and dark. Open it in a browser to judge your settings. `--out <file>` picks the
+path, and `--indices` numbers each shape for `overrides`.
 
 **`tune`** prints and opens a URL of the web configurator at `https://pen-icons.bearingkind.com`
 with your style, settings, seed and icon list (never your own SVGs or their names). There you can
@@ -544,7 +546,13 @@ a page never repeats an id. If your page runs several independent React roots, g
 own `identifierPrefix` (`createRoot(el, { identifierPrefix: "app2-" })`), or two roots can hand out
 the same ids.
 
-## Pen settings
+## Settings
+
+`settings` tunes the config's style. Each style has its own settings, below for Pen and under
+[Styles](#styles) for the others. A setting the style doesn't have is an error that names it, so
+switching `style` means switching its `settings` too. Lengths are in units of the 24 × 24 icon box.
+
+### Pen
 
 | Setting | Default | Range | |
 |---|---|---|---|
@@ -558,10 +566,191 @@ the same ids.
 | `hatch.opacity` | 0.7 | 0 to 1 | Opacity of the hatching. |
 | `hatch.coverage` | 0.55 | 0 to 1 | How much of each shape is hatched, from the shaded side. 0 turns hatching off. |
 
-Lengths are in units of the 24 × 24 icon box.
-
 ```ts
 settings: { wobble: 0.3, secondPass: 0, hatch: { angle: 45, coverage: 0.4 } },
+```
+
+## Styles
+
+![The calendar, gear, bell and filled heart in each of the twelve styles, one row per style](docs/images/styles.svg)
+
+`style` takes one id for the whole project; a per-pack or per-icon style is not supported. Every
+style draws in one ink, `currentColor`, so components take their colour as before, and every style
+draws the same on every engine.
+
+- **Line width.** Each style but Pen calls its line width `width`: the width a source stroke of 2
+  (Lucide's and Tabler's) is drawn at, scaled for other source widths. Pen keeps `lineWidth`.
+- **Filled icons** (Tabler filled, your filled SVGs) stay solid in every style but `neon`, where a
+  glass tube can't be solid: there a filled shape is a tube outline with a stronger glow inside.
+  Pen still hatches large filled shapes, as before.
+- **Closed shapes** that Pen would hatch get the style's own treatment where it has one (a wash,
+  shading, a scribble, spray, a paper piece), and [Overrides](#overrides) choose those shapes in
+  every style.
+- **Small sizes.** Each style but `pixelate` has a lighter form for 16 px and below, blended back
+  to your settings by 20 px, as Pen does (see [Sizes](#sizes)). `pixelate` keeps its grid.
+- **The seed** varies every style but `pixelate`, which ignores it: a grid has nothing to vary.
+
+Counts (marked "count") are rounded to whole numbers.
+
+### `brush`
+
+An ink brush: strokes swell and taper under drifting pressure, and closed shapes get a pale wash
+under a brushed outline.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 2.2 | 0.5 to 4 | Stroke width for a source stroke of 2. |
+| `pressure` | 0.55 | 0 to 1 | How far the width drifts along a stroke. 0 is even. |
+| `taper` | 1.6 | 0 to 4 | Length of an open stroke's tapers (the end's is longer). |
+| `wobble` | 0.14 | 0 to 1 | How far the brush drifts. |
+| `wash` | 0.22 | 0 to 1 | Opacity of a closed shape's wash. 0 turns it off. |
+
+### `dry-brush`
+
+Fast gestures: each stroke tapers, splits into bristle fibres and runs dry toward its end, and a
+closed loop is left a little open, like an ensō.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 2.4 | 0.5 to 4 | Stroke width for a source stroke of 2. |
+| `fibres` | 5 | 0 to 9, count | Bristle fibres per stroke. |
+| `dryness` | 0.5 | 0 to 1 | How early the fibres start and how broken they get. |
+| `gap` | 0.1 | 0 to 0.3 | The share of a closed loop left open (seeded ± 0.04). |
+| `wobble` | 0.22 | 0 to 1 | How far the gesture drifts. |
+
+### `pencil`
+
+Graphite: a few light, slightly offset passes per line, and closed shapes shaded with layers of
+fine strokes on one side.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 0.85 | 0.3 to 3 | Width of one pass for a source stroke of 2. |
+| `passes` | 3 | 1 to 4, count | Passes per line. |
+| `wobble` | 0.28 | 0 to 1 | How far each pass drifts. |
+| `shading.angle` | 65 | 0 to 180 | The first shading layer's angle in degrees; each further layer turns 30° more. |
+| `shading.spacing` | 0.9 | 0.4 to 4 | Distance between shading strokes. |
+| `shading.layers` | 2 | 1 to 3, count | Layers of shading. |
+| `shading.width` | 0.45 | 0.1 to 1.5 | Width of a shading stroke. |
+| `shading.opacity` | 0.32 | 0 to 1 | Opacity of the shading. |
+| `shading.coverage` | 0.6 | 0 to 1 | How much of each shape is shaded, from its right-hand side. 0 turns shading off. |
+
+### `rough`
+
+A loose sketch: strokes drawn twice, missing each other and overshooting their ends, and closed
+shapes filled with a zig-zag scribble.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 1.2 | 0.3 to 3 | Width of the first pass for a source stroke of 2; each later pass is 0.7 × it. |
+| `passes` | 2 | 1 to 3, count | Passes per stroke. |
+| `roughness` | 0.6 | 0 to 1 | How far the passes jitter. |
+| `overshoot` | 0.55 | 0 to 2 | Mean overshoot of an open stroke's ends. |
+| `scribble.angle` | 139 | 0 to 180 | The zig-zag's direction in degrees. |
+| `scribble.spacing` | 1.6 | 0.5 to 5 | Distance between the zig-zag's turns. |
+| `scribble.width` | 0.55 | 0.1 to 1.5 | Width of the scribble. |
+| `scribble.opacity` | 0.75 | 0 to 1 | Opacity of the scribble. |
+
+### `spatter`
+
+Sprayed on: a firm core line inside a halo of droplets, densest near the line; closed shapes are
+sprayed from one side.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 1.6 | 0.3 to 3 | Stroke width for a source stroke of 2. |
+| `core` | 0.7 | 0.3 to 1 | Width of the core line, as a share of the stroke width. |
+| `spread` | 1.8 | 0.3 to 4 | How far the halo reaches, as a multiple of the stroke width. |
+| `density` | 6 | 0 to 24 | Halo droplets per unit of stroke length. |
+| `drop` | 0.42 | 0.05 to 1 | Radius of the largest droplet (most are smaller). |
+| `opacity` | 0.8 | 0 to 1 | Opacity of the droplets. |
+| `body.density` | 1.6 | 0 to 12 | Droplets per square unit of a closed shape's sprayed part. |
+| `body.coverage` | 0.55 | 0 to 1 | How much of each closed shape is sprayed, from its right-hand side. 0 turns it off. |
+
+### `neon`
+
+A bent glass tube: strokes drawn hollow, broken where the tube bends sharply and once on each
+closed loop, with a faint glow.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 2.1 | 0.8 to 4 | The tube's diameter for a source stroke of 2. |
+| `wall` | 0.5 | 0.15 to 1.5 | Width of the tube's wall (at most 0.4 × the tube's width). |
+| `bend` | 52 | 15 to 150 | The tube breaks where it turns more than this, in degrees. |
+| `glow.width` | 2.6 | 1 to 5 | Width of the glow, as a multiple of the tube's. |
+| `glow.opacity` | 0.13 | 0 to 0.5 | Opacity of the glow. |
+
+### `constellation`
+
+Each stroke reduced to its key points, drawn as small stars joined by fine lines; filled shapes
+get a faint tint.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 1 | 0.3 to 3 | Line width for a source stroke of 2; a stroke's link is `link.width` × it. |
+| `detail` | 0.7 | 0.2 to 3 | How freely strokes are simplified: higher keeps fewer key points, so fewer stars. |
+| `star` | 1.1 | 0.3 to 3 | A star's radius (each seeded 0.75 to 1.25 × it). |
+| `link.width` | 0.6 | 0.1 to 1.5 | Width of the joining lines, as a share of the stroke's width. |
+| `link.opacity` | 0.75 | 0 to 1 | Opacity of the joining lines. |
+| `tint` | 0.25 | 0 to 0.6 | Opacity of fills and filled shapes. |
+
+### `cut-paper`
+
+Shapes torn from paper: each closed shape a solid piece with torn edges, turned and shifted a
+little over a soft shadow, the lines inside it cut out; lines outside are torn strips.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 2 | 0.5 to 4 | Width of a torn strip for a source stroke of 2. |
+| `tear` | 0.4 | 0 to 1.5 | How jagged the torn edges are. |
+| `tilt` | 6 | 0 to 20 | The largest turn of a piece, in degrees (each turns within ± half of it). |
+| `shift` | 0.6 | 0 to 2 | The largest shift of a piece (each moves within ± half of it on each axis). |
+| `shadow.x` | 0.7 | -3 to 3 | The shadow's horizontal offset. |
+| `shadow.y` | 0.9 | -3 to 3 | The shadow's vertical offset. |
+| `shadow.opacity` | 0.25 | 0 to 1 | Opacity of the shadow. 0 turns it off. |
+
+### `stamp`
+
+A rubber stamp: heavy, slightly worn strokes, with speckles where the ink missed and one pale
+patch where the stamp pressed lightly.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 2.4 | 0.5 to 4 | Stroke width for a source stroke of 2. |
+| `wear` | 0.22 | 0 to 1 | How rough the stroke edges are. |
+| `speckles` | 140 | 0 to 400, count | Speckles over the icon box. |
+| `speck` | 0.4 | 0.1 to 1.5 | Radius of the largest speckle (each seeded 0.55 to 1 × it). |
+| `patch` | 0.35 | 0 to 1 | Strength of the pale patch. 0 turns it off. |
+
+### `pixelate`
+
+The icon redrawn on a grid of square cells, a cell inked when enough of it is covered. With the
+default 16 cells, each cell is one pixel at 16 px.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 2 | 0.5 to 4 | Stroke width of the icon before it is pixelated, for a source stroke of 2. |
+| `grid` | 16 | 8 to 48, count | Cells per side. |
+| `coverage` | 0.5 | 0.1 to 0.9 | The share of a cell's five sample points that must be inked to ink it. |
+
+### `wind`
+
+A gust: the icon drawn plainly and a little smaller, with streaks trailing off every edge that
+faces away from the wind.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `width` | 1.8 | 0.5 to 4 | Stroke width for a source stroke of 2. |
+| `direction` | 0 | 0 to 360 | Where the wind blows, in degrees: 0 left to right, 90 downward. |
+| `scale` | 0.84 | 0.6 to 1 | The icon's size within its box, leaving room for the streaks. |
+| `streaks.spacing` | 0.45 | 0.2 to 2 | Distance between the rows the streaks run along. |
+| `streaks.density` | 0.65 | 0 to 1 | The chance of a streak at each trailing edge. 0 turns them off. |
+| `streaks.length` | 7 | 0 to 12 | Length of the longest streak (most are shorter). |
+| `streaks.opacity` | 0.6 | 0 to 1 | Mean opacity of the streaks (each seeded ± 0.25). |
+
+```ts
+style: "wind",
+settings: { direction: 45, streaks: { density: 0.4 } },
 ```
 
 ## Sizes
@@ -573,7 +762,8 @@ read better with a lighter pen, so list the sizes you use:
 sizes: [16, 24],
 ```
 
-Each icon is then drawn once per size. At 16 px and below the pen is lighter: thinner lines, less
+Each icon is then drawn once per size. At 16 px and below the pen is lighter (other styles have
+their own small form, see [Styles](#styles)): thinner lines, less
 wobble, sparser and fainter hatching. At 14 px and below the second outline is dropped. Between 16
 and 20 px the pen moves back to your settings, which apply in full from 20 px. The SVG target writes
 the largest size as `<name>.svg` and the others beside it as `<name>.<size>.svg`. Components pick
@@ -593,6 +783,9 @@ overrides: {
     "tabler/layout-grid": { hatch: [0, 3] },  // hatch only shapes 0 and 3
 },
 ```
+
+In the other styles `hatch` picks the same way which shapes get the style's treatment for closed
+shapes (a wash, shading, a scribble, spray, a paper piece) instead of hatching.
 
 `pen-icons preview --indices` shows each shape's number. Listing a number that is not a closed
 shape fails that icon. The defaults were tuned on a sample of
@@ -632,6 +825,13 @@ const icon = drawIcon({
 });
 const svg = svgDocument(icon.drawings[0]!.body);
 ```
+
+`bindStyle(name, settings)` takes any style id and checks the settings against that style.
+`STYLE_NAMES` lists the ids in display order, and `STYLE_SETTINGS` gives each style's `defaults`,
+`ranges` (`[min, max]` per setting, nested like the settings) and `integers` (the dotted paths of
+its counts), which is what the configurator builds its controls from. Each style also exports its
+own `<STYLE>_DEFAULTS`, `<STYLE>_RANGES` and settings type (`PEN_DEFAULTS`, `CUT_PAPER_RANGES`,
+`WindSettings`, ...).
 
 The `pen-icons/node` entry holds the Node-only parts the CLI is built on: `loadConfig`, `openPack`,
 `generate`, `applyOutputs` and `preview`. The bundler plugins are `pen-icons/vite`, `/webpack`,

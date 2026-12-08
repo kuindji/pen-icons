@@ -1,6 +1,7 @@
 # Pen Icons: more styles (plan 3)
 
-Date: 2026-12-07. Status: approved by the owner on 2026-12-07.
+Date: 2026-12-07. Status: approved by the owner on 2026-12-07. Plan 3 done (2026-12-08, 61e10ca): all
+eleven styles shipped, none dropped.
 
 Extends [the main design](2026-12-02-pen-icons-design.md) (Roadmap item 3).
 Everything there still holds unless this document says otherwise:
@@ -82,7 +83,7 @@ Stained glass, Trace contour (round 4).
   still recognisable. One colour only.
 - Approach A.
 - Filled icons stay solid in every style but Neon (see Filled shapes).
-- Brush signed off by the owner (2026-12-07) at commit 5b9b59e (first at bb374ea, again after the review fixes): defaults width 2.2, pressure 0.55, taper 1.6, wobble 0.14, wash 0.22.
+- Brush signed off by the owner (2026-12-07) at commit 5b9b59e (first at bb374ea, again after the review fixes): defaults width 2.2, pressure 0.55, taper 1.6, wobble 0.14, wash 0.22. The whole-plan review changed its drawing at 61e10ca (a solid's edge is also clipped off a hole that lies near a slanted outer edge, not only near the outer ring's box; Tabler filled `gift` and `file-spreadsheet` gain the clip, unchanged to the eye on the sheets): signed off in advance by the owner (2026-12-08), to be reviewed, at commit 61e10ca. iPhone re-check pending (phone away).
 - Dry brush signed off by the owner (2026-12-08) at commit fd52a11 (first at 0602df7, again after the review fixes; confirmed again at 7668ff7, where Pencil's review also kept its scrub out of holes): defaults width 2.4, fibres 5, dryness 0.5, gap 0.1, wobble 0.22.
 - Pencil signed off by the owner (2026-12-08) at commit 7668ff7 (first at cb8429a, again after the review fixes): defaults width 0.85, passes 3, wobble 0.28, shading angle 65, spacing 0.9, layers 2, width 0.45, opacity 0.32, coverage 0.6.
 - Rough signed off by the owner (2026-12-08) at commit ba8d0b3: defaults width 1.2, passes 2, roughness 0.6, overshoot 0.55, scribble angle 139, spacing 1.6, width 0.55, opacity 0.75. Owner-approved: passes drift slowly (inertia 0.85, a 1.5-unit step) so they miss each other; the scribble turns at the body's edge; overshoot at most a quarter of a line's length and jitter at most a tenth of its box, so dots and small loops keep their shape; at 16 px the one pass is 1.4 × the width.
@@ -92,7 +93,7 @@ Stained glass, Trace contour (round 4).
 - Cut paper signed off by the owner (2026-12-08) at commit 87a30b5 (first at c6d1019, again after the review fixes): defaults width 2.0, tear 0.4, tilt 6, shift 0.6, shadow x 0.7, y 0.9, opacity 0.25. Owner-approved: an outlined (not filled) body's paper is grown to its stroke's outer edge (its rings united with the band the stroke covers), so it matches the source's footprint and a line ending at its frame is a slit, not a nub; fills and dots inside a piece are cut out of it like lines (each drawn outside the pieces only); a dot drawn as a stroke (no longer than half its width) is punched out round at 0.85 × its width; strip edges tear at 0.7 × `tear` (planned 0.4); touching pieces join (one ink: no shadow can part them); strips have no shadow, each strip its own path; a paper outline far larger than its pieces fails as too complex.
 - Stamp signed off in advance by the owner (2026-12-08), to be reviewed, at commit 97ab6f8 (first at c3ceee9, again after the review fixes): defaults width 2.4, wear 0.22, speckles 140, speck 0.4, patch 0.35 (as planned). Deviations chosen on the sheets: a stroke no longer than half its width (a dot drawn as a stroke) is a round disc at 1.15 × half its width, not the square its caps would make; a mark wears at most a quarter of its box, so a dot or tiny loop keeps its shape; a solid wears its outer ring only, its other rings drawn exactly through their own points, and the rings inside the outer one clipped out (a ring outside it is an island and stays); strokes of one width share one path (in the order their widths first appear); the mask is left out when speckles and patch are both 0. iPhone check pending (phone away).
 - Pixelate signed off in advance by the owner (2026-12-08), to be reviewed, at commit acf08aa (first at 92369cc; the review fixes leave every sample and spot drawing unchanged): defaults width 2.0, grid 16, coverage 0.5 (planned 0.4). Seedless. Deviations chosen on the sheets: coverage 0.5, so a cell is inked when a majority (3) of its 5 samples are, which keeps small cut-outs in filled icons open (Tabler filled clock hands, keyboard keys, circle-plus) and outline strokes at one weight (0.4 filled them in); a filled body is its even-odd region only, its ring not stroked as well (so a filled pack is not grown by half a stroke); every stroke and dot is tested at least √2/4 of a cell each side (the farthest any point lies from a sample), so none slips between the samples; when no cell reaches `coverage` but some sample is inked, the cells with the most inked samples are inked, so a thin icon at a high coverage is not blank; the grid stays the setting at 24 px (16 cells, 1.5 px each, not pixel-aligned there), since the grid is the style's look; a `clear` region erases by winding number (nonzero), as the other styles' masks do. iPhone check pending (phone away).
-- Wind signed off in advance by the owner (2026-12-08), to be reviewed, at commit 6810602 (first at 9a6cdf4, again after the review fixes at f991c69; 6810602 changes no drawing): defaults width 1.8, direction 0, scale 0.84, streaks spacing 0.45, density 0.65, length 7, opacity 0.6 (as planned). Deviations chosen on the sheets: the plain icon is written as straight segments through the importer's points (it inks exactly what the coverage test samples); a streak that would reach other ink (inside a hole, between parts, Lucide `settings`' teeth) runs at most half the way there and stops 0.8 short of it, so holes and gaps stay open; streaks stop at the box's edge; at 16 px (blended from 20 px) the rows are at least 1.5 units apart (one pixel, planned spacing × 2) with density × 0.6 (planned 0.75), length kept (planned × 0.6, which left the streaks too short to see), opacity + 0.2, scale 0.9 (as planned), each streak starting 1 unit past its edge (attached streaks read as part of the glyph: Lucide `heading-1`'s 1 became a t), none shorter than 1.8, and none that would reach other ink; a streak's two edges (not only its centre row) keep 0.8 off other ink, so at 16 px no part of a streak touches the icon, and its butt end's corners stay in the box; a `clear` region is masked as straight segments (as the coverage test reads it). iPhone check pending (phone away).
+- Wind signed off in advance by the owner (2026-12-08), to be reviewed, at commit 61e10ca (first at 9a6cdf4, again after the review fixes at f991c69 and 6810602; the whole-plan review at 61e10ca drops a streak whose edges leave it no room, which was written backward (`h-.6`, `h-.4`): the golden custom `crossing`, and on the sheets Lucide `mouth` and `wallet`, Tabler `octahedron`): defaults width 1.8, direction 0, scale 0.84, streaks spacing 0.45, density 0.65, length 7, opacity 0.6 (as planned). Deviations chosen on the sheets: the plain icon is written as straight segments through the importer's points (it inks exactly what the coverage test samples); a streak that would reach other ink (inside a hole, between parts, Lucide `settings`' teeth) runs at most half the way there and stops 0.8 short of it, so holes and gaps stay open; streaks stop at the box's edge; at 16 px (blended from 20 px) the rows are at least 1.5 units apart (one pixel, planned spacing × 2) with density × 0.6 (planned 0.75), length kept (planned × 0.6, which left the streaks too short to see), opacity + 0.2, scale 0.9 (as planned), each streak starting 1 unit past its edge (attached streaks read as part of the glyph: Lucide `heading-1`'s 1 became a t), none shorter than 1.8, and none that would reach other ink; a streak's two edges (not only its centre row) keep 0.8 off other ink, so at 16 px no part of a streak touches the icon, and its butt end's corners stay in the box; a `clear` region is masked as straight segments (as the coverage test reads it). iPhone check pending (phone away).
 
 ## Design
 
@@ -216,6 +217,36 @@ still looks filled in every style:
   draws a set of icons in every style at 16, 24 and 48 px, light and dark,
   like the spike's page, for tuning and for the owner. Whether `pen-icons
   preview` also gets a `--style` flag is the builder's call.
+
+### Records (plan 3 close, 2026-12-08)
+
+- **Markup budget:** 262 144 characters per drawing body (`MARKUP_BUDGET`), unchanged through the
+  plan; the work budget stays 200 000 points. Every icon of the three packs draws within both in
+  every style at default settings, sizes 16 and 24 (`ALL_ICONS=1 bun test ./tests/all-icons.test.ts`
+  at 61e10ca).
+- **Markup per drawing at default settings** from that run, median / max (the max's icon), Lucide,
+  Tabler, Tabler filled:
+
+  | Style | Lucide | Tabler | Tabler filled |
+  |---|---|---|---|
+  | `pen` | 12 542 / 42 478 (package-open) | 6 524 / 45 153 (percentage-90) | 32 956 / 86 692 (email-stamp) |
+  | `brush` | 14 751 / 31 815 (fence) | 12 585 / 36 616 (dice-6) | 20 025 / 138 185 (brand-signal) |
+  | `dry-brush` | 11 775 / 35 622 (hop) | 10 985 / 37 205 (laurel-wreath-3) | 30 133 / 151 469 (brand-signal) |
+  | `pencil` | 13 017 / 44 693 (puzzle) | 11 085 / 51 047 (dice-6) | 20 975 / 182 478 (brand-signal) |
+  | `rough` | 8 312 / 37 494 (puzzle) | 6 148 / 41 672 (dice-6) | 16 100 / 145 842 (brand-signal) |
+  | `spatter` | 19 886 / 57 777 (loader-pinwheel) | 16 429 / 63 758 (brand-livewire) | 15 235 / 80 998 (brand-signal) |
+  | `neon` | 11 833 / 28 670 (grape) | 10 964 / 31 830 (replace-user) | 14 781 / 63 383 (brand-signal) |
+  | `constellation` | 1 431 / 6 757 (grape) | 1 523 / 4 548 (topology-star-ring-3) | 3 424 / 19 255 (brand-signal) |
+  | `cut-paper` | 6 174 / 14 919 (fence) | 5 056 / 18 007 (brand-storj) | 7 818 / 53 583 (blender) |
+  | `stamp` | 10 113 / 18 690 (hop) | 9 842 / 22 379 (brand-storj) | 12 475 / 53 072 (brand-signal) |
+  | `pixelate` | 603 / 1 337 (fence) | 558 / 1 055 (brand-signal) | 425 / 853 (brand-signal) |
+  | `wind` | 1 353 / 4 185 (grape) | 1 371 / 4 685 (brand-signal) | 2 056 / 13 409 (brand-signal) |
+
+- **`pen-icons preview`** has no `--style` flag (builder's call, section 1): it draws the config's
+  style; the development sheets (`scripts/sample-sheet.ts --style`, `scripts/style-sheet.ts`)
+  compare styles.
+- **Pixelate is seedless:** the seed varies nothing in it.
+- **Dropped styles:** none.
 
 ### Sign-off
 

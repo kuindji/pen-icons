@@ -436,9 +436,10 @@ Each is its own plan:
    [the plugins spec](2026-12-06-pen-icons-plugins-design.md): Vite, Vitest,
    webpack, Rspack, Rollup, esbuild, Bun, Metro, Next and Jest, each with a
    test project.
-3. **More styles.** Before release. Designed in
-   [the styles spec](2026-12-07-pen-icons-styles-design.md) (plan 3): eleven
-   styles beside Pen.
+3. **More styles:** done in plan 3, designed in
+   [the styles spec](2026-12-07-pen-icons-styles-design.md): eleven styles
+   beside Pen (`brush`, `dry-brush`, `pencil`, `rough`, `spatter`, `neon`,
+   `constellation`, `cut-paper`, `stamp`, `pixelate`, `wind`), all shipped.
 4. **Filled pack adapters:** Material Symbols, Phosphor, Font Awesome Free,
    Heroicons. Before release.
 5. **Web configurator,** in BearingKind's repo on the subdomain; can start
