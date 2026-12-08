@@ -5,6 +5,7 @@ import { brushStyle } from "./brush/style.js";
 import { dryBrushStyle } from "./dry-brush/style.js";
 import { penStyle } from "./pen/style.js";
 import { pencilStyle } from "./pencil/style.js";
+import { roughStyle } from "./rough/style.js";
 import type { BoundStyle, Style } from "./types.js";
 
 export type { BoundStyle, DrawContext, Style } from "./types.js";
@@ -18,6 +19,7 @@ const REGISTRY = {
     brush: brushStyle,
     "dry-brush": dryBrushStyle,
     pencil: pencilStyle,
+    rough: roughStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;
