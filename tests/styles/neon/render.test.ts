@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Art, P } from "../../../src/geom/types.js";
 import { hypot } from "../../../src/math.js";
-import { mulberry32 } from "../../../src/random.js";
-import { neonBody, neonWork, tubeRuns } from "../../../src/styles/neon/render.js";
+import { mulberry32, seedOf } from "../../../src/random.js";
+import { neonBody, neonWork, type Seam, tubeRuns } from "../../../src/styles/neon/render.js";
 import { NEON_DEFAULTS, neonForSize } from "../../../src/styles/neon/style.js";
 import type { SvgNode } from "../../../src/svg/xml.js";
 import { TABLER_FILLED_HEART, type StyleCase } from "../cases.js";
@@ -76,20 +76,20 @@ describe("tubeRuns", () => {
         expect(a!.pts[a!.pts.length - 1]![0]).toBeCloseTo(4.6, 10);
         expect(hypot(b!.pts[0]![0] - 5, b!.pts[0]![1])).toBeCloseTo(0.4, 10);
     });
-    test("a 32-point circle gives exactly one run, with a gap where it was opened", () => {
+    test("a 32-point circle gives exactly one run, opened by a seam with a wide gap", () => {
         const circle: P[] = Array.from({ length: 32 }, (_, i) => {
             const a = (i / 32) * 2 * Math.PI;
             return [12 + 8 * Math.cos(a), 12 + 8 * Math.sin(a)];
         });
         const runs = tubeRuns(circle, true, 52, mulberry32(7));
         expect(runs.length).toBe(1);
-        const r = runs[0]!.pts;
-        expect(runs[0]!.start).toBeUndefined();
-        expect(runs[0]!.end).toBeUndefined();
-        const gap = hypot(r[0]![0] - r[r.length - 1]![0], r[0]![1] - r[r.length - 1]![1]);
-        expect(gap).toBeGreaterThan(0.7);
-        expect(gap).toBeLessThan(0.81);
-        expect(len(r)).toBeCloseTo(len([...circle, circle[0]!]) - 0.8, 6);
+        const r = runs[0]!;
+        expect(r.start).toBeDefined();
+        expect(r.start!.open).toBe(true);
+        expect(r.end).toEqual(r.start);
+        const [a, z] = [r.pts[0]!, r.pts[r.pts.length - 1]!];
+        expect(hypot(a[0] - z[0], a[1] - z[1])).toBeLessThan(1e-9);
+        expect(len(r.pts)).toBeCloseTo(len([...circle, circle[0]!]), 6);
     });
     test("a closed square is four runs joined by seams, the loop's start included", () => {
         const sq: P[] = [
@@ -106,6 +106,7 @@ describe("tubeRuns", () => {
             expect(r.end).toBeDefined();
         }
         expect(runs[0]!.start).toEqual(runs[3]!.end);
+        expect(runs[0]!.start!.open).toBe(false);
     });
     test("a 0.5-unit run keeps a visible middle: 20 % pulled back at each end", () => {
         const [r] = tubeRuns(
@@ -221,6 +222,18 @@ describe("neon", () => {
 });
 
 describe("neon work", () => {
+    test("a grid of tiny loops is charged as small rings", () => {
+        const circ: P[] = Array.from({ length: 90 }, (_, i) => {
+            const a = (i / 90) * 2 * Math.PI;
+            return [5 + 0.8 * Math.cos(a), 5 + 0.8 * Math.sin(a)];
+        });
+        const art: Art = { lines: Array.from({ length: 64 }, () => ({ pts: circ, closed: true })) };
+        const p = neonForSize(NEON_DEFAULTS, 16);
+        expect(neonWork(art, p)).toBeLessThan(10000);
+        expect(numberCount(neonBody(art, { seed: "s", idPrefix: "x", p })) / 2).toBeLessThanOrEqual(
+            4 * neonWork(art, p) + 64,
+        );
+    });
     test("covers what it draws, with many bends and sharp settings", () => {
         const zig: P[] = Array.from({ length: 60 }, (_, i) => [i * 0.3, i % 2 ? 0 : 0.3]);
         const art: Art = {
@@ -234,5 +247,194 @@ describe("neon work", () => {
             const out = neonBody(art, { seed: "w", idPrefix: "x", p });
             expect(numberCount(out) / 2).toBeLessThanOrEqual(4 * neonWork(art, p) + 64);
         }
+    });
+});
+
+/** Each subpath of path data as its points (every coordinate pair, control points included). */
+const subpathPoints = (d: string): P[][] =>
+    d
+        .split("M")
+        .filter((x) => x.trim() !== "")
+        .map((x) => {
+            const n = x.match(/-?\d*\.?\d+/g)!.map(Number);
+            const out: P[] = [];
+            for (let i = 0; i + 1 < n.length; i += 2) out.push([n[i]!, n[i + 1]!]);
+            return out;
+        });
+const draw = (art: Art, settings: object = {}): SvgNode =>
+    parseBody(
+        neonBody(art, {
+            seed: "s",
+            idPrefix: "x",
+            p: neonForSize({ ...NEON_DEFAULTS, ...settings }, undefined),
+        }),
+    );
+const depth = (x: P, s: Seam): number => (x[0] - s.at[0]) * s.k[0] + (x[1] - s.at[1]) * s.k[1];
+
+describe("neon review", () => {
+    test("a run with one seam closes along the seam, its round end kept whole", () => {
+        const pts: P[] = [
+            [0, 0],
+            [5, 0],
+            [5, 5],
+        ];
+        const seam = tubeRuns(pts, false, 52, mulberry32(1))[0]!.end!;
+        const d = tubes(draw({ lines: [{ pts }] }))[0]!.attrs.d!;
+        const first = subpathPoints(d)[0]!;
+        // the closing Z runs from the last point back to the first: both on the seam's cut, 0.85 / 2 short of it
+        expect(d.split("M")[1]!.trim().endsWith("Z")).toBe(true);
+        expect(depth(first[0]!, seam)).toBeCloseTo(-0.425, 2);
+        expect(depth(first[first.length - 1]!, seam)).toBeCloseTo(-0.425, 2);
+        // the round end reaches 1.05 past the pulled-back start
+        expect(Math.min(...first.map((q) => q[0]))).toBeCloseTo(0.4 - 1.05, 1);
+    });
+
+    test("a loop's opening leaves the wide gap between its two ends", () => {
+        const circle: P[] = Array.from({ length: 32 }, (_, i) => {
+            const a = (i / 32) * 2 * Math.PI;
+            return [12 + 8 * Math.cos(a), 12 + 8 * Math.sin(a)];
+        });
+        // the drawing's own stream (seed "s"): its one loop draws first
+        const seam = tubeRuns(circle, true, 52, mulberry32(seedOf("s")))[0]!.start!;
+        const b = draw({ lines: [{ pts: circle, closed: true }] });
+        for (const q of subpathPoints(tubes(b)[0]!.attrs.d!).flat())
+            if (hypot(q[0] - seam.at[0], q[1] - seam.at[1]) < 3)
+                expect(Math.abs(depth(q, seam))).toBeGreaterThan((0.8 + 0.5) / 2 - 0.01);
+    });
+
+    test("a run too short for its seams is clipped to them, so runs never cross", () => {
+        const sq: P[] = [
+            [10, 10],
+            [11, 10],
+            [11, 11],
+            [10, 11],
+        ];
+        const runs = tubeRuns(sq, true, 52, mulberry32(1));
+        const d = tubes(draw({ lines: [{ pts: sq, closed: true }] }, { width: 0.8 }))[0]!.attrs.d!;
+        expect(d).not.toContain("C");
+        const subs = subpathPoints(d);
+        expect(subs.length).toBe(4);
+        const half = (0.35 + 0.32) / 2 - 0.01;
+        subs.forEach((pts, j) => {
+            for (const q of pts) {
+                expect(depth(q, runs[j]!.end!)).toBeLessThan(-half);
+                expect(depth(q, runs[j]!.start!)).toBeGreaterThan(half);
+            }
+        });
+    });
+
+    test("a loop no wider than the tube is one small ring without a glow", () => {
+        const b = draw({
+            lines: [
+                {
+                    pts: [
+                        [0, 0],
+                        [1, 0],
+                        [1, 1],
+                    ],
+                    closed: true,
+                },
+            ],
+        });
+        expect(all(b, "circle").length).toBe(1);
+        expect(tubes(b)).toEqual([]);
+        expect(glows(b)).toEqual([]);
+    });
+
+    test("an open L too short for its seam: each leg clipped to its side of it", () => {
+        const pts: P[] = [
+            [0, 0],
+            [0.5, 0],
+            [0.5, 0.5],
+        ];
+        const [a] = tubeRuns(pts, false, 52, mulberry32(1), 2.1);
+        const subs = subpathPoints(tubes(draw({ lines: [{ pts }] }))[0]!.attrs.d!);
+        expect(subs.length).toBe(2);
+        const half = (0.35 + 0.5) / 2 - 0.01;
+        for (const q of subs[0]!) expect(depth(q, a!.end!)).toBeLessThan(-half);
+        for (const q of subs[1]!) expect(depth(q, a!.end!)).toBeGreaterThan(half);
+    });
+
+    test("a tight curve (a rounded tip) is one sharp corner with a seam: Lucide star", () => {
+        const t = tubes(body(lucide("star")));
+        // five tips, five seams: five pieces of tube
+        expect(subpaths(t[0]!.attrs.d!)).toBe(5);
+    });
+
+    test("a tiny hole in a filled shape gets no glow over it", () => {
+        const b = draw({
+            fills: [
+                [
+                    [
+                        [2, 2],
+                        [22, 2],
+                        [22, 22],
+                        [2, 22],
+                    ],
+                    [
+                        [11.5, 11.5],
+                        [12.5, 11.5],
+                        [12.5, 12.5],
+                        [11.5, 12.5],
+                    ],
+                ],
+            ],
+        });
+        // the outer square's four runs only
+        const g = subpathPoints(glows(b)[0]!.attrs.d!);
+        expect(g.length).toBe(4);
+        for (const q of g.flat()) expect(hypot(q[0] - 12, q[1] - 12)).toBeGreaterThan(5);
+    });
+
+    test("a pull-back landing on a vertex keeps the round end whole", () => {
+        const pts: P[] = [
+            [0, 0],
+            [0.4, 0],
+            [5, 0],
+        ];
+        const run = tubeRuns(pts, false, 52, mulberry32(1))[0]!.pts;
+        expect(run[0]).toEqual([0.4, 0]);
+        expect(run[1]).not.toEqual([0.4, 0]);
+        const first = subpathPoints(tubes(draw({ lines: [{ pts }] }))[0]!.attrs.d!)[0]!;
+        expect(Math.min(...first.map((q) => q[0]))).toBeCloseTo(0.4 - 1.05, 1);
+    });
+
+    test("a small dot's ring is never stroked wider than its radius", () => {
+        const c = all(draw({ dots: [[12, 12, 0.3125]] }), "circle")[0]!;
+        expect(c.attrs.r).toBe("0.25");
+        expect(c.attrs["stroke-width"]).toBe("0.25");
+    });
+
+    test("a bend of exactly 120° is a seam", () => {
+        const [a] = tubeRuns(
+            [
+                [0, 0],
+                [5, 0],
+                [2.5, (5 * Math.sqrt(3)) / 2],
+            ],
+            false,
+            52,
+            mulberry32(1),
+        );
+        expect(a!.end).toBeDefined();
+    });
+
+    test("a tiny loop takes its draw: the loops after it open in the same place whatever its size", () => {
+        const circle = (r: number, cx: number): P[] =>
+            Array.from({ length: 32 }, (_, i) => {
+                const a = (i / 32) * 2 * Math.PI;
+                return [cx + r * Math.cos(a), 12 + r * Math.sin(a)];
+            });
+        const big = (r: number): string =>
+            tubes(
+                draw({
+                    lines: [
+                        { pts: circle(r, 4), closed: true },
+                        { pts: circle(6, 15), closed: true },
+                    ],
+                }),
+            )[0]!.attrs.d!;
+        const second = (d: string): string => "M" + d.split("M").slice(-1)[0];
+        expect(second(big(1.05))).toBe(second(big(1.06)));
     });
 });
