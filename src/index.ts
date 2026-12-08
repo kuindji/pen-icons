@@ -123,3 +123,8 @@ export {
     type CutPaperSettings,
 } from "./styles/cut-paper/style.js";
 export { STAMP_DEFAULTS, STAMP_RANGES, type StampSettings } from "./styles/stamp/style.js";
+export {
+    PIXELATE_DEFAULTS,
+    PIXELATE_RANGES,
+    type PixelateSettings,
+} from "./styles/pixelate/style.js";

@@ -8,6 +8,7 @@ import { dryBrushStyle } from "./dry-brush/style.js";
 import { penStyle } from "./pen/style.js";
 import { neonStyle } from "./neon/style.js";
 import { pencilStyle } from "./pencil/style.js";
+import { pixelateStyle } from "./pixelate/style.js";
 import { roughStyle } from "./rough/style.js";
 import { spatterStyle } from "./spatter/style.js";
 import { stampStyle } from "./stamp/style.js";
@@ -30,6 +31,7 @@ const REGISTRY = {
     constellation: constellationStyle,
     "cut-paper": cutPaperStyle,
     stamp: stampStyle,
+    pixelate: pixelateStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;

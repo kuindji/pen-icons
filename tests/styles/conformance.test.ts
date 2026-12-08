@@ -13,8 +13,8 @@ import { GOLDEN_CASES, LAYERED_ART, TABLER_FILLED_HEART } from "./cases.js";
 import { type ExtremeResult, leaves, settingsOf } from "./extremes.js";
 import { bodyProblems, casePrefix, drawCase, numberCount, readCase } from "./helpers.js";
 
-/** Styles whose seed changes nothing (Pixelate adds itself). */
-const SEEDLESS = new Set<StyleName>([]);
+/** Styles whose seed changes nothing. */
+const SEEDLESS = new Set<StyleName>(["pixelate"]);
 /** Styles whose filled bodies look the same as stroked ones (cut paper is solid either way). */
 const SAME_WHEN_FILLED = new Set<StyleName>(["pen", "cut-paper"]);
 /** The work estimate may undercount the numbers written by at most this factor (Pen passes it). */

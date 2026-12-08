@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { Art, P } from "../../src/geom/types.js";
 import { cos, PI, sin } from "../../src/math.js";
 import { clipDef, finish, layered, newCanvas, nextId } from "../../src/styles/shared/canvas.js";
-import { coverageWork, ringIndex } from "../../src/styles/shared/coverage.js";
+import {
+    coverageWork,
+    inkCoverage,
+    inkCoverageWork,
+    inkIndex,
+    ringIndex,
+} from "../../src/styles/shared/coverage.js";
 import { bbox, nums, poly, resample } from "../../src/styles/shared/path.js";
 import {
     bits,
@@ -386,6 +392,136 @@ describe("coverage", () => {
         expect(coverageWork(idx, [])).toBe(Math.ceil(build / 16));
         expect(coverageWork(idx, [[12, 16]])).toBe(Math.ceil((build + 16 * 3) / 16));
         expect(coverageWork(idx, [[undefined, 16]])).toBe(Math.ceil((build + 16 * 3) / 16));
+    });
+    test("groups: one even-odd test per group of rings", () => {
+        // a square with its hole, and a second square over the hole: the hole is inside the second shape
+        const idx = ringIndex([sq(2, 2, 22, 22), sq(8, 8, 16, 16), sq(10, 10, 14, 14)], [0, 0, 1]);
+        expect(idx.depth([4, 12])).toBe(1);
+        expect(idx.depth([9, 12])).toBe(0);
+        expect(idx.depth([12, 12])).toBe(1);
+    });
+});
+
+describe("ink coverage", () => {
+    const sq = (x0: number, y0: number, x1: number, y1: number): P[] => [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+    ];
+    test("strokes at their width (wk applied), round at their ends; dots as discs", () => {
+        const ink = inkCoverage(
+            {
+                lines: [
+                    {
+                        pts: [
+                            [4, 12],
+                            [20, 12],
+                        ],
+                    },
+                    { pts: [[4, 4]], w: 3 },
+                ],
+                dots: [[20, 20, 1]],
+                wk: 0.5,
+            },
+            2,
+        );
+        expect(ink([12, 12.49])).toBe(true);
+        expect(ink([12, 12.51])).toBe(false);
+        expect(ink([3.6, 12.2])).toBe(true);
+        expect(ink([3.4, 12])).toBe(false);
+        expect(ink([4.5, 4.5])).toBe(true);
+        expect(ink([4.6, 4.6])).toBe(false);
+        expect(ink([20.6, 20.6])).toBe(true);
+        expect(ink([20.8, 20.8])).toBe(false);
+    });
+    test("fills and filled bodies even-odd per shape; an unfilled body its rings only", () => {
+        const art: Art = {
+            bodies: [[sq(2, 2, 10, 10)], [sq(14, 2, 22, 10)]],
+            filled: [1],
+            fills: [[sq(2, 14, 22, 22), sq(8, 16, 16, 20)]],
+        };
+        const ink = inkCoverage(art, 1);
+        expect(ink([6, 6])).toBe(false);
+        expect(ink([2.4, 6])).toBe(true);
+        expect(ink([18, 6])).toBe(true);
+        // a filled body is its region: no stroke past its ring
+        expect(ink([13.8, 6])).toBe(false);
+        expect(ink([4, 18])).toBe(true);
+        expect(ink([12, 18])).toBe(false);
+    });
+    test("clear erases this level; over inks on top, cleared or not", () => {
+        const art: Art = {
+            fills: [sq(2, 2, 22, 22)],
+            clear: [sq(10, 10, 14, 14)],
+            over: { dots: [[12, 12, 1]], clear: [sq(0, 0, 4, 4)] },
+        };
+        const ink = inkCoverage(art, 2);
+        expect(ink([5, 5])).toBe(true);
+        expect(ink([10.5, 10.5])).toBe(false);
+        expect(ink([12, 12])).toBe(true);
+    });
+    test("a huge stroke width costs at most 32 × 32 cells a segment, and a query outside the box still finds it", () => {
+        const idx = inkIndex(
+            {
+                lines: [
+                    {
+                        pts: [
+                            [12, 12],
+                            [12.5, 12],
+                        ],
+                        w: 200,
+                    },
+                ],
+            },
+            2,
+        );
+        // the stroke, the segment and its 1024 entries; two empty region indexes
+        expect(idx.size).toBe(1 + 1 + 1024);
+        expect(idx.test([-30, 40])).toBe(true);
+        expect(idx.test([120, 12])).toBe(false);
+        expect(idx.visits([5, 5])).toBe(1);
+    });
+    test("minHalf: no stroke or dot thinner than it each side", () => {
+        const art: Art = {
+            lines: [
+                {
+                    pts: [
+                        [4, 12],
+                        [20, 12],
+                    ],
+                    w: 0.5,
+                },
+            ],
+            dots: [[4, 4, 0.1]],
+        };
+        expect(inkCoverage(art, 2)([12, 12.3])).toBe(false);
+        expect(inkCoverage(art, 2, 0.375)([12, 12.3])).toBe(true);
+        expect(inkCoverage(art, 2, 0.375)([4.3, 4])).toBe(true);
+        expect(inkCoverage(art, 2, 0.375)([12, 12.4])).toBe(false);
+    });
+    test("inkCoverageWork: the index's size and each sample's visits, a sixteenth each", () => {
+        const art: Art = {
+            lines: [
+                {
+                    pts: [
+                        [2, 12],
+                        [22, 12],
+                    ],
+                },
+            ],
+            fills: [sq(2, 2, 6, 6)],
+        };
+        const idx = inkIndex(art, 2);
+        const samples: P[] = [
+            [12, 12],
+            [4, 4],
+            [20, 20],
+        ];
+        const visits = samples.reduce((n, p) => n + 1 + idx.visits(p), 0);
+        expect(idx.visits([12, 12])).toBe(1);
+        expect(idx.visits([4, 4])).toBe(2);
+        expect(inkCoverageWork(art, 2, samples)).toBe(Math.ceil((idx.size + visits) / 16));
     });
 });
 
