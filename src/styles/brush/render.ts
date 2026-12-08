@@ -1,9 +1,8 @@
 // Inks an Art with an ink brush: strokes swell and taper under drifting pressure, bodies get a pale wash under a
 // brushed outline, fills and filled bodies are solid under a brushed edge. Ink is currentColor; deterministic.
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
-import { hypot } from "../../math.js";
 import { type Canvas, clipDef, finish, layered, newCanvas } from "../shared/canvas.js";
-import { strokeOutline } from "../shared/outline.js";
+import { strokeOutline, taperedHalfWidths } from "../shared/outline.js";
 import { bbox, curve, f, resample, resampleCount, wander } from "../shared/path.js";
 
 /** The brush in the art's units, as `brushForSize` makes it for one size. */
@@ -19,50 +18,12 @@ export interface Brush {
 
 /** A stroke's resampling step: finer than Pen's, so the outline's swell is smooth. */
 const STROKE_STEP = 0.45;
-/** The end taper is this much longer than the start's. */
-const END_TAPER = 1.6;
-/** A tapered end keeps this fraction of the width, so a short stroke never tapers to nothing. */
-const TIP = 0.25;
-/** The tapers take at most this fraction of a stroke's length together. */
-const TAPER_SHARE = 0.8;
 /** The brushed edge round a solid shape, as a fraction of the stroke width: thin, so holes in it stay open. */
 const EDGE = 0.45;
 /** A solid shape drifts this much of the brush's wobble, so its outline stays close to the source's. */
 const SOLID_DRIFT = 0.6;
 /** Dots are drawn a little larger than their source, as a brush dab. */
 const DOT = 1.15;
-
-/**
- * Half widths along a stroke: the width under a slow pressure drift (one draw per point), and on an open stroke the
- * tapers at both ends.
- */
-function halfWidths(
-    pts: readonly P[],
-    closed: boolean,
-    width: number,
-    p: Brush,
-    rnd: () => number,
-): number[] {
-    const n = pts.length;
-    const along: number[] = [0];
-    for (let i = 1; i < n; i++)
-        along.push(along[i - 1]! + hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
-    const total = along[n - 1] ?? 0;
-    // the tapers shrink on a short stroke so that together they take at most TAPER_SHARE of it
-    const fit = p.taper > 0 ? Math.min(1, (TAPER_SHARE * total) / (p.taper * (1 + END_TAPER))) : 0;
-    const start = p.taper * fit,
-        end = p.taper * END_TAPER * fit;
-    let drift = 0;
-    return pts.map((_, i) => {
-        drift = drift * 0.85 + (rnd() * 2 - 1) * 0.15;
-        let w = width * (1 + p.pressure * 0.5 * drift);
-        if (!closed && start > 0) {
-            const ramp = Math.min(1, along[i]! / start, (total - along[i]!) / end);
-            w *= TIP + (1 - TIP) * Math.sqrt(Math.max(0, ramp));
-        }
-        return w / 2;
-    });
-}
 
 /** One brushed stroke as a filled outline path. */
 function brushStroke(
@@ -74,7 +35,7 @@ function brushStroke(
     step = STROKE_STEP,
 ): string {
     const line = wander(resample(pts, closed, step), c.rnd, p.wobble);
-    const hw = halfWidths(line, closed, width, p, c.rnd);
+    const hw = taperedHalfWidths(line, closed, width, p.pressure, p.taper, c.rnd);
     if (line.length < 2) {
         const [x, y] = line[0] ?? [0, 0];
         return line.length === 0 ? "" : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(hw[0] ?? 0)}"/>`;

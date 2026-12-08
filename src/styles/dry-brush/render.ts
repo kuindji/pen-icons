@@ -1,0 +1,247 @@
+// Inks an Art in fast dry-brush gestures: each stroke a tapering brush stroke that splits into bristle fibres toward
+// its end, closed loops left open like an ensō, dots as dabs, filled shapes scrubbed in with dense strokes. Ink is
+// currentColor; deterministic.
+import { type Art, type P, rings, type Shape } from "../../geom/types.js";
+import { hypot } from "../../math.js";
+import { type Canvas, clipDef, finish, layered, newCanvas } from "../shared/canvas.js";
+import { parallelLines } from "../shared/hatch.js";
+import { offsetLine, strokeOutline, taperedHalfWidths } from "../shared/outline.js";
+import { bbox, curve, f, resample, resampleCount, wander } from "../shared/path.js";
+import { type Stroke, strokesOf } from "../shared/strokes.js";
+
+/** The dry brush in the art's units, as `dryBrushForSize` makes it for one size. */
+export interface DryBrush {
+    width: number;
+    /** Bristle fibres per stroke (0: none). */
+    fibres: number;
+    dryness: number;
+    /** The fraction of a closed loop left open. */
+    gap: number;
+    wobble: number;
+    /** The start taper's length in units (the end's is 1.6 times longer). */
+    taper: number;
+}
+
+/** A gesture's resampling step. */
+const STEP = 0.45;
+/** A stroke's loaded part is this much of its width. */
+const BODY = 0.8;
+/** The pressure drift along a stroke. */
+const PRESSURE = 0.55;
+/** The seeded spread of a closed loop's gap (never more than the gap). */
+const GAP_JITTER = 0.04;
+/** Fibres spread across this much of the stroke's width, a little past its loaded part. */
+const FIBRE_SPREAD = 1.05;
+/** A dab is this much wider than tall. */
+const DAB = 1.35;
+/** The scrub's strokes: their resampling step, their spacing (a fraction of their width), their drift. */
+const SCRUB_STEP = 1;
+const SCRUB_SPACING = 0.55;
+const SCRUB_DRIFT = 0.5;
+/** The scrub's direction: this many degrees, plus up to SCRUB_TURN more (seeded per shape). */
+const SCRUB_ANGLE = 30;
+const SCRUB_TURN = 30;
+
+const dist = (a: P, b: P): number => hypot(b[0] - a[0], b[1] - a[1]);
+
+/**
+ * A closed ring as one open run round it: resampled, starting at a seeded point, and covering `1 − gap` of the loop
+ * (±0.04 seeded, never past the whole loop). Two draws, the start then the length.
+ */
+export function ensoRun(ring: readonly P[], rnd: () => number, gap: number): P[] {
+    const pts = resample(ring, true, STEP);
+    const at = rnd(),
+        spread = rnd();
+    const n = pts.length;
+    if (n < 2) return pts;
+    const k = Math.floor(at * n);
+    const loop = [...pts.slice(k), ...pts.slice(0, k), pts[k]!];
+    let total = 0;
+    for (let i = 1; i < loop.length; i++) total += dist(loop[i - 1]!, loop[i]!);
+    const want =
+        total * Math.min(1, 1 - gap + (spread * 2 - 1) * Math.min(GAP_JITTER, Math.max(0, gap)));
+    const out: P[] = [loop[0]!];
+    let acc = 0;
+    for (let i = 1; i < loop.length; i++) {
+        const a = loop[i - 1]!,
+            b = loop[i]!,
+            seg = dist(a, b);
+        if (acc + seg >= want) {
+            const t = seg > 0 ? (want - acc) / seg : 0;
+            if (t > 1e-9) out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            break;
+        }
+        out.push(b);
+        acc += seg;
+    }
+    return out;
+}
+
+/** A drawing's marks, each kind drawn in its own layer. */
+interface Marks {
+    /** Scrubbed-in solids, under everything. */
+    under: string[];
+    /** Loaded strokes (filled outlines) and dabs. */
+    ink: string[];
+    /** Fibres (dashed strokes), on top. */
+    fibres: string[];
+}
+
+/** A brush dab: an ellipse at a seeded angle (one draw). */
+function dab(c: Canvas, x: number, y: number, r: number): string {
+    return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(r * DAB)}" ry="${f(r)}" transform="rotate(${f(c.rnd() * 180)} ${f(x)} ${f(y)})"/>`;
+}
+
+/** The fibres of a gesture: thin dashed strokes across its width over its latter part, more broken when drier. */
+function fibresOf(c: Canvas, line: readonly P[], w: number, p: DryBrush): string[] {
+    const out: string[] = [],
+        n = line.length;
+    const broken = 0.4 + 1.2 * p.dryness;
+    for (let k = 0; k < p.fibres; k++) {
+        const off = p.fibres === 1 ? 0 : (k / (p.fibres - 1) - 0.5) * w * FIBRE_SPREAD;
+        // a drier brush splits earlier
+        const from = 0.65 - 0.3 * p.dryness + (c.rnd() * 2 - 1) * 0.15,
+            to = 0.8 + c.rnd() * 0.2;
+        const width = w * (0.135 + c.rnd() * 0.085);
+        const dash = [
+            1 + c.rnd() * 3,
+            (0.3 + c.rnd() * 0.8) * broken,
+            0.5 + c.rnd() * 2,
+            (0.4 + c.rnd()) * broken,
+        ];
+        const seg = line.slice(Math.floor(n * from), Math.floor(n * to));
+        if (seg.length < 2) continue;
+        out.push(
+            `<path d="${curve(offsetLine(seg, false, off), false)}" stroke-width="${f(width)}" stroke-dasharray="${dash.map(f).join(" ")}"/>`,
+        );
+    }
+    return out;
+}
+
+/** One gesture: a closed stroke opened into an ensō, drifted, inked as a tapering outline with its fibres. */
+function gesture(c: Canvas, s: Stroke, p: DryBrush, m: Marks): void {
+    const bw = s.w * BODY;
+    if (s.closed) {
+        // a loop no wider than the brush is a dab: its gesture would only smudge round itself
+        const [x0, y0, x1, y1] = bbox([s.pts]),
+            size = Math.max(x1 - x0, y1 - y0);
+        if (size <= bw) {
+            m.ink.push(dab(c, (x0 + x1) / 2, (y0 + y1) / 2, ((size + bw) / 2) * 0.85));
+            return;
+        }
+    }
+    const run = s.closed ? ensoRun(s.pts, c.rnd, p.gap) : resample(s.pts, false, STEP);
+    const line = wander(run, c.rnd, p.wobble);
+    if (line.length < 2) {
+        const [x, y] = line[0] ?? [0, 0];
+        if (line.length === 1) m.ink.push(dab(c, x, y, bw / 2));
+        return;
+    }
+    const hw = taperedHalfWidths(line, false, bw, PRESSURE, p.taper, c.rnd);
+    m.ink.push(`<path d="${strokeOutline(line, false, hw)}"/>`);
+    m.fibres.push(...fibresOf(c, line, s.w, p));
+}
+
+/**
+ * A filled shape scrubbed in: dense brush strokes along parallel lines at a seeded angle, spaced closer than their
+ * width, clipped to the shape (even-odd, so holes stay empty), with the outer ring's gesture on top, kept out of
+ * the holes.
+ */
+function scrub(c: Canvas, s: Shape, w: number, p: DryBrush, m: Marks): void {
+    const rs = rings(s).filter((r) => r.length > 0);
+    const outer = rs[0];
+    if (outer === undefined) return;
+    const bw = w * BODY,
+        amp = p.wobble * SCRUB_DRIFT;
+    const angle = SCRUB_ANGLE + c.rnd() * SCRUB_TURN;
+    // the strokes start and end past the shape, so their tapers fall outside the clip
+    const reach = p.taper * 2.6 + bw;
+    const strokes = parallelLines(rs, angle, bw * SCRUB_SPACING, 0.5, reach).map(([a, b]) => {
+        const line = wander(resample([a, b], false, SCRUB_STEP), c.rnd, amp);
+        return strokeOutline(
+            line,
+            false,
+            taperedHalfWidths(line, false, bw, PRESSURE, p.taper, c.rnd),
+        );
+    });
+    const region = rs.map((r) => curve(wander(resample(r, true), c.rnd, amp), true));
+    const id = clipDef(c, region.join(""));
+    m.under.push(`<g clip-path="url(#${id})"><path d="${strokes.join("")}"/></g>`);
+    if (rs.length === 1)
+        return gesture(c, { pts: outer, closed: true, w, body: true, filled: true }, p, m);
+    // the outer gesture is clipped to everything but the holes
+    const edge: Marks = { under: [], ink: [], fibres: [] };
+    gesture(c, { pts: outer, closed: true, w, body: true, filled: true }, p, edge);
+    const hid = clipDef(c, `M-4 -4H28V28H-4Z${region.slice(1).join("")}`);
+    m.ink.push(`<g clip-path="url(#${hid})">${edge.ink.join("")}</g>`);
+    if (edge.fibres.length)
+        m.fibres.push(`<g clip-path="url(#${hid})">${edge.fibres.join("")}</g>`);
+}
+
+function inkArt(c: Canvas, a: Art, p: DryBrush): string {
+    const m: Marks = { under: [], ink: [], fibres: [] };
+    const w = p.width * (a.wk ?? 1);
+    const filled = new Set(a.filled ?? []);
+    (a.bodies ?? []).forEach((b, n) => {
+        if (filled.has(n)) scrub(c, b, w, p, m);
+    });
+    for (const fl of a.fills ?? []) scrub(c, fl, w, p, m);
+    for (const s of strokesOf(a, p.width)) if (!s.filled) gesture(c, s, p, m);
+    for (const [x, y, r] of a.dots ?? []) m.ink.push(dab(c, x, y, r));
+    const fibres = m.fibres.length
+        ? `<g fill="none" stroke="currentColor" stroke-linecap="round">${m.fibres.join("")}</g>`
+        : "";
+    return layered(c, a, m.under.join("") + m.ink.join("") + fibres, (over) => inkArt(c, over, p));
+}
+
+/** The icon's inner markup: defs (ids prefixed `idPrefix`) and the inked group, seeded from `seed`. */
+export function dryBrushBody(
+    art: Art,
+    opts: { seed: string; idPrefix: string; p: DryBrush },
+): string {
+    const c = newCanvas(opts.seed, opts.idPrefix);
+    const g = inkArt(c, art, opts.p);
+    return finish(c, `<g fill="currentColor">${g}</g>`);
+}
+
+/** Points a gesture writes: both sides of its outline, a cubic (3 points) each, and its fibres. */
+function gestureWork(pts: readonly P[], closed: boolean, p: DryBrush): number {
+    const k = resampleCount(pts, closed, STEP) + (closed ? 2 : 0);
+    return k * 2 * 3 + 3 + p.fibres * (k * 3 + 6);
+}
+
+/** Points a scrubbed shape writes: its strokes over the box's diagonal at any angle, its clips and its edge. */
+function scrubWork(s: Shape, w: number, p: DryBrush): number {
+    const rs = rings(s).filter((r) => r.length > 0);
+    const outer = rs[0];
+    if (outer === undefined) return 0;
+    const bw = w * BODY,
+        spacing = bw * SCRUB_SPACING;
+    const [x0, y0, x1, y1] = bbox(rs),
+        diag = hypot(x1 - x0, y1 - y0);
+    // spacing is never zero for a validated width; a hand-built art with wk 0 draws no strokes
+    const lines = spacing > 0 ? Math.ceil(diag / spacing) + 2 : 0;
+    const perLine = Math.round((diag + 2 * (p.taper * 2.6 + bw)) / SCRUB_STEP) + 2;
+    let n = lines * (perLine * 2 * 3 + 3) + 4;
+    for (const r of rs) n += resampleCount(r, true) * 3 + 1;
+    // the holes' clip
+    if (rs.length > 1) n += 8 + rs.reduce((t, r) => t + resampleCount(r, true) * 3 + 1, 0);
+    return n + gestureWork(outer, true, p);
+}
+
+/** An estimate of the points `dryBrushBody` writes for `art`. */
+export function dryBrushWork(art: Art, p: DryBrush): number {
+    let n = 0;
+    const w = p.width * (art.wk ?? 1);
+    const filled = new Set(art.filled ?? []);
+    (art.bodies ?? []).forEach((b, i) => {
+        if (filled.has(i)) n += scrubWork(b, w, p);
+    });
+    for (const fl of art.fills ?? []) n += scrubWork(fl, w, p);
+    for (const s of strokesOf(art, p.width)) if (!s.filled) n += gestureWork(s.pts, s.closed, p);
+    n += (art.dots?.length ?? 0) * 4;
+    // the mask's box and white rect, then each region
+    if (art.clear?.length) n += 8;
+    for (const c of art.clear ?? []) n += c.length * 3 + 1;
+    return n + (art.over ? dryBrushWork(art.over, p) : 0);
+}

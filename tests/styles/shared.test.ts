@@ -235,3 +235,65 @@ describe("rings", () => {
         expect(rings(sq)).toEqual([sq]);
     });
 });
+
+describe("hatch", () => {
+    const square: P[] = [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [0, 10],
+    ];
+    test("parallelLines over a 10 × 10 square at angle 0, spacing 2: five horizontal lines", async () => {
+        const { parallelLines } = await import("../../src/styles/shared/hatch.js");
+        const lines = parallelLines([square], 0, 2);
+        expect(lines.length).toBe(5);
+        lines.forEach(([a, b], i) => {
+            expect(a[1]).toBeCloseTo(1 + 2 * i, 10);
+            expect(b[1]).toBeCloseTo(1 + 2 * i, 10);
+            // across the box, past it by the margin (1)
+            expect(a[0]).toBeCloseTo(-1, 10);
+            expect(b[0]).toBeCloseTo(11, 10);
+        });
+    });
+    test("phase and margin move the lines; no spacing or no rings gives none", async () => {
+        const { parallelLines } = await import("../../src/styles/shared/hatch.js");
+        const lines = parallelLines([square], 0, 2, 0, 3);
+        expect(lines[0]![0][1]).toBeCloseTo(0, 10);
+        expect(lines[0]![0][0]).toBeCloseTo(-3, 10);
+        expect(parallelLines([square], 0, 0)).toEqual([]);
+        expect(parallelLines([], 0, 2)).toEqual([]);
+    });
+    test("at 90 degrees the lines are vertical", async () => {
+        const { parallelLines } = await import("../../src/styles/shared/hatch.js");
+        const lines = parallelLines([square], 90, 2);
+        expect(lines.length).toBe(5);
+        for (const [a, b] of lines) expect(Math.abs(a[0] - b[0])).toBeLessThan(1e-9);
+    });
+});
+
+describe("offsets and tapers", () => {
+    test("offsetLine moves a line along its left normal", async () => {
+        const { offsetLine } = await import("../../src/styles/shared/outline.js");
+        const line: P[] = [
+            [0, 0],
+            [5, 0],
+            [10, 0],
+        ];
+        for (const [x, y] of offsetLine(line, false, 2)) {
+            expect(y).toBeCloseTo(2, 10);
+            expect(x === 0 || x === 5 || x === 10).toBe(true);
+        }
+    });
+    test("taperedHalfWidths: even without pressure or taper; thinner at the ends with a taper", async () => {
+        const { taperedHalfWidths } = await import("../../src/styles/shared/outline.js");
+        const line: P[] = Array.from({ length: 21 }, (_, i): P => [i * 0.5, 0]);
+        const rnd = (): number => 0.3;
+        expect(new Set(taperedHalfWidths(line, false, 2, 0, 0, rnd))).toEqual(new Set([1]));
+        const hw = taperedHalfWidths(line, false, 2, 0, 1, rnd);
+        expect(hw[0]).toBeCloseTo(0.25, 10);
+        expect(hw.at(-1)).toBeCloseTo(0.25, 10);
+        expect(hw[10]).toBe(1);
+        // a closed stroke has no tapers
+        expect(new Set(taperedHalfWidths(line, true, 2, 0, 1, rnd))).toEqual(new Set([1]));
+    });
+});

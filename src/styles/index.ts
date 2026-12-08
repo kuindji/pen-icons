@@ -2,6 +2,7 @@
 
 import { ConfigError } from "../config/errors.js";
 import { brushStyle } from "./brush/style.js";
+import { dryBrushStyle } from "./dry-brush/style.js";
 import { penStyle } from "./pen/style.js";
 import type { BoundStyle, Style } from "./types.js";
 
@@ -14,6 +15,7 @@ export type { BoundStyle, DrawContext, Style } from "./types.js";
 const REGISTRY = {
     pen: penStyle,
     brush: brushStyle,
+    "dry-brush": dryBrushStyle,
 };
 
 export type StyleName = keyof typeof REGISTRY;
