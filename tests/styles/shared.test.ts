@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Art, P } from "../../src/geom/types.js";
 import { clipDef, finish, layered, newCanvas, nextId } from "../../src/styles/shared/canvas.js";
-import { bbox, poly, resample } from "../../src/styles/shared/path.js";
+import { coverageWork, ringIndex } from "../../src/styles/shared/coverage.js";
+import { bbox, nums, poly, resample } from "../../src/styles/shared/path.js";
 import { isSmall, lerp, smallness } from "../../src/styles/shared/size.js";
 import { strokesOf } from "../../src/styles/shared/strokes.js";
 
@@ -317,5 +318,53 @@ describe("offsets and tapers", () => {
         expect(hw[10]).toBe(1);
         // a closed stroke has no tapers
         expect(new Set(taperedHalfWidths(line, true, 2, 0, 1, rnd))).toEqual(new Set([1]));
+    });
+});
+
+describe("coverage", () => {
+    const sq = (x0: number, y0: number, x1: number, y1: number): P[] => [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+    ];
+    test("ringIndex tests points even-odd and counts the rings holding them", () => {
+        const idx = ringIndex([sq(2, 2, 22, 22), sq(8, 8, 16, 16)]);
+        expect(idx.inside([4, 12])).toBe(true);
+        expect(idx.inside([12, 12])).toBe(false);
+        expect(idx.inside([1, 12])).toBe(false);
+        expect(idx.inside([12, 30])).toBe(false);
+        expect(idx.depth([4, 12])).toBe(1);
+        expect(idx.depth([12, 12])).toBe(2);
+        expect(idx.depth([23, 12])).toBe(0);
+    });
+    test("a query visits one band: the edges crossing its height", () => {
+        const idx = ringIndex([sq(2, 2, 22, 22), sq(8, 8, 16, 16)]);
+        // two vertical edges of the outer square at y 4; four at y 12
+        expect(idx.visits(4)).toBe(2);
+        expect(idx.visits(12)).toBe(4);
+        expect(idx.visits(40)).toBe(0);
+        expect(idx.maxVisits).toBe(4);
+    });
+    test("an edge's insertion is clamped to the index, so a huge one costs at most 128 entries", () => {
+        const idx = ringIndex([sq(0, -1e6, 1, 1e6)]);
+        expect(idx.size).toBe(4 + 2 * 128);
+        expect(idx.inside([0.5, 12])).toBe(true);
+    });
+    test("coverageWork charges the build and each sample's visits, a sixteenth each", () => {
+        const idx = ringIndex([sq(2, 2, 22, 22)]);
+        const build = idx.size;
+        expect(coverageWork(idx, [])).toBe(Math.ceil(build / 16));
+        expect(coverageWork(idx, [[12, 16]])).toBe(Math.ceil((build + 16 * 3) / 16));
+        expect(coverageWork(idx, [[undefined, 16]])).toBe(Math.ceil((build + 16 * 3) / 16));
+    });
+});
+
+describe("compact numbers", () => {
+    test("two decimals, no leading zero, a space only where needed", () => {
+        expect(nums([0.123, 0.5, -0.25, 1, 0, 1, 0, 0.5, -1.5])).toBe(".12.5-.25 1 0 1 0 .5-1.5");
+        expect(nums([1.5, 0.25])).toBe("1.5.25");
+        expect(nums([2, 0.25])).toBe("2 .25");
+        expect(nums([-0.001])).toBe("0");
     });
 });

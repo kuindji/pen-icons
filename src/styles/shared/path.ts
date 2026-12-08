@@ -5,6 +5,22 @@ import { hypot } from "../../math.js";
 /** A coordinate with at most two decimals, as Pen writes it. */
 export const f = (n: number): string => (Math.round(n * 100) / 100).toString();
 
+/**
+ * Numbers as compact path data: two decimals, no leading zero, a space only where the next number does not start
+ * with `-` or (after a number with a point) with `.`.
+ */
+export function nums(values: readonly number[]): string {
+    let out = "",
+        dot = false;
+    for (const v of values) {
+        const s = f(v).replace(/^(-?)0\./, "$1.");
+        if (out !== "" && !(s.startsWith("-") || (dot && s.startsWith(".")))) out += " ";
+        out += s;
+        dot = s.includes(".");
+    }
+    return out;
+}
+
 /** Pen's resampling step, in art units. */
 export const STEP = 0.55;
 
