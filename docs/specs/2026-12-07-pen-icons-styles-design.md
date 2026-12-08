@@ -84,6 +84,7 @@ Stained glass, Trace contour (round 4).
 - Filled icons stay solid in every style but Neon (see Filled shapes).
 - Brush signed off by the owner (2026-12-07) at commit 5b9b59e (first at bb374ea, again after the review fixes): defaults width 2.2, pressure 0.55, taper 1.6, wobble 0.14, wash 0.22.
 - Dry brush signed off by the owner (2026-12-08) at commit fd52a11 (first at 0602df7, again after the review fixes): defaults width 2.4, fibres 5, dryness 0.5, gap 0.1, wobble 0.22.
+- Pencil signed off by the owner (2026-12-08) at commit cb8429a: defaults width 0.85, passes 3, wobble 0.28, shading angle 65, spacing 0.9, layers 2, width 0.45, opacity 0.32, coverage 0.6.
 
 ## Design
 
