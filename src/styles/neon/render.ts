@@ -333,7 +333,7 @@ const fitStart = (side: P[], s: Seam, u: P, gap: number, reach: number): P[] =>
 
 /** Three points of a round end at `e` facing `u`, from the side at `+n` to the side at `-n`, radius `h`. */
 function cap(e: P, u: P, n: P, h: number): P[] {
-    const r = h * Math.SQRT1_2;
+    const r = h * Math.sqrt(0.5);
     return [
         [e[0] + (n[0] + u[0]) * r, e[1] + (n[1] + u[1]) * r],
         [e[0] + u[0] * h, e[1] + u[1] * h],

@@ -126,6 +126,24 @@ describe("brush review (section 2)", () => {
         expect(all(parseBody(draw(far)), "clipPath")).toEqual([]);
     });
 
+    test("a hole near a slanted edge is clipped too, though far from the outer ring's box", () => {
+        const diamond: P[] = [
+            [12, 2],
+            [22, 12],
+            [12, 22],
+            [2, 12],
+        ];
+        const slit: P[] = [
+            [15, 5.2],
+            [17.5, 7.7],
+            [17.35, 7.85],
+            [14.85, 5.35],
+        ];
+        const n = parseBody(draw({ fills: [[diamond, slit]] }, { wobble: 0 }));
+        expect(all(n, "clipPath").length).toBe(1);
+        expect(all(n, "g").filter((g) => g.attrs["clip-path"] !== undefined).length).toBe(1);
+    });
+
     test("a closed loop no wider than the brush is a blot", () => {
         const tiny: Art = {
             lines: [

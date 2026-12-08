@@ -116,7 +116,9 @@ export function ringInsideRegion(
             }
             // a stretch along the boundary: in the ink when the ink lies on one side of it (a hole's edge), not
             // when neither side is (a retraced spur, which encloses nothing)
-            const len = Math.sqrt((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2);
+            const ex = q[0] - p[0],
+                ey = q[1] - p[1];
+            const len = Math.sqrt(ex * ex + ey * ey);
             const nx = (-(q[1] - p[1]) / len) * SIDE,
                 ny = ((q[0] - p[0]) / len) * SIDE;
             if (!strictly([mid[0] + nx, mid[1] + ny]) && !strictly([mid[0] - nx, mid[1] - ny]))

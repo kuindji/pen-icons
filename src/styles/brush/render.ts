@@ -3,7 +3,7 @@
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
 import { type Canvas, clipDef, finish, layered, newCanvas } from "../shared/canvas.js";
 import { strokeOutline, taperedHalfWidths } from "../shared/outline.js";
-import { bbox, curve, f, resample, resampleCount, wander } from "../shared/path.js";
+import { bbox, curve, f, resample, resampleCount, ringsWithin, wander } from "../shared/path.js";
 
 /** The brush in the art's units, as `brushForSize` makes it for one size. */
 export interface Brush {
@@ -55,14 +55,23 @@ function brushStroke(
 const ringDs = (c: Canvas, s: Shape, amp: number): string[] =>
     rings(s).map((r) => curve(wander(resample(r, true), c.rnd, amp), true));
 
-/** Whether a hole of `s` comes within `margin` of its outer ring's box: an edge round the outer ring may reach it. */
+/**
+ * Whether a hole of `s` comes within `margin` of its outer ring's box, or of the outer ring itself (a slanted edge
+ * passes far inside its box): an edge round the outer ring may reach it.
+ */
 function holeNearEdge(s: Shape, margin: number): boolean {
     const [outer, ...holes] = rings(s);
     if (outer === undefined || holes.length === 0) return false;
     const [x0, y0, x1, y1] = bbox([outer]);
     return holes.some((h) => {
         const [hx0, hy0, hx1, hy1] = bbox([h]);
-        return hx0 < x0 + margin || hy0 < y0 + margin || hx1 > x1 - margin || hy1 > y1 - margin;
+        return (
+            hx0 < x0 + margin ||
+            hy0 < y0 + margin ||
+            hx1 > x1 - margin ||
+            hy1 > y1 - margin ||
+            ringsWithin(outer, h, margin)
+        );
     });
 }
 

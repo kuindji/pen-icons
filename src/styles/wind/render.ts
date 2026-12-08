@@ -34,7 +34,7 @@ export interface Wind {
 /** The box the streaks run in. */
 const BOX = 24;
 /** The box's half diagonal: rows this far each side of the centre cover it in any direction. */
-const REACH = 12 * Math.SQRT2;
+const REACH = 12 * Math.sqrt(2);
 /** How far the icon moves upwind. */
 export const SHIFT = 1.5;
 /** Samples along a row, this far apart downwind. */
@@ -204,6 +204,7 @@ function streaks(c: Canvas, art: Art, width: number, p: Wind): string {
                 const hit = inkAhead(ink, u, v, from, (side * w) / 2, len + GAP, p.inner);
                 len = Math.min(len, hit - GAP);
             }
+            if (!(len > 0)) continue; // an edge's room ends before the streak starts
             const dx = Math.round(len * u[0] * 100) / 100,
                 dy = Math.round(len * u[1] * 100) / 100;
             if (!(hypot(dx, dy) >= p.shortest)) continue;

@@ -40,7 +40,7 @@ const cellSamples = (i: number, j: number, cs: number): P[] =>
  * midpoint, a quarter cell from two samples each way; a hair more, so rounding cannot lose one), so no mark slips
  * between the samples.
  */
-const minHalf = (cs: number): number => (cs * Math.SQRT2) / 4 + 1e-9;
+const minHalf = (cs: number): number => (cs * Math.sqrt(2)) / 4 + 1e-9;
 
 /** How many of a cell's samples must be inked: `coverage` of them, at least one. */
 export const needed = (coverage: number): number =>

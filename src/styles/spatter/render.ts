@@ -13,6 +13,7 @@ import {
     f,
     resample,
     resampleCount,
+    segDist,
     wander,
 } from "../shared/path.js";
 
@@ -60,15 +61,6 @@ const bell = (rnd: () => number): number => ((rnd() + rnd() + rnd()) * 2) / 3 - 
 /** A droplet radius: `drop` × 0.25–1, skewed small. */
 const radius = (rnd: () => number, drop: number): number =>
     drop * (DROP_MIN + (1 - DROP_MIN) * rnd() * rnd());
-
-/** The distance from `q` to the segment from `a` to `b`. */
-function segDist([x, y]: P, [ax, ay]: P, [bx, by]: P): number {
-    const dx = bx - ax,
-        dy = by - ay,
-        l2 = dx * dx + dy * dy;
-    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
-    return hypot(x - ax - t * dx, y - ay - t * dy);
-}
 
 /** A line's length, a closed one's closing segment included. */
 function lengthOf(pts: readonly P[], closed: boolean): number {

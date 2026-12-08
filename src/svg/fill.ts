@@ -25,7 +25,7 @@ export const MAX_FILL_VERTICES = 20_000;
 export const SPLIT_MAX_POINTS = 5000;
 export const SPLIT_MAX_TOUCHES = 1000;
 
-const SCALE = 2 ** 20;
+const SCALE = 1_048_576; // 2^20
 /** In scaled units: how far apart two segments may be, and how long their shared stretch must be. */
 const TOL = 2;
 /** Grid cell for the source-segment index, in scaled units (one box unit). */
@@ -166,7 +166,7 @@ export const MAX_FILL_CONTOURS = 7000;
 
 /** Smallest grid cell (scaled units): points lie within ±2^27, so cell indices stay within ±2^21. */
 const MIN_CELL = 64;
-const cellKey = (cx: number, cy: number): number => (cx + 2 ** 21) * 2 ** 22 + (cy + 2 ** 21);
+const cellKey = (cx: number, cy: number): number => (cx + 2_097_152) * 4_194_304 + (cy + 2_097_152);
 
 /** Indices of the rings that share a stretch of `contour`, ascending. */
 function sourcesOf(contour: IntPath, index: SegmentIndex): number[] {

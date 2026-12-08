@@ -125,6 +125,40 @@ export function poly(pts: readonly P[], closed: boolean): string {
     return closed ? d + "Z" : d;
 }
 
+/** The distance from `q` to the segment from `a` to `b`. */
+export function segDist([x, y]: P, [ax, ay]: P, [bx, by]: P): number {
+    const dx = bx - ax,
+        dy = by - ay,
+        l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+    return hypot(x - ax - t * dx, y - ay - t * dy);
+}
+
+/**
+ * Whether two closed rings come within `margin` of each other: a vertex of either within `margin` of a segment of
+ * the other (two segments that do not cross are nearest at an endpoint). Segment pairs whose boxes, grown by
+ * `margin`, miss each other are skipped.
+ */
+export function ringsWithin(a: readonly P[], b: readonly P[], margin: number): boolean {
+    const near = (p: readonly P[], q: readonly P[]): boolean => {
+        const [x0, y0, x1, y1] = bbox([p as P[]]);
+        for (let j = 0; j < q.length; j++) {
+            const s0 = q[j]!,
+                s1 = q[(j + 1) % q.length]!;
+            if (
+                Math.min(s0[0], s1[0]) > x1 + margin ||
+                Math.max(s0[0], s1[0]) < x0 - margin ||
+                Math.min(s0[1], s1[1]) > y1 + margin ||
+                Math.max(s0[1], s1[1]) < y0 - margin
+            )
+                continue;
+            for (const v of p) if (segDist(v, s0, s1) < margin) return true;
+        }
+        return false;
+    };
+    return a.length > 0 && b.length > 0 && (near(a, b) || near(b, a));
+}
+
 /** The bounding box of every point of the rings: `[x0, y0, x1, y1]`. */
 export function bbox(rings: readonly P[][]): [x0: number, y0: number, x1: number, y1: number] {
     let x0 = Infinity,

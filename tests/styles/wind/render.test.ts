@@ -210,6 +210,24 @@ describe("wind review", () => {
             }
         }
     });
+    test("a streak whose edges leave it no room is not drawn backward", () => {
+        // the second rect sits by the first's trailing edge, so an edge's room ends before the streak starts
+        const svg =
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+            '<rect x="5.5" y="10.8" width="6" height=".4" fill="currentColor"/>' +
+            '<rect x="11.65" y="11.4" width=".8" height=".65" fill="currentColor"/></svg>';
+        const d = drawIcon({
+            svg,
+            pack: "custom",
+            name: "wind",
+            style: bindStyle("wind", { scale: 1, streaks: { spacing: 2, density: 1 } }),
+            seed: "test",
+            idPrefix: "w",
+            sizes: [24],
+        });
+        const s = streaks(parseBody(d.drawings[0]!.body));
+        for (const { by } of s) expect(by[0]).toBeGreaterThan(0);
+    });
     test("direction 360 draws as 0, 270 as straight up", () => {
         const body = (direction: number) =>
             drawCase("wind", SETTINGS, { settings: { direction } }).drawings[0]!.body;

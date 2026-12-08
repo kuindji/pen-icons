@@ -10,7 +10,7 @@ import {
     inkIndex,
     ringIndex,
 } from "../../src/styles/shared/coverage.js";
-import { bbox, nums, poly, resample } from "../../src/styles/shared/path.js";
+import { bbox, nums, poly, resample, ringsWithin, segDist } from "../../src/styles/shared/path.js";
 import {
     bits,
     simplify,
@@ -172,6 +172,49 @@ describe("path", () => {
                 [[-2, 5]],
             ]),
         ).toEqual([-2, -1, 3, 5]);
+    });
+});
+
+describe("ring distance", () => {
+    const diamond: P[] = [
+        [12, 2],
+        [22, 12],
+        [12, 22],
+        [2, 12],
+    ];
+    test("segDist: to the segment, not the line", () => {
+        expect(segDist([5, 3], [0, 0], [10, 0])).toBe(3);
+        expect(segDist([13, 4], [0, 0], [10, 0])).toBe(5);
+        expect(segDist([1, 1], [0, 0], [0, 0])).toBeCloseTo(Math.SQRT2, 12);
+    });
+    test("ringsWithin: a ring by a slanted edge is near, though far inside the edge's box", () => {
+        const slit: P[] = [
+            [15, 5.2],
+            [17.5, 7.7],
+            [17.35, 7.85],
+            [14.85, 5.35],
+        ];
+        expect(ringsWithin(diamond, slit, 1)).toBe(true);
+        expect(ringsWithin(diamond, slit, 0.1)).toBe(false);
+        const centre: P[] = [
+            [11, 11],
+            [13, 11],
+            [13, 13],
+            [11, 13],
+        ];
+        expect(ringsWithin(diamond, centre, 2)).toBe(false);
+        expect(ringsWithin(diamond, [], 100)).toBe(false);
+    });
+    test("ringsWithin: a vertex of the outer ring near a hole's edge counts", () => {
+        // the diamond's top vertex sits 0.5 above the hole's long bottom edge, whose own ends are far from it
+        const bar: P[] = [
+            [2, 0],
+            [22, 0],
+            [22, 1.5],
+            [2, 1.5],
+        ];
+        expect(ringsWithin(diamond, bar, 0.6)).toBe(true);
+        expect(ringsWithin(diamond, bar, 0.4)).toBe(false);
     });
 });
 
