@@ -150,7 +150,7 @@ describe("resolveConfig", () => {
         );
         expect(pathOf({ ...minimal, colour: "red" })).toBe("colour");
         expect(pathOf({ ...minimal, schema: 2 })).toBe("schema");
-        expect(pathOf({ ...minimal, style: "pencil" })).toBe("style");
+        expect(pathOf({ ...minimal, style: "crayon" })).toBe("style");
         expect(pathOf({ ...minimal, seed: 3 })).toBe("seed");
         expect(pathOf({ ...minimal, custom: { dir: "a", extra: 1 } })).toBe("custom.extra");
         expect(pathOf({ ...minimal, out: { dir: "x", targets: [] } })).toBe("out.targets");

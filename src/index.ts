@@ -108,3 +108,4 @@ export {
     DRY_BRUSH_RANGES,
     type DryBrushSettings,
 } from "./styles/dry-brush/style.js";
+export { PENCIL_DEFAULTS, PENCIL_RANGES, type PencilSettings } from "./styles/pencil/style.js";
