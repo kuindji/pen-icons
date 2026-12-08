@@ -22,7 +22,7 @@ const TUBE_STEP = 0.7;
 /** Each run's ends are pulled back this far, or by `PULL_SHARE` of the run when that is less: the gap between tubes. */
 const PULL = 0.4;
 const PULL_SHARE = 0.2;
-/** A bend turning at most this much (radians, 120°, give or take round-off) is a seam; a sharper one ends both runs round. */
+/** A bend turning at most this much (radians, 160°, give or take round-off) is a seam; a sharper one ends both runs round. */
 const MITRE_MAX = (8 * PI) / 9 + 1e-9;
 /** The open gap at a seam, between the walls' outer edges. */
 const SEAM = 0.35;
@@ -170,7 +170,7 @@ function sharpen(q: P[], closed: boolean, limit: number, h: number): P[] {
                 p2 = q[b]!;
             corner.set(
                 a,
-                meet(q[(a - 1 + n) % n]!, p1, p2, q[(b + 1) % n]!, 4 * h) ?? [
+                meet(q[(a - 1 + n) % n]!, p1, p2, q[(b + 1) % n]!, 2 * h) ?? [
                     (p1[0] + p2[0]) / 2,
                     (p1[1] + p2[1]) / 2,
                 ],
@@ -179,10 +179,16 @@ function sharpen(q: P[], closed: boolean, limit: number, h: number): P[] {
         }
         m = e + 1;
     }
-    return corner.size ? q.flatMap((p, i) => (drop.has(i) ? [] : [corner.get(i) ?? p])) : q;
+    if (!corner.size) return q;
+    const out = distinct(
+        q.flatMap((p, i) => (drop.has(i) ? [] : [corner.get(i) ?? p])),
+        closed,
+    );
+    // a loop flattened below a triangle, or a line to one point, keeps its curve
+    return out.length < (closed ? 3 : 2) ? q : out;
 }
 
-/** Where the line through `p0`, `p1` meets the line through `p2`, `p3`, ahead of `p1` and within `reach` of it. */
+/** Where the line through `p0`, `p1` meets the line through `p2`, `p3`, ahead of `p1` and within `reach` of both. */
 function meet(p0: P, p1: P, p2: P, p3: P, reach: number): P | undefined {
     const ax = p1[0] - p0[0],
         ay = p1[1] - p0[1],
@@ -192,18 +198,21 @@ function meet(p0: P, p1: P, p2: P, p3: P, reach: number): P | undefined {
     if (!(Math.abs(cross) > 1e-9 * hypot(ax, ay) * hypot(bx, by))) return undefined;
     const s = ((p2[0] - p1[0]) * by - (p2[1] - p1[1]) * bx) / cross;
     const x: P = [p1[0] + ax * s, p1[1] + ay * s];
-    return s >= 0 && hypot(x[0] - p1[0], x[1] - p1[1]) <= reach ? x : undefined;
+    return s >= 0 &&
+        hypot(x[0] - p1[0], x[1] - p1[1]) <= reach &&
+        hypot(x[0] - p2[0], x[1] - p2[1]) <= reach
+        ? x
+        : undefined;
 }
 
 /** The stroke's points as the tube follows them: repeats dropped, tight curves sharpened (`w`: the tube's width). */
 const tubePoints = (pts: readonly P[], closed: boolean, limit: number, w: number): P[] =>
     distinct(sharpen(distinct(pts, closed), closed, limit, w / 2), closed);
 
-/** How many runs `tubeRuns` makes of a stroke of two or more distinct points. */
-function runCount(pts: readonly P[], closed: boolean, bendDegrees: number, w: number): number {
-    const limit = (bendDegrees * PI) / 180;
+/** How many runs `tubeRuns` makes of a stroke whose tube points are `q` (two or more). */
+function runCount(q: readonly P[], closed: boolean, limit: number): number {
     let bends = 0;
-    turns(tubePoints(pts, closed, limit, w), closed, (_, turn) => {
+    turns(q, closed, (_, turn) => {
         if (Math.abs(turn) > limit) bends++;
     });
     return closed ? Math.max(1, bends) : bends + 1;
@@ -212,7 +221,7 @@ function runCount(pts: readonly P[], closed: boolean, bendDegrees: number, w: nu
 /**
  * A stroke as the tube's runs: split wherever its direction turns by more than `bendDegrees` (the turn from
  * `atan2(cross, dot)`); a closed stroke with no such point opened once at a seeded point. A closed stroke draws one
- * number, whether it uses it or not. A bend that turns at most 120° is a seam: both runs reach the bend's point and are
+ * number, whether it uses it or not. A bend that turns at most 160° is a seam: both runs reach the bend's point and are
  * cut along its bisector when outlined; a loop's opening is a seam too, with a wider gap. Every other end (a line's
  * own end, a sharper bend) is round, pulled back by 0.4 units, or by 20 % of the run's length when that is less. A
  * stroke of one distinct point is one run of that point; an empty one gives none.
@@ -242,7 +251,7 @@ export function tubeRuns(
     turns(q, closed, (i, turn) => {
         if (Math.abs(turn) <= limit) return;
         bends.push(i);
-        if (turn <= MITRE_MAX) seams.set(i, seam(i, false));
+        if (Math.abs(turn) <= MITRE_MAX) seams.set(i, seam(i, false));
     });
     let line: P[];
     let cuts: number[];
@@ -351,6 +360,23 @@ function clipToSeam(poly_: readonly P[], s: Seam, gap: number, sign: 1 | -1): P[
     return out;
 }
 
+/**
+ * The side without the points that fold past the cut of the run's start or end seam near it (within `4 h` of the
+ * bend: a sharp turn the tube does not break at, just before a seam, can fold its inner side across the next run).
+ * The side's own ends, on the cuts, stay.
+ */
+function unfold(side: P[], run: Run, wall: number, h: number): P[] {
+    const past = (x: P, s: Seam | undefined, sign: 1 | -1): boolean =>
+        s !== undefined &&
+        hypot(x[0] - s.at[0], x[1] - s.at[1]) < 4 * h &&
+        sign * ((x[0] - s.at[0]) * s.k[0] + (x[1] - s.at[1]) * s.k[1]) + seamGap(s, wall) / 2 >
+            1e-6;
+    return side.filter(
+        (x, i) =>
+            i === 0 || i === side.length - 1 || !(past(x, run.end, 1) || past(x, run.start, -1)),
+    );
+}
+
 /** The gap a seam leaves between the walls' outer edges, for a wall `wall` wide. */
 const seamGap = (s: Seam, wall: number): number => (s.open ? OPENING : SEAM) + wall;
 
@@ -380,11 +406,31 @@ function tubeOutline(run: Run, h: number, wall: number): string {
         l = fitStart(l, run.start, u0, seamGap(run.start, wall), h);
         r = fitStart(r, run.start, u0, seamGap(run.start, wall), h);
     }
+    // a loop with one seam starts and ends there: its two ends lie on either side of the one cut
+    const shared = run.start !== undefined && run.start === run.end;
+    if (!shared) {
+        l = unfold(l, run, wall, h);
+        r = unfold(r, run, wall, h);
+    }
     if (l.length < 2 || r.length < 2) {
-        // too short for its seams: carry the sides well past each seam, then clip the polygon to the seams
+        if (shared) {
+            // too short to open: the tube's outer side only, a closed ring (its inner side would cross itself)
+            const ring = line.slice(0, -1),
+                a = offsetLine(ring, true, h),
+                b = offsetLine(ring, true, -h),
+                size = (pts: P[]): number => {
+                    const [x0, y0, x1, y1] = bbox([pts]);
+                    return x1 - x0 + (y1 - y0);
+                };
+            return curve(size(a) >= size(b) ? a : b, true);
+        }
+        // too short for its seams: carry the sides past each seam (at most `h`), then clip the polygon to the seams
         const past = (pts: P[], s: Seam | undefined, u: P, atEnd: boolean): P[] => {
             if (s === undefined) return pts;
-            const k = (2 * h + seamGap(s, wall)) / Math.max(u[0] * s.k[0] + u[1] * s.k[1], 0.5);
+            const k = Math.min(
+                (2 * h + seamGap(s, wall)) / Math.max(u[0] * s.k[0] + u[1] * s.k[1], 0.5),
+                h,
+            );
             const e = atEnd ? pts[pts.length - 1]! : pts[0]!,
                 x: P = atEnd
                     ? [e[0] + u[0] * k, e[1] + u[1] * k]
@@ -509,16 +555,19 @@ export function neonBody(art: Art, opts: { seed: string; idPrefix: string; p: Ne
 
 /**
  * Points a stroke writes, at most: a small ring for a stroke no wider than the tube (after the box scan); otherwise
- * every resampled point on both sides of the outline and once in the glow, a cubic (3 points) each, and each run's
- * caps, cuts and extensions; the bend test visits each point once.
+ * every resampled point of the sharpened stroke on both sides of the outline and once in the glow, a cubic (3 points)
+ * each, and each run's caps, cuts and extensions; the bend tests and sharpening visit each point a few times.
  */
 function strokeWork(pts: readonly P[], closed: boolean, w: number, p: Neon): number {
     if (pts.length === 0) return 1;
     if (closed && tiny(pts, w) !== undefined) return pts.length + 4;
+    // the points the tube follows: sharpening moves corners, so it is resampled from these
+    const limit = (p.bend * PI) / 180,
+        q = tubePoints(pts, closed, limit, w);
     return (
-        resampleCount(pts, closed, TUBE_STEP) * 9 +
-        runCount(pts, closed, p.bend, w) * RUN_EXTRA +
-        3 * pts.length +
+        resampleCount(q, closed, TUBE_STEP) * 9 +
+        runCount(q, closed, limit) * RUN_EXTRA +
+        4 * pts.length +
         4
     );
 }
