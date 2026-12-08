@@ -346,10 +346,30 @@ describe("coverage", () => {
         expect(idx.visits(40)).toBe(0);
         expect(idx.maxVisits).toBe(4);
     });
-    test("an edge's insertion is clamped to the index, so a huge one costs at most 128 entries", () => {
-        const idx = ringIndex([sq(0, -1e6, 1, 1e6)]);
-        expect(idx.size).toBe(4 + 2 * 128);
-        expect(idx.inside([0.5, 12])).toBe(true);
+    test("the bands follow the rings, clamped to the importer's −48…72 (at most 481 entries an edge)", () => {
+        const huge = ringIndex([sq(0, -1e6, 1, 1e6)]);
+        expect(huge.size).toBe(1 + 4 + 2 * 481);
+        expect(huge.inside([0.5, 12])).toBe(true);
+        expect(huge.inside([0.5, 71.9])).toBe(true);
+        // a ring past the icon's box is indexed where it lies
+        const low = ringIndex([sq(2, 4, 22, 34), sq(5, 7, 17, 32)]);
+        expect(low.depth([10, 30])).toBe(2);
+        expect(low.depth([20, 33])).toBe(1);
+        expect(low.depth([20, 35])).toBe(0);
+    });
+    test("rows cut heights along the bands, within the index only", () => {
+        const idx = ringIndex([sq(2, 2.1, 22, 3)]);
+        expect(idx.rows(2.1, 3)).toEqual([
+            [2.1, 2.25],
+            [2.25, 2.5],
+            [2.5, 2.75],
+            [2.75, 3],
+        ]);
+        expect(idx.rows(-10, 2.2)).toEqual([[2, 2.2]]);
+        expect(ringIndex([]).rows(0, 10)).toEqual([]);
+    });
+    test("an empty ring is charged as read", () => {
+        expect(ringIndex(Array.from({ length: 100 }, (): P[] => [])).size).toBe(100);
     });
     test("coverageWork charges the build and each sample's visits, a sixteenth each", () => {
         const idx = ringIndex([sq(2, 2, 22, 22)]);

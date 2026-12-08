@@ -1,28 +1,13 @@
 // Point tests against an icon's regions through an index that is cheap to query: Spatter's spray, Pixelate and Wind.
 import type { P } from "../../geom/types.js";
 
-/** The index covers heights from −4 to 28 (the icon and a margin); a point outside lies in no ring. */
-const LO = -4;
-const HI = 28;
 /** The bands' height: a query visits the edges of one band. */
 export const BAND = 0.25;
-const BANDS = (HI - LO) / BAND;
+/** The heights the importer accepts: an index never spans more (at most 480 bands). */
+const MIN_Y = -48;
+const MAX_Y = 72;
 /** A crossing or distance test is far cheaper than an emitted point: this many make one point of work. */
 export const TEST_COST = 16;
-
-/** The band a height falls in (may be outside the index). */
-export const bandOf = (y: number): number => Math.floor((y - LO) / BAND);
-
-/** The height range of band `k`. */
-export const bandSpan = (k: number): [y0: number, y1: number] => [
-    LO + k * BAND,
-    LO + (k + 1) * BAND,
-];
-
-/** The bands a box's heights cover, clamped to the index: `[first, last]` (empty when last < first). */
-export function bandsOf(y0: number, y1: number): [first: number, last: number] {
-    return [Math.max(0, bandOf(y0)), Math.min(BANDS - 1, bandOf(y1))];
-}
 
 interface Edge {
     ax: number;
@@ -40,20 +25,38 @@ export interface RingIndex {
     inside(p: P): boolean;
     /** The edges a query at height `y` visits. */
     visits(y: number): number;
+    /** The heights from `y0` to `y1` cut along the bands, each slice `[from, to]` (never empty), within the index only. */
+    rows(y0: number, y1: number): [from: number, to: number][];
     /** The most edges any query visits. */
     readonly maxVisits: number;
-    /** What building the index cost: the points read and the band entries made. */
+    /** What building the index cost: the rings and points read and the band entries made. */
     readonly size: number;
 }
 
 /**
- * The rings' edges bucketed in 0.25-unit bands (horizontal edges, which a horizontal ray never crosses, left out;
- * insertion clamped to heights −4…28, so an edge costs at most 128 entries). A query visits one band.
+ * The rings' edges bucketed in 0.25-unit bands over the rings' heights (on the grid of multiples of 0.25, clamped to
+ * the importer's −48…72, so an edge costs at most 480 entries; horizontal edges, which a horizontal ray never
+ * crosses, left out). A query visits one band; a point outside the bands lies in no ring.
  */
 export function ringIndex(rings: readonly (readonly P[])[]): RingIndex {
+    let y0 = Infinity,
+        y1 = -Infinity;
+    for (const r of rings)
+        for (const [, y] of r) {
+            y0 = Math.min(y0, y);
+            y1 = Math.max(y1, y);
+        }
+    const lo = Math.max(MIN_Y, Math.floor(y0 / BAND) * BAND),
+        hi = Math.min(MAX_Y, y1);
+    const count = hi >= lo ? Math.floor((hi - lo) / BAND) + 1 : 0;
+    const bandOf = (y: number): number => Math.floor((y - lo) / BAND);
+    const span = (a: number, b: number): [number, number] => [
+        Math.max(0, bandOf(a)),
+        Math.min(count - 1, bandOf(b)),
+    ];
     const edges: Edge[] = [];
-    const bands: number[][] = Array.from({ length: BANDS }, () => []);
-    let size = 0;
+    const bands: number[][] = Array.from({ length: count }, () => []);
+    let size = rings.length;
     rings.forEach((r, ring) => {
         size += r.length;
         for (let i = 0; i < r.length; i++) {
@@ -62,7 +65,7 @@ export function ringIndex(rings: readonly (readonly P[])[]): RingIndex {
             if (ay === by) continue;
             const e = edges.length;
             edges.push({ ax, ay, bx, by, ring });
-            const [k0, k1] = bandsOf(Math.min(ay, by), Math.max(ay, by));
+            const [k0, k1] = span(Math.min(ay, by), Math.max(ay, by));
             for (let k = k0; k <= k1; k++) {
                 bands[k]!.push(e);
                 size++;
@@ -72,7 +75,7 @@ export function ringIndex(rings: readonly (readonly P[])[]): RingIndex {
     // edges go in ring by ring, so each band's entries are grouped by ring
     const depth = ([x, y]: P): number => {
         const k = bandOf(y);
-        if (!(k >= 0 && k < BANDS)) return 0;
+        if (!(k >= 0 && k < count)) return 0;
         let n = 0,
             ring = -1,
             odd = false;
@@ -95,7 +98,17 @@ export function ringIndex(rings: readonly (readonly P[])[]): RingIndex {
         inside: (p) => depth(p) % 2 === 1,
         visits: (y) => {
             const k = bandOf(y);
-            return k >= 0 && k < BANDS ? bands[k]!.length : 0;
+            return k >= 0 && k < count ? bands[k]!.length : 0;
+        },
+        rows: (a, b) => {
+            const out: [number, number][] = [];
+            const [k0, k1] = span(a, b);
+            for (let k = k0; k <= k1; k++) {
+                const from = Math.max(a, lo + k * BAND),
+                    to = Math.min(b, lo + (k + 1) * BAND);
+                if (to > from) out.push([from, to]);
+            }
+            return out;
         },
         maxVisits,
         size,

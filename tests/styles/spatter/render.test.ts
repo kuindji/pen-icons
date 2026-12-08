@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Art, P } from "../../../src/geom/types.js";
 import { rings } from "../../../src/geom/types.js";
+import { ringIndex } from "../../../src/styles/shared/coverage.js";
 import { spatterBody, spatterWork } from "../../../src/styles/spatter/render.js";
 import { SPATTER_DEFAULTS, spatterForSize } from "../../../src/styles/spatter/style.js";
 import { flattenPath } from "../../../src/svg/path.js";
@@ -141,6 +142,12 @@ describe("spatter", () => {
         expect(s.length).toBeGreaterThan(20);
         // the frame runs from x 3 to 21: the right-hand 55 % starts at 10.9
         for (const [x] of s) expect(x).toBeGreaterThanOrEqual(10.8);
+        // inside the frame (even-odd), thinning toward the sprayed part's left edge
+        const frame = ringIndex((art.bodies ?? []).flatMap((b) => rings(b)));
+        for (const [x, y] of s) expect(frame.inside([x, y])).toBe(true);
+        // two strips of equal width, both clear of the strokes' halo: the right one sprayed more densely
+        const strip = (a: number, b: number): number => s.filter(([x]) => x > a && x < b).length;
+        expect(strip(14.5, 18)).toBeGreaterThan(strip(11, 14.5));
         expect(sprayed(body(LUCIDE_CALENDAR, { settings: { body: { density: 0 } } }))).toEqual([]);
         const p = spatterForSize(SPATTER_DEFAULTS, undefined);
         const all1 = sprayed(
@@ -175,6 +182,9 @@ describe("spatter", () => {
         for (const [x, y] of ds) expect(distTo([x, y], rs)).toBeLessThanOrEqual(REACH + 0.01);
         // no core to hide them: the spray starts right at the edge
         expect(ds.filter(([x, y]) => distTo([x, y], rs) < 0.3).length).toBeGreaterThan(5);
+        // and lands outside the heart, never on it
+        const idx = ringIndex(rs.map((r) => r.pts));
+        for (const [x, y] of ds) expect(idx.depth([x, y])).toBe(0);
     });
 
     test("custom ring's solid keeps its hole: two rings even-odd, no droplet in the hole", () => {
@@ -186,8 +196,11 @@ describe("spatter", () => {
         expect(flattenPath(solid.attrs.d!).length).toBe(2);
         const ds = droplets(n);
         expect(ds.length).toBeGreaterThan(20);
-        // outer radius 10: every droplet lies outside it, none in the hole (radius 5)
-        for (const [x, y] of ds) expect(Math.hypot(x - 12, y - 12)).toBeGreaterThan(9.8);
+        // outer radius 10: every droplet lies outside it, no disc reaching the hole (radius 5)
+        for (const [x, y, r] of ds) {
+            expect(Math.hypot(x - 12, y - 12)).toBeGreaterThan(9.8);
+            expect(Math.hypot(x - 12, y - 12) - r).toBeGreaterThan(5);
+        }
     });
 
     test("a loop whose hole would be narrower than its core is a blot, its halo kept", () => {
@@ -239,6 +252,74 @@ describe("spatter", () => {
             const out = spatterBody(art, { seed: "s", idPrefix: "p", p });
             expect(out).not.toMatch(/NaN|Infinity|d=""/);
         }
+    });
+});
+
+describe("spatter review", () => {
+    const p = spatterForSize(SPATTER_DEFAULTS, undefined);
+    const draw = (art: Art, seed = "s"): SvgNode =>
+        parseBody(spatterBody(art, { seed, idPrefix: "p", p }));
+
+    test("a solid's droplet never reaches into a hole behind a thin wall", () => {
+        const hole = sq(2.1, 5, 17, 19);
+        for (const seed of ["s", "t", "u", "v"]) {
+            const ds = droplets(draw({ bodies: [[sq(2, 2, 22, 22), hole]], filled: [0] }, seed));
+            expect(ds.length).toBeGreaterThan(20);
+            for (const [x, y, r] of ds) {
+                // the disc's nearest point to the hole's inside
+                const nx = Math.max(2.1, Math.min(17, x)),
+                    ny = Math.max(5, Math.min(19, y));
+                const inside = x > 2.1 && x < 17 && y > 5 && y < 19;
+                expect(inside || Math.hypot(x - nx, y - ny) >= r - 0.02).toBe(true);
+                expect(inside).toBe(false);
+            }
+        }
+    });
+
+    test("shapes past the icon's box are tested where they lie", () => {
+        // a solid reaching y 34 with a hole to y 32: no droplet in the hole
+        const ds = droplets(draw({ bodies: [[sq(2, 4, 22, 34), sq(5, 7, 17, 32)]], filled: [0] }));
+        for (const [x, y] of ds) expect(x > 5.5 && x < 16.5 && y > 7.5 && y < 31.5).toBe(false);
+        // an unfilled body from y 25 to 33 is sprayed below and above 28
+        const n = draw({
+            bodies: [sq(4, 25, 20, 33)],
+            hatch: 1,
+            lines: [],
+        });
+        const inner = droplets(n).filter(
+            ([x, y]) => x > 4 + REACH && x < 20 - REACH && y > 25 + REACH && y < 33 - REACH,
+        );
+        expect(inner.filter(([, y]) => y > 28.2).length).toBeGreaterThan(5);
+    });
+
+    test("a loop's blot does not depend on how it is turned", () => {
+        const square = (turn: number): P[] =>
+            [0, 1, 2, 3].map((k): P => {
+                const a = turn + (k * Math.PI) / 2;
+                return [12 + 1.1 * Math.SQRT2 * Math.cos(a), 12 + 1.1 * Math.SQRT2 * Math.sin(a)];
+            });
+        const blots = (turn: number): number =>
+            all(draw({ lines: [{ pts: square(turn), closed: true, w: W }] }), "circle").length;
+        expect(blots(Math.PI / 4)).toBe(blots(0));
+        expect(blots(0.3)).toBe(blots(0));
+    });
+
+    test("a halo never reaches farther than spread × width, at a tip either", () => {
+        const { art } = importSvg(readCase(TABLER_FILLED_HEART), { lineWidth: W });
+        const rs = (art.bodies ?? []).flatMap((b) =>
+            rings(b).map((pts) => ({ pts, closed: true })),
+        );
+        for (const seed of ["12", "13", "14"]) {
+            const ds = droplets(
+                parseBody(drawCase("spatter", TABLER_FILLED_HEART, { seed }).drawings[0]!.body),
+            );
+            for (const [x, y] of ds) expect(distTo([x, y], rs)).toBeLessThanOrEqual(REACH + 0.01);
+        }
+        const ds = droplets(body(CHEVRON));
+        for (const [x, y] of ds)
+            expect(distTo([x, y], [{ pts: CHEVRON_PTS, closed: false }])).toBeLessThanOrEqual(
+                REACH + 0.01,
+            );
     });
 });
 
