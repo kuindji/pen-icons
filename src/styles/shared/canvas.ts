@@ -41,10 +41,12 @@ export function maskDef(c: Canvas, content: string, kind = "m"): string {
 /** `body` with the art's `clear` regions erased (a mask, kind `k`), then its `over` drawn on top by `recurse`. */
 export function layered(c: Canvas, art: Art, body: string, recurse: (a: Art) => string): string {
     let out = body;
-    if (art.clear?.length) {
+    // an empty region erases nothing
+    const clear = (art.clear ?? []).filter((p) => p.length > 0);
+    if (clear.length) {
         const id = maskDef(
             c,
-            art.clear.map((p) => `<path d="${curve(p, true)}" fill="#000"/>`).join(""),
+            clear.map((p) => `<path d="${curve(p, true)}" fill="#000"/>`).join(""),
             "k",
         );
         out = `<g mask="url(#${id})">${out}</g>`;

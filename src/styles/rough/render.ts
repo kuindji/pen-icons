@@ -22,7 +22,7 @@ export interface Rough {
 const PASS_STEP = 1.5;
 /** The jitter's inertia: each pass drifts slowly off the line, so the passes miss each other. */
 const INERTIA = 0.85;
-/** A line jitters by at most this share of its box's longer side. */
+/** A line's jitter amplitude is at most this share of its box's longer side (`wander` moves a point up to 3 × it). */
 const JITTER_CAP = 0.1;
 /** Each later pass is this share of the first's width. */
 const LATER_PASS = 0.7;
@@ -52,11 +52,22 @@ function push(a: P, b: P, k: number): P {
     return [a[0] + ((a[0] - b[0]) / l) * k, a[1] + ((a[1] - b[1]) / l) * k];
 }
 
+/** The first point of `r` from `i` on, stepping `step`, that is not `r[i]` itself (`r[i]` when there is none). */
+function distinctFrom(r: readonly P[], i: number, step: 1 | -1): P {
+    const a = r[i]!;
+    for (let j = i + step; j >= 0 && j < r.length; j += step) {
+        const b = r[j]!;
+        if (b[0] !== a[0] || b[1] !== a[1]) return b;
+    }
+    return a;
+}
+
 /**
- * One loose pass over a line or ring: resampled at 1.5 units and jittered (`roughness`, inertia 0.85, at most a tenth
- * of the line's box); an open line's ends pushed outward by a seeded overshoot (`overshoot` × 0.55–1.45, at most a
- * quarter of the line's length), a closed loop run on past its start by 12 % of its points (each jittered by up to
- * 0.25). The run's points, always drawn open.
+ * One loose pass over a line or ring: resampled at 1.5 units and jittered (`roughness`, inertia 0.85, the amplitude at
+ * most a tenth of the line's box, so a point moves at most 0.3 of it); an open line's ends pushed outward by a seeded
+ * overshoot (`overshoot` × 0.55–1.45, at most a quarter of the line's length, along the direction to the nearest
+ * distinct point); a closed loop run on past its start by 12 % of its points (each jittered by up to 0.25). The run's
+ * points, always drawn open.
  */
 export function roughLine(
     pts: readonly P[],
@@ -73,15 +84,15 @@ export function roughLine(
     const out = wander(r, rnd, amp, INERTIA);
     if (n < 2) return out;
     if (!closed) {
-        // pushed along the source's own end directions, so a jittered neighbour cannot turn an end round
-        // a short line overshoots less, so a dot drawn as a tiny line stays a dot
+        // each end pushed along the source's own end direction, so a jittered neighbour cannot turn it round; a short
+        // line overshoots less, so a dot drawn as a tiny line stays a dot
         let len = 0;
         for (let i = 1; i < n; i++) len += hypot(r[i]![0] - r[i - 1]![0], r[i]![1] - r[i - 1]![1]);
         const cap = len * OVERSHOOT_CAP;
         const k0 = Math.min(cap, overshoot * (OVERSHOOT_MIN + rnd() * OVERSHOOT_SPAN)),
             k1 = Math.min(cap, overshoot * (OVERSHOOT_MIN + rnd() * OVERSHOOT_SPAN));
-        const d0 = push(r[0]!, r[1]!, k0),
-            d1 = push(r[n - 1]!, r[n - 2]!, k1);
+        const d0 = push(r[0]!, distinctFrom(r, 0, 1), k0),
+            d1 = push(r[n - 1]!, distinctFrom(r, n - 1, -1), k1);
         out[0] = [out[0]![0] + d0[0] - r[0]![0], out[0]![1] + d0[1] - r[0]![1]];
         out[n - 1] = [out[n - 1]![0] + d1[0] - r[n - 1]![0], out[n - 1]![1] + d1[1] - r[n - 1]![1]];
         return out;
@@ -261,11 +272,12 @@ function scribbleWork(rs: readonly P[][], p: Rough): number {
 export function roughWork(art: Art, p: Rough): number {
     let n = 0;
     const filled = new Set(art.filled ?? []);
+    // every ring is visited, an empty one too
     const solidWork = (s: Shape): number => {
         const rs = rings(s).filter((r) => r.length > 0);
-        if (rs.length === 0) return 0;
+        if (rs.length === 0) return rings(s).length;
         // the solid, the passes round its outer ring, the holes' clip
-        let k = passWork(rs[0]!, true, p) + 8;
+        let k = passWork(rs[0]!, true, p) + 8 + rings(s).length;
         for (const r of rs) k += curveOf(resampleCount(r, true)) * 2;
         return k;
     };
@@ -274,6 +286,7 @@ export function roughWork(art: Art, p: Rough): number {
             n += solidWork(b);
             return;
         }
+        n += rings(b).length;
         const rs = rings(b).filter((r) => r.length > 0);
         if (rs.length === 0) return;
         if (p.scribble.opacity > 0) n += scribbleWork(rs, p);

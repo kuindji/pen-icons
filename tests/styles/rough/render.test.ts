@@ -164,10 +164,38 @@ describe("rough", () => {
             { lines: [{ pts: [] }] },
             { fills: [[[]]] },
             { bodies: [[[]]] },
+            { clear: [[]] },
         ] as Art[]) {
             const out = roughBody(art, { seed: "s", idPrefix: "p", p });
             expect(out).not.toMatch(/NaN|Infinity|d=""/);
         }
+    });
+});
+
+describe("rough review", () => {
+    test("an open line's end overshoots past a repeated end point", () => {
+        const out = roughLine(
+            [
+                [2, 10],
+                [2, 10],
+                [12, 10],
+                [12, 10],
+            ],
+            false,
+            mulberry32(1),
+            0,
+            ROUGH_DEFAULTS.overshoot,
+        );
+        expect(out[0]![0]).toBeLessThan(2 - 0.3);
+        expect(out[out.length - 1]![0]).toBeGreaterThan(12 + 0.3);
+    });
+
+    test("work charges every ring it visits, even an empty one", () => {
+        const p = roughForSize(ROUGH_DEFAULTS, undefined);
+        const empty = Array.from({ length: 1000 }, (): P[] => []);
+        expect(roughWork({ bodies: [empty] }, p)).toBeGreaterThanOrEqual(1000);
+        expect(roughWork({ bodies: [empty], filled: [0] }, p)).toBeGreaterThanOrEqual(1000);
+        expect(roughWork({ fills: [empty] }, p)).toBeGreaterThanOrEqual(1000);
     });
 });
 

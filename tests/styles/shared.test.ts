@@ -54,6 +54,28 @@ describe("canvas", () => {
         expect(defs).toContain('fill="#fff"/><path d="M0 0');
         expect(defs).toContain('fill="#000"/></mask></defs>');
     });
+    test("layered skips empty clear regions, and the mask when none is left", () => {
+        const c = newCanvas("s", "p");
+        expect(layered(c, { clear: [[]] }, "<path/>", () => "x")).toBe("<path/>");
+        const out = layered(
+            c,
+            {
+                clear: [
+                    [],
+                    [
+                        [1, 1],
+                        [3, 1],
+                        [3, 3],
+                    ],
+                ],
+            },
+            "<path/>",
+            () => "x",
+        );
+        expect(out).toContain("mask=");
+        expect(c.defs.join("")).not.toContain('d=""');
+    });
+
     test("layered without clear or over is the body", () => {
         const c = newCanvas("s", "p");
         expect(layered(c, {}, "<path/>", () => "x")).toBe("<path/>");
