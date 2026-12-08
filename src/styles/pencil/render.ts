@@ -25,6 +25,8 @@ export interface Pencil {
 /** The first pass is the firmest; the others are lighter. */
 const FIRST_PASS = 0.85;
 const LATER_PASS = 0.5;
+/** A pass's resampling step: coarser than Pen's, its curve stays smooth and its markup small. */
+const PASS_STEP = 0.9;
 /** Each shading layer turns this many degrees from the one before. */
 const LAYER_TURN = 30;
 /** Shading strokes: their resampling step (written as straight segments) and their share of the wobble. */
@@ -41,7 +43,7 @@ function passesOf(c: Canvas, pts: readonly P[], closed: boolean, w: number, p: P
     if (pts.length === 0) return "";
     let out = "";
     for (let k = 0; k < p.passes; k++)
-        out += `<path d="${curve(wander(resample(pts, closed), c.rnd, p.wobble), closed)}" stroke-width="${f(w)}" stroke-opacity="${k === 0 ? FIRST_PASS : LATER_PASS}"/>`;
+        out += `<path d="${curve(wander(resample(pts, closed, PASS_STEP), c.rnd, p.wobble), closed)}" stroke-width="${f(w)}" stroke-opacity="${k === 0 ? FIRST_PASS : LATER_PASS}"/>`;
     return out;
 }
 
@@ -147,8 +149,11 @@ export function pencilBody(art: Art, opts: { seed: string; idPrefix: string; p: 
 }
 
 /** Points a curve through a resampled ring or line writes: its `M` and a cubic (3 points) per point. */
-const curveWork = (pts: readonly P[], closed: boolean): number =>
-    resampleCount(pts, closed) * 3 + 1;
+const curveWork = (pts: readonly P[], closed: boolean, step?: number): number =>
+    resampleCount(pts, closed, step) * 3 + 1;
+/** Points a line's or ring's passes write. */
+const passWork = (pts: readonly P[], closed: boolean, p: Pencil): number =>
+    p.passes * curveWork(pts, closed, PASS_STEP);
 
 /** Points a body's shading writes: every layer's lines over the shaded box's diagonal, and its clips. */
 function shadingWork(rs: readonly P[][], frac: number, p: Pencil): number {
@@ -173,7 +178,7 @@ export function pencilWork(art: Art, p: Pencil): number {
         const rs = rings(s).filter((r) => r.length > 0);
         if (rs.length === 0) return 0;
         // the solid, the passes round its outer ring, the holes' clip
-        let k = p.passes * curveWork(rs[0]!, true) + 8;
+        let k = passWork(rs[0]!, true, p) + 8;
         for (const r of rs) k += curveWork(r, true) * 2;
         return k;
     };
@@ -185,10 +190,10 @@ export function pencilWork(art: Art, p: Pencil): number {
         const rs = rings(b).filter((r) => r.length > 0);
         if (rs.length === 0) return;
         if (shaded) n += shadingWork(rs, frac, p);
-        for (const r of rs) n += p.passes * curveWork(r, true);
+        for (const r of rs) n += passWork(r, true, p);
     });
     for (const fl of art.fills ?? []) n += solidWork(fl);
-    for (const l of art.lines ?? []) n += p.passes * curveWork(l.pts, l.closed === true);
+    for (const l of art.lines ?? []) n += passWork(l.pts, l.closed === true, p);
     n += (art.dots?.length ?? 0) * 2;
     // the mask's box and white rect, then each region
     if (art.clear?.length) n += 8;

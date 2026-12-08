@@ -39,7 +39,7 @@ describe("pencil", () => {
     });
 
     test("a body is shaded on its right-hand side, under a body clip; Art.hatch replaces the share", () => {
-        const { art } = importSvg(readCase(LUCIDE_CALENDAR), { lineWidth: 1.1 });
+        const { art } = importSvg(readCase(LUCIDE_CALENDAR), { lineWidth: 0.85 });
         const b = art.bodies![0]!;
         const [x0, , x1] = bbox(rings(b));
         const n = body(LUCIDE_CALENDAR);

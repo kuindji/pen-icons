@@ -28,7 +28,7 @@ export interface PencilSettings {
 }
 
 export const PENCIL_DEFAULTS: PencilSettings = {
-    width: 1.1,
+    width: 0.85,
     passes: 3,
     wobble: 0.28,
     shading: { angle: 65, spacing: 0.9, layers: 2, width: 0.45, opacity: 0.32, coverage: 0.6 },
