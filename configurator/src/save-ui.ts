@@ -3,6 +3,7 @@
 
 import type { DiffLine } from "./diff.js";
 import { type Preview, REPLACES_MESSAGE } from "./save.js";
+import { make } from "./dom.js";
 
 export interface SaveUiHooks {
     /** Save clicked: preview the text for the draft. */
@@ -36,11 +37,6 @@ export interface SaveUi {
     open(p: Extract<Preview, { kind: "preview" }>): void;
 }
 
-const make = <K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    props: Partial<HTMLElementTagNameMap[K]> = {},
-): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props);
-
 const SIGN = { same: " ", add: "+", del: "-" } as const;
 
 function diffView(lines: DiffLine[]): HTMLElement {
@@ -55,7 +51,7 @@ export function createSaveUi(
     dialog: HTMLDialogElement,
     hooks: SaveUiHooks,
 ): SaveUi {
-    const save = make("button", { type: "button", id: "save" });
+    const save = make("button", { type: "button", id: "save", className: "primary" });
     const done = make("button", { type: "button", textContent: "Done" });
     done.title = "Stop pen-icons tune; this tab can then be closed";
     const why = make("p", { className: "why", hidden: true });
@@ -75,7 +71,11 @@ export function createSaveUi(
     const title = make("h2");
     const warning = make("p", { className: "warning", textContent: REPLACES_MESSAGE });
     const body = make("div", { className: "diff-box" });
-    const confirm = make("button", { type: "button", textContent: "Confirm and save" });
+    const confirm = make("button", {
+        type: "button",
+        textContent: "Confirm and save",
+        className: "primary",
+    });
     const cancel = make("button", { type: "button", textContent: "Cancel" });
     confirm.addEventListener("click", () => {
         const p = previewed;

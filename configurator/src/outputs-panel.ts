@@ -2,6 +2,7 @@
 // config file. It reports clicks; the page runs them.
 
 import { TARGETS, type Target } from "../../src/index.js";
+import { make } from "./dom.js";
 
 export interface OutputsHooks {
     targets(t: Target[]): void;
@@ -28,11 +29,6 @@ export interface OutputsPanel {
     show(v: OutputsView): void;
 }
 
-const make = <K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    props: Partial<HTMLElementTagNameMap[K]> = {},
-): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props);
-
 export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): OutputsPanel {
     const boxes = new Map<Target, HTMLInputElement>();
     const targets = make("fieldset", { className: "targets" });
@@ -43,9 +39,17 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
             hooks.targets(TARGETS.filter((k) => boxes.get(k)?.checked === true)),
         );
         boxes.set(t, box);
-        targets.append(box, make("label", { htmlFor: box.id, textContent: t }));
+        // the box inside its label, so the pair never wraps apart
+        const label = make("label", { className: "check" });
+        label.append(box, t);
+        targets.append(label);
     }
-    const all = make("button", { type: "button", id: "download-all", textContent: "Download all" });
+    const all = make("button", {
+        type: "button",
+        id: "download-all",
+        textContent: "Download all",
+        className: "primary",
+    });
     const cancel = make("button", { type: "button", textContent: "Cancel", hidden: true });
     const config = make("button", { type: "button", textContent: "Config" });
     config.title = "Download pen-icons.config.ts for these settings and this selection";

@@ -5,6 +5,7 @@ import { type Drawing, type DrawnIcon, MARKUP_BUDGET, WORK_BUDGET } from "../../
 import type { Drawn } from "./draw-job.js";
 import { BANDS, drawingSvg } from "./grid.js";
 import { budgetLevel } from "./stats.js";
+import { make } from "./dom.js";
 
 const BIG = 192;
 /** Each sized drawing is shown at least this large (larger sizes at their own size). */
@@ -16,11 +17,6 @@ function largest(icon: DrawnIcon): Drawing | null {
     for (const d of icon.drawings) if (best === null || (d.size ?? 0) > (best.size ?? 0)) best = d;
     return best;
 }
-
-const make = <K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    props: Partial<HTMLElementTagNameMap[K]> = {},
-): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props);
 
 const number = (n: number): string => n.toLocaleString("en-US");
 

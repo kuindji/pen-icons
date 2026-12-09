@@ -6,329 +6,50 @@
         <meta name="referrer" content="no-referrer" />
         <title>Pen Icons configurator</title>
         <link rel="icon" href="data:," />
-        <style>
-            body {
-                margin: 0;
-                font:
-                    14px/1.4 system-ui,
-                    sans-serif;
-                background: #f4f3ef;
-                color: #1c1c1c;
-            }
-            header,
-            #controls,
-            #notice,
-            #changed {
-                padding: 8px 16px;
-            }
-            header h1 {
-                font-size: 18px;
-                margin: 0;
-            }
-            #controls {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 8px;
-                align-items: center;
-            }
-            #notice,
-            #changed {
-                background: #fff3cd;
-                border-bottom: 1px solid #e0c97a;
-            }
-            .band {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-                gap: 4px;
-                padding: 12px 16px;
-            }
-            #layout {
-                display: flex;
-                align-items: flex-start;
-            }
-            #side {
-                flex: 0 0 300px;
-                position: sticky;
-                top: 0;
-                max-height: 100vh;
-                overflow-y: auto;
-                box-sizing: border-box;
-                padding: 8px 16px 16px;
-            }
-            #grid {
-                flex: 1;
-                min-width: 0;
-            }
-            #panel .field {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 6px;
-                align-items: center;
-                margin: 8px 0;
-            }
-            #panel .field > label {
-                flex: 0 0 48px;
-            }
-            #panel input[type="text"] {
-                flex: 1;
-                min-width: 0;
-            }
-            #panel .group {
-                font-size: 12px;
-                font-weight: 600;
-                margin: 12px 0 2px;
-            }
-            #panel .row {
-                display: grid;
-                grid-template-columns: 96px 1fr 64px;
-                gap: 6px;
-                align-items: center;
-                font-size: 12px;
-            }
-            #panel .row input[type="range"] {
-                width: 100%;
-            }
-            #panel .number {
-                width: 64px;
-                box-sizing: border-box;
-            }
-            .field-error {
-                color: #d9534f;
-                font-size: 12px;
-                flex-basis: 100%;
-            }
-            @media (max-width: 720px) {
-                #layout {
-                    flex-direction: column;
-                    align-items: stretch;
-                }
-                #side {
-                    position: static;
-                    max-height: none;
-                }
-            }
-            .arts {
-                display: flex;
-                gap: 10px;
-                align-items: flex-end;
-            }
-            .art.compare {
-                padding-left: 10px;
-                border-left: 1px dashed currentColor;
-            }
-            .band.comparing {
-                grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-            }
-            .cell {
-                cursor: pointer;
-            }
-            .cell.level-high {
-                box-shadow: inset 0 0 0 2px #e0a800;
-            }
-            .cell.level-over {
-                box-shadow: inset 0 0 0 2px #d9534f;
-            }
-            .cell.compare-stale .art.compare {
-                opacity: 0.4;
-            }
-            #focus {
-                position: fixed;
-                top: 0;
-                right: 0;
-                bottom: 0;
-                width: min(720px, 100vw);
-                overflow-y: auto;
-                box-sizing: border-box;
-                padding: 12px 16px;
-                background: #f4f3ef;
-                box-shadow: -4px 0 16px rgb(0 0 0 / 0.2);
-            }
-            #focus header {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-            }
-            #focus h2 {
-                font-size: 16px;
-                margin: 0;
-            }
-            #focus h3 {
-                font-size: 13px;
-                margin: 8px 0;
-            }
-            .focus-cols {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 16px;
-            }
-            .focus-col.stale .swatch {
-                opacity: 0.4;
-            }
-            .swatch {
-                display: inline-flex;
-                padding: 8px;
-                border-radius: 6px;
-            }
-            .drawing {
-                display: flex;
-                gap: 6px;
-                align-items: center;
-                margin-top: 8px;
-            }
-            .facts {
-                display: flex;
-                flex-direction: column;
-                font-size: 12px;
-            }
-            .figure.level-high {
-                color: #b07f00;
-            }
-            .figure.level-over {
-                color: #d9534f;
-            }
-            .muted {
-                opacity: 0.6;
-            }
-            #stray {
-                margin: 8px 16px;
-                padding: 8px;
-                background: #fde2e1;
-                border-radius: 6px;
-                font-size: 12px;
-            }
-            #stray ul {
-                margin: 4px 0 0;
-                padding-left: 18px;
-            }
-            .cell {
-                position: relative;
-            }
-            .pick {
-                position: absolute;
-                top: 4px;
-                left: 4px;
-                margin: 0;
-            }
-            #outputs {
-                padding: 0 16px 16px;
-            }
-            #outputs fieldset {
-                border: none;
-                padding: 0;
-                margin: 4px 0;
-                font-size: 12px;
-            }
-            #outputs .error,
-            #save-box .error {
-                white-space: pre-line;
-                max-height: 40vh;
-                overflow: auto;
-            }
-            #outputs .why,
-            #outputs .result {
-                font-size: 12px;
-            }
-            .save-svg {
-                align-self: flex-start;
-                margin-top: 4px;
-            }
-            #save-box {
-                padding: 0 16px 16px;
-                font-size: 12px;
-            }
-            #save-dialog {
-                width: min(760px, 92vw);
-                max-height: 85vh;
-            }
-            #save-dialog .warning {
-                background: #fff3cd;
-                padding: 6px 8px;
-                border-radius: 4px;
-            }
-            .diff {
-                max-height: 55vh;
-                overflow: auto;
-                font-size: 12px;
-                background: #fafafa;
-                padding: 8px;
-            }
-            .diff .add {
-                background: #e6ffed;
-            }
-            .diff .del {
-                background: #ffeef0;
-            }
-            .band[hidden] {
-                display: none;
-            }
-            .cell {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 4px;
-                padding: 8px 4px;
-                min-height: 72px;
-                border-radius: 6px;
-            }
-            .cell.focused {
-                outline: 2px solid #4a7dff;
-            }
-            .cell.stale .art:not(.compare) {
-                opacity: 0.4;
-            }
-            .art {
-                display: flex;
-                align-items: flex-end;
-                gap: 8px;
-                min-height: 48px;
-            }
-            .name {
-                font-size: 11px;
-                opacity: 0.7;
-                max-width: 100%;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .error {
-                color: #d9534f;
-                font-size: 11px;
-                margin: 0;
-                max-height: 48px;
-                overflow: hidden;
-            }
-        </style>
+        <link rel="stylesheet" href="./styles.css" />
     </head>
     <body>
-        <header><h1>Pen Icons</h1></header>
+        <header>
+            <h1>Pen Icons</h1>
+            <span class="sub">configurator</span>
+            <span class="spacer"></span>
+            <button id="scheme" type="button"></button>
+        </header>
         <div id="notice" role="status" hidden></div>
         <div id="changed" role="alert" hidden>
             The config file changed since this draft started.
             <button id="load-file" type="button">Load from file</button>
             <button id="keep-draft" type="button">Keep my draft</button>
         </div>
-        <div id="controls">
-            <label for="set">Icons</label>
-            <select id="set"></select>
-            <input id="search" type="search" placeholder="Search names" aria-label="Search names" />
-            <label for="theme">Bands</label>
-            <select id="theme"></select>
-            <button id="prev" type="button">Previous</button>
-            <span id="page"></span>
-            <button id="next" type="button">Next</button>
-            <span id="status"></span>
-            <button id="select-view" type="button"></button>
-            <button id="clear-view" type="button"></button>
-            <button id="whole-pack" type="button" hidden></button>
-        </div>
         <div id="layout">
             <aside id="side">
-                <div id="panel" aria-label="Settings"></div>
-                <div id="stray" role="alert" hidden></div>
-                <div id="outputs"></div>
-                <div id="save-box" hidden></div>
+                <div id="panel" class="box" aria-label="Settings"></div>
+                <div id="stray" class="box" role="alert" hidden></div>
+                <div id="outputs" class="box"></div>
+                <div id="save-box" class="box" hidden></div>
             </aside>
-            <main id="grid"></main>
+            <div id="work">
+                <div id="controls">
+                    <label for="set">Icons</label>
+                    <select id="set"></select>
+                    <input
+                        id="search"
+                        type="search"
+                        placeholder="Search names"
+                        aria-label="Search names"
+                    />
+                    <label for="theme">Bands</label>
+                    <select id="theme"></select>
+                    <button id="prev" type="button">Previous</button>
+                    <span id="page"></span>
+                    <button id="next" type="button">Next</button>
+                    <span id="status"></span>
+                    <button id="select-view" type="button"></button>
+                    <button id="clear-view" type="button"></button>
+                    <button id="whole-pack" type="button" hidden></button>
+                </div>
+                <main id="grid"></main>
+            </div>
             <aside id="focus" aria-label="Enlarged icon" hidden></aside>
         </div>
         <dialog id="save-dialog" aria-label="Save the config file"></dialog>

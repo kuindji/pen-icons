@@ -37,6 +37,7 @@ import {
 import { compareJob } from "./stats.js";
 import { createUrlWriter } from "./url-writer.js";
 import { message, statusOf } from "./errors.js";
+import { applyScheme, nextScheme, schemeLabel, storedScheme } from "./scheme.js";
 
 const el = <T extends HTMLElement>(id: string): T => {
     const found = document.getElementById(id);
@@ -48,6 +49,23 @@ function notify(text: string | null): void {
     const box = el("notice");
     box.hidden = text === null;
     box.textContent = text ?? "";
+}
+
+/** The scheme toggle: the system's, light or dark, kept across visits. */
+function startScheme(): void {
+    const button = el<HTMLButtonElement>("scheme");
+    let scheme = storedScheme();
+    const show = (): void => {
+        button.textContent = schemeLabel(scheme);
+        button.title = "Switch the page between the system's colours, light and dark";
+    };
+    applyScheme(scheme, false);
+    show();
+    button.addEventListener("click", () => {
+        scheme = nextScheme(scheme);
+        applyScheme(scheme, true);
+        show();
+    });
 }
 
 async function start(): Promise<void> {
@@ -697,4 +715,5 @@ async function start(): Promise<void> {
     applyFragment(location.hash);
 }
 
+startScheme();
 start().catch((e: unknown) => notify(`The configurator could not start: ${message(e)}`));

@@ -19,6 +19,7 @@ import {
     valueAt,
     withValue,
 } from "./controls.js";
+import { make } from "./dom.js";
 
 export interface PanelHooks {
     /** A new payload from the panel. */
@@ -40,11 +41,6 @@ interface Row {
     slider: HTMLInputElement;
     number: HTMLInputElement;
 }
-
-const make = <K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    props: Partial<HTMLElementTagNameMap[K]> = {},
-): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props);
 
 /** The payload with `sizes` set, or without the key when unsized. */
 function withSizes(p: TunePayload, sizes: number[] | undefined): TunePayload {
