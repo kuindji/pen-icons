@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TuneContext } from "../../src/tune/api.js";
 import { checkRequest, newToken } from "../../src/tune/guard.js";
 import { startTuneServer, type TuneServer } from "../../src/tune/server.js";
+import { raw } from "../raw-http.js";
 
 const temps: string[] = [];
 const servers: TuneServer[] = [];
@@ -31,34 +31,6 @@ const ctx: TuneContext = {
     configText: fail,
     save: fail,
 };
-
-/** One raw HTTP request (no path normalisation, any Host). */
-function raw(
-    port: number,
-    path: string,
-    headers: Record<string, string> = {},
-    method = "GET",
-): Promise<{ status: number; body: string }> {
-    return new Promise((done, reject) => {
-        const req = request(
-            {
-                host: "127.0.0.1",
-                port,
-                path,
-                method,
-                headers: { host: `127.0.0.1:${port}`, ...headers },
-            },
-            (res) => {
-                let body = "";
-                res.setEncoding("utf8");
-                res.on("data", (c: string) => (body += c));
-                res.on("end", () => done({ status: res.statusCode ?? 0, body }));
-            },
-        );
-        req.on("error", reject);
-        req.end();
-    });
-}
 
 async function serve(): Promise<{ server: TuneServer; dir: string; outside: string }> {
     const dir = temp();

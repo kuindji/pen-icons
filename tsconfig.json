@@ -12,6 +12,6 @@
         "skipLibCheck": true,
         "types": ["bun", "node"]
     },
-    "include": ["src", "tests", "scripts"],
+    "include": ["src", "tests", "scripts", "configurator"],
     "exclude": ["src/virtual", "tests/projects/*/**", "tests/device"]
 }
