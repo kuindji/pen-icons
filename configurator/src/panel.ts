@@ -21,15 +21,18 @@ import {
 } from "./controls.js";
 
 export interface PanelHooks {
-    /** A new payload from the panel; `styleChanged` when the style itself changed. */
-    change(payload: TunePayload, o: { styleChanged: boolean }): void;
+    /** A new payload from the panel. */
+    change(payload: TunePayload): void;
     /** A new compare column. */
     compare(c: Compare): void;
 }
 
 export interface Panel {
-    /** Puts `payload`'s values and the compare into the controls (a field being typed in is left alone). */
-    show(payload: TunePayload, compare: Compare): void;
+    /**
+     * Puts `payload`'s values and the compare into the controls. A field being typed in is left alone, unless
+     * `replaced` (the state came from a link or the file): then every field shows it.
+     */
+    show(payload: TunePayload, compare: Compare, replaced?: boolean): void;
 }
 
 interface Row {
@@ -92,9 +95,9 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
         field("Compare", compareSelect, pin),
     );
 
-    const emit = (next: TunePayload, styleChanged = false): void => {
+    const emit = (next: TunePayload): void => {
         payload = next;
-        hooks.change(next, { styleChanged });
+        hooks.change(next);
     };
 
     const setValue = (path: string, value: number): void => {
@@ -151,7 +154,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
         if (payload === null) return;
         const style = STYLE_NAMES.find((n) => n === styleSelect.value);
         if (style === undefined || style === payload.style) return;
-        emit({ ...payload, style, settings: resolveStyle(style, undefined).settings }, true);
+        emit({ ...payload, style, settings: resolveStyle(style, undefined).settings });
     });
     seed.addEventListener("input", () => {
         if (payload !== null && seed.value !== payload.seed) emit({ ...payload, seed: seed.value });
@@ -204,8 +207,9 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
     });
 
     return {
-        show(p, compare) {
+        show(p, compare, replaced = false) {
             payload = p;
+            if (replaced) typing = null;
             compareOptions(p.style, compare);
             if (builtFor !== p.style) build(p.style);
             styleSelect.value = p.style;
@@ -214,8 +218,8 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
                 if (slider.value !== v) slider.value = v;
                 if (typing !== number && number.value !== v) number.value = v;
             }
-            if (document.activeElement !== seed) seed.value = p.seed;
-            if (document.activeElement !== sizes) {
+            if (replaced || document.activeElement !== seed) seed.value = p.seed;
+            if (replaced || document.activeElement !== sizes) {
                 sizes.value = sizesText(p.sizes);
                 sizesError.hidden = true;
                 sizes.removeAttribute("aria-invalid");

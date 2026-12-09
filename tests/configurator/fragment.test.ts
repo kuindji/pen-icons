@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { decodeFragment, encodeFragment } from "../../configurator/src/fragment.js";
-import { defaultView, type PageState, stateFromInitial } from "../../configurator/src/state.js";
+import {
+    defaultView,
+    type PageState,
+    stateFromInitial,
+    withPayload,
+} from "../../configurator/src/state.js";
 import {
     encodeTuneUrl,
     PEN_DEFAULTS,
@@ -73,6 +78,23 @@ describe("stateFromInitial", () => {
     });
     test('without a config file the base is ""', () => {
         expect(stateFromInitial(initial({ file: null })).base).toBe("");
+    });
+});
+
+describe("withPayload", () => {
+    test("another style resets the compare column; the same style keeps it", () => {
+        const s = fallback();
+        const pinned: PageState = {
+            ...s,
+            view: { ...s.view, compare: { kind: "pinned", settings: s.payload.settings } },
+        };
+        const same = withPayload(pinned, { ...s.payload, seed: "x" });
+        expect(same.view.compare).toEqual(pinned.view.compare);
+        expect(same.payload.seed).toBe("x");
+        const other = withPayload(pinned, { ...s.payload, style: "pen", settings: PEN_DEFAULTS });
+        expect(other.view.compare).toEqual({ kind: "none" });
+        expect(other.payload.style).toBe("pen");
+        expect(other.view.set).toBe(pinned.view.set);
     });
 });
 

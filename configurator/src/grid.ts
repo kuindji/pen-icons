@@ -6,7 +6,7 @@ import { type Drawing, pickDrawing, reprefixIds } from "../../src/index.js";
 import type { Drawn } from "./draw-job.js";
 import type { IconRef } from "./sets.js";
 import type { Theme } from "./state.js";
-import { worstLevel } from "./stats.js";
+import { type BudgetLevel, worstLevel } from "./stats.js";
 
 export const SHOWN_SIZES = [16, 24, 48];
 
@@ -71,21 +71,46 @@ function art(reply: Drawn | undefined, compare: boolean): HTMLElement {
     return box;
 }
 
-function fillCell(cell: HTMLElement, icon: IconRef, now: Shown): void {
-    cell.replaceChildren();
-    const level = now.main === undefined ? "ok" : worstLevel(now.main);
+const LEVELS: readonly BudgetLevel[] = ["ok", "high", "over"];
+
+/** The worse level of the cell's two drawings. */
+function cellLevel(now: Shown): BudgetLevel {
+    const levels = [now.main, now.compare].map((r) =>
+        r == null ? 0 : LEVELS.indexOf(worstLevel(r)),
+    );
+    return LEVELS[Math.max(...levels)] ?? "ok";
+}
+
+/**
+ * Brings the cell from `before` to `now`, replacing only the drawing whose reply changed: a new main drawing
+ * leaves the compare column's SVGs alone, and the other way round.
+ */
+function fillCell(cell: HTMLElement, icon: IconRef, before: Shown | undefined, now: Shown): void {
+    let arts = cell.querySelector<HTMLElement>(":scope > .arts");
+    if (before === undefined || arts === null) {
+        cell.replaceChildren();
+        arts = document.createElement("div");
+        arts.className = "arts";
+        arts.append(art(now.main, false));
+        if (now.compare !== null) arts.append(art(now.compare, true));
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = icon.pack === "custom" ? `custom/${icon.name}` : icon.name;
+        cell.append(arts, name);
+    } else {
+        if (before.main !== now.main)
+            arts.querySelector(":scope > .art:not(.compare)")?.replaceWith(art(now.main, false));
+        if (before.compare !== now.compare) {
+            const old = arts.querySelector(":scope > .art.compare");
+            if (now.compare === null) old?.remove();
+            else if (old === null) arts.append(art(now.compare, true));
+            else old.replaceWith(art(now.compare, true));
+        }
+    }
+    const level = cellLevel(now);
     cell.classList.toggle("level-high", level === "high");
     cell.classList.toggle("level-over", level === "over");
     cell.classList.toggle("failed", now.main?.error != null);
-    const arts = document.createElement("div");
-    arts.className = "arts";
-    arts.append(art(now.main, false));
-    if (now.compare !== null) arts.append(art(now.compare, true));
-    cell.append(arts);
-    const name = document.createElement("span");
-    name.className = "name";
-    name.textContent = icon.pack === "custom" ? `custom/${icon.name}` : icon.name;
-    cell.append(name);
 }
 
 function marks(cell: HTMLElement, now: Shown): void {
@@ -154,7 +179,7 @@ export function renderGrid(
             };
             const before = shown.get(cell);
             if (before === undefined || before.main !== now.main || before.compare !== now.compare)
-                fillCell(cell, icon, now);
+                fillCell(cell, icon, before, now);
             marks(cell, now);
             shown.set(cell, now);
             cells.push(cell);

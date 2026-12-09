@@ -8,9 +8,17 @@ import { decodeFragment, encodeFragment } from "./fragment.js";
 import { renderGrid } from "./grid.js";
 import { jobIcons } from "./job-icons.js";
 import { createPanel } from "./panel.js";
+import { createCompareTrack } from "./compare-track.js";
 import { createScheduler } from "./scheduler.js";
 import { type IconRef, pageOf, viewIcons } from "./sets.js";
-import { type Compare, type PageState, stateFromInitial, THEMES, type View } from "./state.js";
+import {
+    type Compare,
+    type PageState,
+    stateFromInitial,
+    THEMES,
+    type View,
+    withPayload,
+} from "./state.js";
 import { compareJob } from "./stats.js";
 import { createUrlWriter } from "./url-writer.js";
 
@@ -56,9 +64,14 @@ async function start(): Promise<void> {
         changed.hidden = !(initial.canSave && state.base !== current);
     };
     el("load-file").addEventListener("click", () => {
-        state = { ...fromFile, view: state.view };
+        // the file's payload over this view; another style drops a pin or compare made for this one
+        state = {
+            ...withPayload(state, fromFile.payload),
+            custom: fromFile.custom,
+            base: fromFile.base,
+        };
         checkBase();
-        update(true);
+        update(true, true);
     });
     el("keep-draft").addEventListener("click", () => {
         changed.hidden = true;
@@ -75,9 +88,7 @@ async function start(): Promise<void> {
     const compared = new Map<string, Drawn>();
     const svgs = new Map<string, Promise<string>>();
     let latest = 0;
-    let compareLatest = 0;
-    /** The compare job last sent: its id and what it drew, so an unchanged compare is not drawn again. */
-    let compareSent: { id: number; sig: string } | null = null;
+    const track = createCompareTrack();
     let comparing = false;
     let shown: IconRef[] = [];
     let total = 0;
@@ -106,7 +117,7 @@ async function start(): Promise<void> {
             latest,
             focus: state.view.focus,
             compare: comparing ? compared : null,
-            compareLatest,
+            compareLatest: track.latest(),
         });
         const key = state.view.focus;
         const main = key === null ? undefined : drawings.get(key);
@@ -123,7 +134,7 @@ async function start(): Promise<void> {
                           ? {
                                 label: compareLabel(state.view.compare),
                                 reply: other,
-                                stale: other === undefined || other.id < compareLatest,
+                                stale: other === undefined || other.id < track.latest(),
                             }
                           : null,
                   },
@@ -197,7 +208,7 @@ async function start(): Promise<void> {
             if (comparing) scheduler.cancel("compare");
             comparing = false;
             compared.clear();
-            compareSent = null;
+            track.off();
         } else {
             comparing = true;
             sig = canonicalJson({
@@ -207,9 +218,9 @@ async function start(): Promise<void> {
                 sizes: state.payload.sizes ?? null,
                 keys: [...keys],
             });
-            if (compareSent?.sig !== sig || compareSent.id !== compareLatest) {
+            if (track.needs(sig)) {
                 cid = scheduler.begin("compare");
-                compareLatest = cid;
+                track.begun(cid);
             }
         }
         renderSoon();
@@ -227,27 +238,23 @@ async function start(): Promise<void> {
             icons,
         };
         if (state.payload.sizes !== undefined) job.sizes = state.payload.sizes;
-        // each only while still its channel's latest (a newer view or setting began while these were fetched)
-        if (id !== null && id === latest) {
+        // each only while still its channel's latest (a newer view or setting, or compare turned off, came in while
+        // these were fetched); fetch failures are shown only for a job that was taken
+        if (id !== null && id === latest && scheduler.send(id, job))
             for (const f of failed) drawings.set(f.key, { ...f, id });
-            scheduler.send(id, job);
-        }
         const other = compareJob(job, compare);
-        if (cid !== null && cid === compareLatest && other !== null) {
+        if (cid !== null && track.isLatest(cid) && other !== null && scheduler.send(cid, other)) {
+            track.sent(cid, sig, failed.length === 0);
             for (const f of failed) compared.set(f.key, { ...f, id: cid, channel: "compare" });
-            if (scheduler.send(cid, other)) compareSent = { id: cid, sig };
         }
         renderSoon();
     };
 
     // ---- the settings panel
     const panel = createPanel(el("panel"), {
-        change(payload, o) {
+        change(payload) {
             // another style: the compare column starts over
-            const view = o.styleChanged
-                ? { ...state.view, compare: { kind: "none" as const } }
-                : state.view;
-            state = { ...state, payload, view };
+            state = withPayload(state, payload);
             update(true);
         },
         compare(c) {
@@ -295,10 +302,13 @@ async function start(): Promise<void> {
         state = { ...state, view: { ...state.view, ...change } };
         update(redraw);
     };
-    /** Writes the fragment, shows the state in the controls, and redraws: everything, the compare column, or nothing. */
-    function update(redraw: boolean | "compare"): void {
+    /**
+     * Writes the fragment, shows the state in the controls, and redraws: everything, the compare column, or nothing.
+     * `replaced`: the state came from elsewhere (a link, the file), so even a field being typed in shows it.
+     */
+    function update(redraw: boolean | "compare", replaced = false): void {
         urlWriter.set(encodeFragment(state));
-        panel.show(state.payload, state.view.compare);
+        panel.show(state.payload, state.view.compare, replaced);
         setPicker.value = state.view.set;
         themePicker.value = state.view.theme;
         if (search.value !== state.view.filter) search.value = state.view.filter;
@@ -335,7 +345,7 @@ async function start(): Promise<void> {
         }
         notify(problems.length === 0 ? null : problems.join(" "));
         checkBase();
-        update(true);
+        update(true, true);
     };
     // ---- focus: a cell clicked (or Enter on it) opens it enlarged; Escape closes it
     const openFocus = (target: EventTarget | null): void => {

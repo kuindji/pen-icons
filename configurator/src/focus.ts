@@ -1,13 +1,21 @@
 // The focused icon, enlarged: at 192 px (its largest drawing) and each sized drawing scaled up, main and compare
 // side by side, with each drawing's markup and work against the budgets.
 
-import { MARKUP_BUDGET, pickDrawing, WORK_BUDGET } from "../../src/index.js";
+import { type Drawing, type DrawnIcon, MARKUP_BUDGET, WORK_BUDGET } from "../../src/index.js";
 import type { Drawn } from "./draw-job.js";
 import { BANDS, drawingSvg } from "./grid.js";
 import { budgetLevel } from "./stats.js";
 
 const BIG = 192;
+/** Each sized drawing is shown at least this large (larger sizes at their own size). */
 const SCALED = 72;
+
+/** The drawing made for the largest size (the only one when unsized). */
+function largest(icon: DrawnIcon): Drawing | null {
+    let best: Drawing | null = null;
+    for (const d of icon.drawings) if (best === null || (d.size ?? 0) > (best.size ?? 0)) best = d;
+    return best;
+}
 
 const make = <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -46,7 +54,7 @@ function column(title: string, reply: Drawn | undefined, stale: boolean): HTMLEl
     const icon = reply.icon;
     if (icon !== null) {
         const [light] = BANDS;
-        col.append(swatch(light, drawingSvg(pickDrawing(icon, BIG), BIG)));
+        col.append(swatch(light, drawingSvg(largest(icon), BIG)));
     } else col.append(make("p", { className: "error", textContent: reply.error ?? "" }));
     // one row per drawing (or per size the work was counted for when drawing failed)
     const count = Math.max(icon?.drawings.length ?? 0, reply.work.length);
@@ -55,7 +63,8 @@ function column(title: string, reply: Drawn | undefined, stale: boolean): HTMLEl
         const d = icon?.drawings[i];
         const row = make("div", { className: "drawing" });
         if (d !== undefined)
-            for (const band of BANDS) row.append(swatch(band, drawingSvg(d, SCALED)));
+            for (const band of BANDS)
+                row.append(swatch(band, drawingSvg(d, Math.max(SCALED, d.size ?? 0))));
         const facts = make("div", { className: "facts" });
         facts.append(
             make("strong", {
@@ -84,38 +93,71 @@ export interface FocusView {
     compare: { label: string; reply: Drawn | undefined; stale: boolean } | null;
 }
 
-const last = new WeakMap<HTMLElement, FocusView | null>();
+/** A column as built: what it shows, so an unchanged column is kept (only its dimming follows). */
+interface Built {
+    title: string;
+    reply: Drawn | undefined;
+    el: HTMLElement;
+}
 
-const same = (a: FocusView | null | undefined, b: FocusView | null): boolean =>
-    a === b ||
-    (a != null &&
-        b !== null &&
-        a.key === b.key &&
-        a.main === b.main &&
-        a.mainStale === b.mainStale &&
-        (a.compare === b.compare ||
-            (a.compare !== null &&
-                b.compare !== null &&
-                a.compare.label === b.compare.label &&
-                a.compare.reply === b.compare.reply &&
-                a.compare.stale === b.compare.stale)));
+interface Shown {
+    key: string;
+    head: HTMLElement;
+    cols: HTMLElement;
+    main: Built;
+    compare: Built | null;
+}
 
-/** Shows `view` in `root` (hidden when null); `close` is called by the close button. Unchanged views are left alone. */
+const shown = new WeakMap<HTMLElement, Shown>();
+
+/** The column for `title` and `reply`: `old` when it shows exactly that, else a new one. */
+function columnFor(
+    old: Built | null | undefined,
+    title: string,
+    reply: Drawn | undefined,
+    stale: boolean,
+): Built {
+    const built =
+        old != null && old.title === title && old.reply === reply
+            ? old
+            : { title, reply, el: column(title, reply, stale) };
+    built.el.classList.toggle("stale", stale);
+    return built;
+}
+
+/**
+ * Shows `view` in `root` (hidden when null); `close` is called by the close button. A column whose drawing did
+ * not change is kept, so a new main drawing does not rebuild the compare column's SVGs.
+ */
 export function renderFocus(root: HTMLElement, view: FocusView | null, close: () => void): void {
-    if (same(last.get(root), view)) return;
-    last.set(root, view);
     root.hidden = view === null;
     if (view === null) {
-        root.replaceChildren();
+        if (shown.has(root)) root.replaceChildren();
+        shown.delete(root);
         return;
     }
-    const head = make("header");
-    const button = make("button", { type: "button", textContent: "close", className: "close" });
-    button.addEventListener("click", close);
-    head.append(make("h2", { textContent: view.key }), button);
-    const cols = make("div", { className: "focus-cols" });
-    cols.append(column("This style", view.main, view.mainStale));
-    if (view.compare !== null)
-        cols.append(column(view.compare.label, view.compare.reply, view.compare.stale));
-    root.replaceChildren(head, cols);
+    let now = shown.get(root);
+    if (now === undefined || now.key !== view.key) {
+        const head = make("header");
+        const button = make("button", { type: "button", textContent: "close", className: "close" });
+        button.addEventListener("click", close);
+        head.append(make("h2", { textContent: view.key }), button);
+        now = {
+            key: view.key,
+            head,
+            cols: make("div", { className: "focus-cols" }),
+            main: columnFor(null, "This style", view.main, view.mainStale),
+            compare: null,
+        };
+        root.replaceChildren(now.head, now.cols);
+    }
+    now.main = columnFor(now.main, "This style", view.main, view.mainStale);
+    now.compare =
+        view.compare === null
+            ? null
+            : columnFor(now.compare, view.compare.label, view.compare.reply, view.compare.stale);
+    const els = now.compare === null ? [now.main.el] : [now.main.el, now.compare.el];
+    if (els.some((el, i) => now.cols.children[i] !== el) || now.cols.children.length !== els.length)
+        now.cols.replaceChildren(...els);
+    shown.set(root, now);
 }

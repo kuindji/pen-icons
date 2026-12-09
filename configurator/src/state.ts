@@ -59,3 +59,10 @@ export function stateFromInitial(i: TuneInitial): PageState {
         base: i.file?.revision ?? "",
     };
 }
+
+/** `s` with `payload`; another style resets the compare column (a pin or defaults belong to the old style). */
+export function withPayload(s: PageState, payload: TunePayload): PageState {
+    const view: View =
+        payload.style === s.payload.style ? s.view : { ...s.view, compare: { kind: "none" } };
+    return { ...s, payload, view };
+}
