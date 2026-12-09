@@ -10,6 +10,16 @@ import { jobIcons } from "./job-icons.js";
 import { createPanel } from "./panel.js";
 import { createCompareTrack } from "./compare-track.js";
 import { createScheduler } from "./scheduler.js";
+import {
+    addAll,
+    isSelected,
+    removeAll,
+    type Selection,
+    selectedIcons,
+    setWholePack,
+    strayOverrides,
+    toggle,
+} from "./selection.js";
 import { type IconRef, pageOf, viewIcons } from "./sets.js";
 import {
     type Compare,
@@ -118,6 +128,10 @@ async function start(): Promise<void> {
             focus: state.view.focus,
             compare: comparing ? compared : null,
             compareLatest: track.latest(),
+            picked: (icon) =>
+                icon.pack === "custom" && initial.customDir === null
+                    ? null
+                    : isSelected(selection(), icon.pack, icon.name),
         });
         const key = state.view.focus;
         const main = key === null ? undefined : drawings.get(key);
@@ -262,6 +276,78 @@ async function start(): Promise<void> {
         },
     });
 
+    // ---- the selection: the config's icons and the custom ones (in memory only)
+    const selection = (): Selection => ({ icons: state.payload.icons, custom: state.custom });
+    const namesOf = (pack: string): string[] => packs.find((p) => p.id === pack)?.names ?? [];
+    /** Takes `next` as the selection; the selection view's icons change with it. */
+    const select = (next: Selection): void => {
+        state = { ...state, payload: { ...state.payload, icons: next.icons }, custom: next.custom };
+        update(state.view.set === "selection" ? true : false);
+    };
+    /** The selectable icons of the whole view (every page): custom ones only with a custom folder. */
+    const viewSelectable = (): IconRef[] =>
+        viewIcons(state.view, state.payload.icons, state.custom, sets, packs).filter(
+            (i) => i.pack !== "custom" || initial.customDir !== null,
+        );
+    const selectView = el<HTMLButtonElement>("select-view");
+    const clearView = el<HTMLButtonElement>("clear-view");
+    const wholePack = el<HTMLButtonElement>("whole-pack");
+    const strayBox = el("stray");
+    selectView.addEventListener("click", () => select(addAll(selection(), viewSelectable())));
+    clearView.addEventListener("click", () =>
+        select(removeAll(selection(), viewSelectable(), packs)),
+    );
+    /** The pack the view shows, when it is a whole listed pack. */
+    const viewedPack = (): Exclude<IconRef["pack"], "custom"> | null => {
+        const id = state.view.set.startsWith("pack:") ? state.view.set.slice(5) : "";
+        return id === "lucide" || id === "tabler" || id === "tabler-filled" ? id : null;
+    };
+    wholePack.addEventListener("click", () => {
+        const pack = viewedPack();
+        if (pack !== null)
+            select(setWholePack(selection(), pack, state.payload.icons[pack] !== "*"));
+    });
+    grid.addEventListener("change", (e) => {
+        const box = e.target;
+        if (!(box instanceof HTMLInputElement) || !box.classList.contains("pick")) return;
+        const key = box.closest<HTMLElement>(".cell")?.dataset.key;
+        const icon = key === undefined ? null : iconOf(key);
+        if (icon !== null) select(toggle(selection(), icon.pack, icon.name, namesOf(icon.pack)));
+    });
+    /** Overrides of icons that are not selected: generate refuses them, so save and download wait. */
+    const strays = (): string[] => strayOverrides(selection(), initial.overrides, packs);
+    const showSelection = (): void => {
+        const count = selectedIcons(selection(), packs).icons.length;
+        const first = setPicker.options[0];
+        if (first !== undefined) first.textContent = `The config's icons (${count})`;
+        const n = viewSelectable().length;
+        selectView.textContent = `Select these ${n}`;
+        clearView.textContent = `Clear these ${n}`;
+        selectView.disabled = clearView.disabled = n === 0;
+        const pack = viewedPack();
+        wholePack.hidden = pack === null;
+        if (pack !== null)
+            wholePack.textContent =
+                state.payload.icons[pack] === "*"
+                    ? `Unselect the whole ${pack} pack`
+                    : `Select the whole ${pack} pack`;
+        const stray = strays();
+        strayBox.hidden = stray.length === 0;
+        strayBox.replaceChildren();
+        if (stray.length > 0) {
+            const p = document.createElement("p");
+            p.textContent =
+                "Each of these has an override but is not selected; generate refuses this. Select them again, or edit the overrides in the config file:";
+            const list = document.createElement("ul");
+            for (const key of stray) {
+                const li = document.createElement("li");
+                li.textContent = key;
+                list.append(li);
+            }
+            strayBox.append(p, list);
+        }
+    };
+
     // ---- controls
     const setPicker = el<HTMLSelectElement>("set");
     const search = el<HTMLInputElement>("search");
@@ -312,6 +398,7 @@ async function start(): Promise<void> {
         setPicker.value = state.view.set;
         themePicker.value = state.view.theme;
         if (search.value !== state.view.filter) search.value = state.view.filter;
+        showSelection();
         if (redraw !== false)
             void draw(redraw === true ? "all" : "compare").catch((e: unknown) =>
                 notify(message(e)),
@@ -349,6 +436,8 @@ async function start(): Promise<void> {
     };
     // ---- focus: a cell clicked (or Enter on it) opens it enlarged; Escape closes it
     const openFocus = (target: EventTarget | null): void => {
+        // the selection checkbox is not a request to enlarge
+        if (target instanceof HTMLInputElement) return;
         const cell = target instanceof Element ? target.closest<HTMLElement>(".cell") : null;
         const key = cell?.dataset.key;
         if (key === undefined || key === state.view.focus) return;

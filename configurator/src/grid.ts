@@ -42,6 +42,8 @@ export interface GridExtra {
     /** The compare column's drawings; null when compare is off. */
     compare?: Map<string, Drawn> | null;
     compareLatest?: number;
+    /** Whether an icon is in the selection; null when it cannot be selected (custom icons without a folder). */
+    picked?: (icon: IconRef) => boolean | null;
 }
 
 /** What a cell shows now, so an unchanged cell is left alone. */
@@ -96,7 +98,11 @@ function fillCell(cell: HTMLElement, icon: IconRef, before: Shown | undefined, n
         const name = document.createElement("span");
         name.className = "name";
         name.textContent = icon.pack === "custom" ? `custom/${icon.name}` : icon.name;
-        cell.append(arts, name);
+        const pick = document.createElement("input");
+        pick.type = "checkbox";
+        pick.className = "pick";
+        pick.setAttribute("aria-label", `select ${icon.pack}/${icon.name}`);
+        cell.append(pick, arts, name);
     } else {
         if (before.main !== now.main)
             arts.querySelector(":scope > .art:not(.compare)")?.replaceWith(art(now.main, false));
@@ -113,7 +119,13 @@ function fillCell(cell: HTMLElement, icon: IconRef, before: Shown | undefined, n
     cell.classList.toggle("failed", now.main?.error != null);
 }
 
-function marks(cell: HTMLElement, now: Shown): void {
+function marks(cell: HTMLElement, now: Shown, picked: boolean | null): void {
+    const pick = cell.querySelector<HTMLInputElement>(":scope > .pick");
+    if (pick !== null) {
+        pick.hidden = picked === null;
+        pick.checked = picked === true;
+    }
+    cell.classList.toggle("picked", picked === true);
     cell.classList.toggle("stale", now.stale);
     cell.classList.toggle("compare-stale", now.compareStale);
     cell.classList.toggle("focused", now.focused);
@@ -180,7 +192,7 @@ export function renderGrid(
             const before = shown.get(cell);
             if (before === undefined || before.main !== now.main || before.compare !== now.compare)
                 fillCell(cell, icon, before, now);
-            marks(cell, now);
+            marks(cell, now, extra.picked?.(icon) ?? null);
             shown.set(cell, now);
             cells.push(cell);
         }

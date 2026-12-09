@@ -46,7 +46,7 @@
                 display: flex;
                 align-items: flex-start;
             }
-            #panel {
+            #side {
                 flex: 0 0 300px;
                 position: sticky;
                 top: 0;
@@ -102,7 +102,7 @@
                     flex-direction: column;
                     align-items: stretch;
                 }
-                #panel {
+                #side {
                     position: static;
                     max-height: none;
                 }
@@ -189,6 +189,26 @@
             .muted {
                 opacity: 0.6;
             }
+            #stray {
+                margin: 8px 16px;
+                padding: 8px;
+                background: #fde2e1;
+                border-radius: 6px;
+                font-size: 12px;
+            }
+            #stray ul {
+                margin: 4px 0 0;
+                padding-left: 18px;
+            }
+            .cell {
+                position: relative;
+            }
+            .pick {
+                position: absolute;
+                top: 4px;
+                left: 4px;
+                margin: 0;
+            }
             .band[hidden] {
                 display: none;
             }
@@ -248,9 +268,15 @@
             <span id="page"></span>
             <button id="next" type="button">Next</button>
             <span id="status"></span>
+            <button id="select-view" type="button"></button>
+            <button id="clear-view" type="button"></button>
+            <button id="whole-pack" type="button" hidden></button>
         </div>
         <div id="layout">
-            <aside id="panel" aria-label="Settings"></aside>
+            <aside id="side">
+                <div id="panel" aria-label="Settings"></div>
+                <div id="stray" role="alert" hidden></div>
+            </aside>
             <main id="grid"></main>
             <aside id="focus" aria-label="Enlarged icon" hidden></aside>
         </div>
