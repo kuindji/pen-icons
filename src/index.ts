@@ -1,6 +1,7 @@
 // pen-icons: the browser-safe core. Node-only APIs are in `pen-icons/node`.
 
 export { ConfigError } from "./config/errors.js";
+export { configHashInput, sha256Hex } from "./config/hash.js";
 export {
     canonicalJson,
     DEFAULT_ID_PREFIX,
@@ -130,3 +131,4 @@ export {
     type PixelateSettings,
 } from "./styles/pixelate/style.js";
 export { WIND_DEFAULTS, WIND_RANGES, type WindSettings } from "./styles/wind/style.js";
+export { ZipLimitError, zipFiles } from "./zip.js";

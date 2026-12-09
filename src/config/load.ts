@@ -8,10 +8,11 @@ import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { configRealPath, localDependency } from "./dependency.js";
 import { ConfigError } from "./errors.js";
+import { configHashInput } from "./hash.js";
 import { workerExecArgv } from "./exec-argv.js";
 import type { WorkerInput, WorkerMessage, WorkerReply } from "./load-worker.js";
 import { isPlainRecord } from "./plain.js";
-import { canonicalJson, DEFAULT_TYPES, type ResolvedConfig, resolveConfig } from "./schema.js";
+import { DEFAULT_TYPES, type ResolvedConfig, resolveConfig } from "./schema.js";
 
 export const CONFIG_FILES = [
     "pen-icons.config.ts",
@@ -358,21 +359,7 @@ export function declarationPath(c: PluginConfig): string | undefined {
     return c.config.types === null ? undefined : resolve(c.baseDir, c.config.types);
 }
 
-/**
- * SHA-256 hex of the canonical JSON of every field that changes output; unset `sizes`, `customDir`, `icons` and
- * `out.targets` are null. `out.dir` and `types` are not hashed.
- */
+/** SHA-256 hex of `configHashInput`: every field that changes output (`out.dir` and `types` are not hashed). */
 export function configHash(c: ResolvedConfig): string {
-    const fields = {
-        style: c.style.name,
-        settings: c.style.settings,
-        seed: c.seed,
-        sizes: c.sizes ?? null,
-        icons: c.icons ?? null,
-        overrides: c.overrides,
-        idPrefix: c.out.idPrefix,
-        targets: c.out.targets ?? null,
-        customDir: c.customDir ?? null,
-    };
-    return createHash("sha256").update(canonicalJson(fields)).digest("hex");
+    return createHash("sha256").update(configHashInput(c)).digest("hex");
 }
