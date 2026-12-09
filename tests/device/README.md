@@ -36,5 +36,19 @@ agent-device gesture pan 200 760 0 -560 500 --session fixture   # scroll down (s
 agent-device close --session fixture
 ```
 
+When the phone is unavailable, use a simulator instead (no team needed; `simctl` screenshots, `agent-device` to scroll):
+
+```sh
+xcrun simctl boot <sim udid>
+cd tests/device/ios
+xcodebuild -workspace PenIconsfixture.xcworkspace -scheme PenIconsfixture -configuration Release \
+    -destination "id=<sim udid>" -derivedDataPath build/sim build
+xcrun simctl install <sim udid> build/sim/Build/Products/Release-iphonesimulator/PenIconsfixture.app
+agent-device open com.kuindji.penicons.fixture --platform ios --udid <sim udid> --session fixture
+xcrun simctl io <sim udid> screenshot fixture.png
+agent-device gesture pan 220 800 0 -600 1500 --session fixture   # slow pan: scrolls about one screen without flinging
+xcrun simctl shutdown <sim udid>; rm -rf build/sim                # the build is about 2 GB
+```
+
 After changing the icons (`device-fixture.ts`) rebuild with `xcodebuild` and install again; `prebuild` and
 `pod install` are needed only once, or after changing `package.json` or `app.json`.
