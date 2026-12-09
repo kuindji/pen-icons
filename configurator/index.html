@@ -226,6 +226,32 @@
                 align-self: flex-start;
                 margin-top: 4px;
             }
+            #save-box {
+                padding: 0 16px 16px;
+                font-size: 12px;
+            }
+            #save-dialog {
+                width: min(760px, 92vw);
+                max-height: 85vh;
+            }
+            #save-dialog .warning {
+                background: #fff3cd;
+                padding: 6px 8px;
+                border-radius: 4px;
+            }
+            .diff {
+                max-height: 55vh;
+                overflow: auto;
+                font-size: 12px;
+                background: #fafafa;
+                padding: 8px;
+            }
+            .diff .add {
+                background: #e6ffed;
+            }
+            .diff .del {
+                background: #ffeef0;
+            }
             .band[hidden] {
                 display: none;
             }
@@ -294,10 +320,12 @@
                 <div id="panel" aria-label="Settings"></div>
                 <div id="stray" role="alert" hidden></div>
                 <div id="outputs"></div>
+                <div id="save-box" hidden></div>
             </aside>
             <main id="grid"></main>
             <aside id="focus" aria-label="Enlarged icon" hidden></aside>
         </div>
+        <dialog id="save-dialog" aria-label="Save the config file"></dialog>
         <script type="module" src="./src/main.ts"></script>
     </body>
 </html>

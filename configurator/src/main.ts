@@ -1,7 +1,7 @@
 // The page: loads the context, keeps its state in the fragment, and draws the viewed icons through the worker.
 
 import { canonicalJson, type IconSet, type PackInfo, type TuneInitial } from "../../src/index.js";
-import { getJson, getText } from "./api.js";
+import { clearToken, getJson, getText, postEmpty, postJson } from "./api.js";
 import { type BundleReply, configDownload, iconFile, type PackMeta, pageConfig } from "./bundle.js";
 import { type DownloadResult, downloadAll } from "./download.js";
 import type { DrawJob, Drawn } from "./draw-job.js";
@@ -10,6 +10,8 @@ import { decodeFragment, encodeFragment } from "./fragment.js";
 import { renderGrid } from "./grid.js";
 import { jobIcons } from "./job-icons.js";
 import { createOutputsPanel } from "./outputs-panel.js";
+import { confirmSave, previewSave, type SaveDeps } from "./save.js";
+import { createSaveUi, type SaveOutcome } from "./save-ui.js";
 import { createPanel } from "./panel.js";
 import { createCompareTrack } from "./compare-track.js";
 import { createScheduler } from "./scheduler.js";
@@ -69,25 +71,22 @@ async function start(): Promise<void> {
     );
     window.addEventListener("pagehide", () => urlWriter.flush());
 
-    // ---- the draft's base against the file as it is now
-    const current = initial.file?.revision ?? "";
+    // ---- the draft's base against the file as it is now (moved on by this page's own saves)
+    let current = initial.file?.revision ?? "";
     const changed = el("changed");
     /** Shows the warning when this draft did not start from the file as it is now. */
     const checkBase = (): void => {
         changed.hidden = !(initial.canSave && state.base !== current);
     };
     el("load-file").addEventListener("click", () => {
-        // the file's payload over this view; another style drops a pin or compare made for this one
-        state = {
-            ...withPayload(state, fromFile.payload),
-            custom: fromFile.custom,
-            base: fromFile.base,
-        };
-        checkBase();
-        update(true, true);
+        // the file as it is now (not as it was when the page loaded) over this view
+        void reloadFromFile();
     });
     el("keep-draft").addEventListener("click", () => {
-        changed.hidden = true;
+        // the draft is bound to the file as it is now: a save previews against it, and the diff shows everything
+        state = { ...state, base: current };
+        checkBase();
+        update(false);
     });
 
     // ---- drawing
@@ -466,6 +465,95 @@ async function start(): Promise<void> {
         });
     }
 
+    // ---- saving under tune (hidden elsewhere)
+    const saveBox = el("save-box");
+    saveBox.hidden = !initial.canSave;
+    let fileName = initial.file?.name ?? null;
+    let saveOutcome: SaveOutcome = { kind: "none" };
+    const saveDeps: SaveDeps = {
+        configText: (req) => postJson("api/config-text", req),
+        save: (req) => postJson("api/save", req),
+    };
+    /** Re-reads the context: the file's state over this view, then a fresh page (SVG cache and packs too). */
+    const reloadFromFile = async (): Promise<void> => {
+        try {
+            const fresh = await getJson<TuneInitial>("api/initial");
+            state = {
+                ...withPayload(state, fresh.payload),
+                custom: fresh.custom,
+                base: fresh.file?.revision ?? "",
+            };
+            urlWriter.set(encodeFragment(state));
+            urlWriter.flush();
+            location.reload();
+        } catch (e) {
+            saveOutcome = { kind: "error", message: `Cannot reload: ${message(e)}` };
+            showSave();
+        }
+    };
+    const saveUi = createSaveUi(saveBox, el<HTMLDialogElement>("save-dialog"), {
+        preview() {
+            const revision = state.base;
+            if (revision === null) return;
+            saveOutcome = { kind: "busy", text: "Preparing the new file…" };
+            showSave();
+            const request = {
+                payload: state.payload,
+                custom: initial.customDir === null ? [] : state.custom,
+                revision,
+            };
+            void previewSave(request, saveDeps).then((p) => {
+                saveOutcome =
+                    p.kind === "preview" ? { kind: "none" } : { kind: p.kind, message: p.message };
+                showSave();
+                if (p.kind === "preview") saveUi.open(p);
+            });
+        },
+        confirm(p) {
+            saveOutcome = { kind: "busy", text: "Saving…" };
+            showSave();
+            void confirmSave(p, saveDeps).then((r) => {
+                if (r.kind !== "saved") saveOutcome = r;
+                else if (r.revision === null) saveOutcome = { kind: "saved-unread", path: r.path };
+                else {
+                    saveOutcome = { kind: "saved", path: r.path, backup: r.backup };
+                    // the file is now what this draft saved: the next save starts from it
+                    current = r.revision;
+                    fileName ??= r.path.slice(r.path.lastIndexOf("/") + 1);
+                    state = { ...state, base: r.revision };
+                    checkBase();
+                }
+                update(false);
+            });
+        },
+        reload() {
+            void reloadFromFile();
+        },
+        done() {
+            void postEmpty("api/done")
+                .then(() => {
+                    clearToken();
+                    saveOutcome = { kind: "done" };
+                })
+                .catch((e: unknown) => {
+                    saveOutcome = { kind: "error", message: `Cannot stop tune: ${message(e)}` };
+                })
+                .finally(showSave);
+        },
+    });
+    /** Why Save cannot run now; null when it can. */
+    const saveBlocked = (): string | null => {
+        if (state.base === null || state.base !== current)
+            return "Choose “Load from file” or “Keep my draft” above first.";
+        if (strays().length > 0)
+            return "Some overrides name icons that are not selected (listed above); generate would refuse this.";
+        return null;
+    };
+    function showSave(): void {
+        if (!initial.canSave) return;
+        saveUi.show({ file: fileName, blocked: saveBlocked(), outcome: saveOutcome });
+    }
+
     // ---- controls
     const setPicker = el<HTMLSelectElement>("set");
     const search = el<HTMLInputElement>("search");
@@ -518,6 +606,7 @@ async function start(): Promise<void> {
         if (search.value !== state.view.filter) search.value = state.view.filter;
         showSelection();
         showOutputs();
+        showSave();
         if (redraw !== false)
             void draw(redraw === true ? "all" : "compare").catch((e: unknown) =>
                 notify(message(e)),
