@@ -77,12 +77,14 @@ Text rules: `ts`, `mjs` and `js` are `import { defineConfig } from "pen-icons";`
         canSave: boolean;
         generator: string; // `pen-icons@<version>`, for the manifest
     }
-    // revision: sha256Hex over the config's absolute path, its bytes, and each of LoadedConfig.dependencies
-    // (path and bytes, in order), as the page loaded them; "" when there was no config file
+    // revision: sha256Hex over the config's absolute path, its bytes, each of LoadedConfig.dependencies (path and
+    // bytes, in order), and the canonical JSON of the loaded config's values (configHashInput plus out.dir and
+    // types), so a change that reaches the values through an import the dependency list misses (node_modules,
+    // createRequire on some Node versions) still changes it; "" when there was no config file
     interface ConfigTextRequest { payload: TunePayload; custom: string[] | "*"; revision: string }
     interface SaveRequest extends ConfigTextRequest { text: string } // text: the exact new file text the user confirmed
     interface ConfigText { text: string; old: string | null; replaces: boolean }
-    type SaveResult = { ok: true; path: string; backup: string | null } | { ok: false; reason: "changed" | "invalid"; message: string };
+    type SaveResult = { ok: true; path: string; backup: string | null; revision: string } | { ok: false; reason: "changed" | "invalid"; message: string };
     function validateConfigTextRequest(raw: unknown): ConfigTextRequest; // payload by validateTunePayload, custom "*" or names by ICON_NAME, revision "" or 64 hex; throws ConfigError
     function validateSaveRequest(raw: unknown): SaveRequest;             // the same, plus text a string
     ```
