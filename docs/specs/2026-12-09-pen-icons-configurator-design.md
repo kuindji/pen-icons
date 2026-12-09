@@ -1,8 +1,7 @@
 # Pen Icons configurator: design
 
 Date: 2026-12-09. Status: built in plan 4 (last code commit `50955d8`);
-the page's design awaits the owner's review, and hosting on the subdomain is
-still to come.
+design approved by the owner; hosting on the subdomain is still to come.
 
 Roadmap item 4 of [the main spec](2026-12-02-pen-icons-design.md), brought
 forward: it comes next, before the filled pack adapters (item 5), which move
@@ -222,6 +221,8 @@ changed on disk, binds only to `127.0.0.1`.
   own across package upgrades.
 - 2026-12-09: background tiles are abstract pen marks drawn by the Pen
   renderer from this repo's own shapes, static.
+- 2026-12-09: the page's design approved by the owner at commit `50955d8`;
+  findings from using it go to later plans.
 
 ## Left to the builder
 
