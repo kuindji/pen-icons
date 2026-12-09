@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ZipLimitError, zipFiles } from "../src/index.js";
+import { zipSize } from "../src/zip.js";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -67,5 +68,14 @@ describe("zipFiles", () => {
         const zip = zipFiles(entries(65_535));
         expect(u16(zip, zip.length - 22 + 10)).toBe(65_535);
         expect(() => zipFiles(entries(65_536))).toThrow(ZipLimitError);
+    });
+
+    test("the whole archive must stay within 4 GiB, checked from the lengths alone", () => {
+        // one entry: 30 + name + data, then 46 + name, then the 22-byte end record
+        const fits = 0xffffffff - (30 + 100 + 46 + 100 + 22);
+        expect(zipSize([{ name: 100, data: fits }])).toBe(0xffffffff);
+        expect(() => zipSize([{ name: 100, data: fits + 1 }])).toThrow(ZipLimitError);
+        expect(() => zipSize([{ name: 0x10000, data: 0 }])).toThrow(ZipLimitError);
+        expect(zipSize([])).toBe(22);
     });
 });

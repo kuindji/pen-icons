@@ -48,6 +48,27 @@ function crc32(data: Uint8Array): number {
 }
 
 /**
+ * The archive's length in bytes for entries of these name and data lengths (UTF-8 bytes); a ZipLimitError when it
+ * needs ZIP64: more than 65 535 entries, a name over 65 535 bytes, or any size, offset or the whole past 4 GiB - 1.
+ */
+export function zipSize(entries: readonly { name: number; data: number }[]): number {
+    if (entries.length > MAX_ENTRIES)
+        throw new ZipLimitError(`a zip holds at most ${MAX_ENTRIES} files, not ${entries.length}`);
+    let local = 0;
+    let central = 0;
+    for (const e of entries) {
+        if (e.name > MAX_NAME)
+            throw new ZipLimitError(`a zip entry name is at most ${MAX_NAME} bytes`);
+        local += LOCAL + e.name + e.data;
+        central += CENTRAL + e.name;
+    }
+    // every size and offset is at most the whole
+    const total = local + central + END;
+    if (total > MAX_U32) throw new ZipLimitError("a zip without ZIP64 holds at most 4 GiB");
+    return total;
+}
+
+/**
  * A stored zip of `files` (name to text, written as UTF-8, or bytes), entries in map order, every entry dated
  * 1980-01-01 00:00. Throws ZipLimitError, before writing anything, past 65 535 entries or 4 GiB.
  */
@@ -55,25 +76,21 @@ export function zipFiles(files: ReadonlyMap<string, string | Uint8Array>): Uint8
     if (files.size > MAX_ENTRIES)
         throw new ZipLimitError(`a zip holds at most ${MAX_ENTRIES} files, not ${files.size}`);
     const utf8 = new TextEncoder();
+    const encoded = [...files].map(([name, content]) => ({
+        name: utf8.encode(name),
+        data: typeof content === "string" ? utf8.encode(content) : content,
+    }));
+    const total = zipSize(encoded.map((e) => ({ name: e.name.length, data: e.data.length })));
     const entries: { name: Uint8Array; data: Uint8Array; crc: number; offset: number }[] = [];
     let offset = 0;
-    for (const [name, content] of files) {
-        const nameBytes = utf8.encode(name);
-        const data = typeof content === "string" ? utf8.encode(content) : content;
-        if (nameBytes.length > MAX_NAME)
-            throw new ZipLimitError(`a zip entry name is at most ${MAX_NAME} bytes`);
-        if (data.length > MAX_U32 || offset > MAX_U32)
-            throw new ZipLimitError("a zip without ZIP64 holds at most 4 GiB");
-        entries.push({ name: nameBytes, data, crc: crc32(data), offset });
-        offset += LOCAL + nameBytes.length + data.length;
+    for (const { name, data } of encoded) {
+        entries.push({ name, data, crc: crc32(data), offset });
+        offset += LOCAL + name.length + data.length;
     }
     const centralOffset = offset;
-    let centralSize = 0;
-    for (const e of entries) centralSize += CENTRAL + e.name.length;
-    if (centralOffset > MAX_U32 || centralSize > MAX_U32)
-        throw new ZipLimitError("a zip without ZIP64 holds at most 4 GiB");
+    const centralSize = total - END - centralOffset;
 
-    const out = new Uint8Array(centralOffset + centralSize + END);
+    const out = new Uint8Array(total);
     const view = new DataView(out.buffer);
     let at = 0;
     const u16 = (v: number): void => {

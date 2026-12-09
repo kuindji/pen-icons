@@ -414,13 +414,22 @@ process.stdout.write(JSON.stringify(out));
             `import {
     bindStyle,
     canonicalJson,
+    configFormatOf,
+    configHashInput,
+    configSource,
     decodeTuneFragment,
     drawIcon,
     encodeTuneUrl,
+    outputClashes,
     pickDrawing,
     resolveConfig,
+    sha256Hex,
     svgDocument,
     tunePayload,
+    validateConfigTextRequest,
+    validateSaveRequest,
+    withTuned,
+    zipFiles,
 } from "pen-icons";
 // the plugins' core modules, which the main entry does not export
 import { iconModule, licenceComment } from "./node_modules/pen-icons/dist/plugin/modules.js";
@@ -461,7 +470,23 @@ globalThis.result = {
     declaration: declarationFile([{ pack: "lucide", name: "calendar" }], ["react"]).includes(
         "export const LucideCalendar: PenIcon;",
     ),
+    // the configurator's core: the config writer, protocol checks, clashes, the zip, the hash input
+    source: configSource(withTuned(resolveConfig({ icons: {} }), payload, []), "ts").startsWith(
+        'import { defineConfig } from "pen-icons";',
+    ),
+    format: configFormatOf("pen-icons.config.json"),
+    saved: validateSaveRequest({ payload, custom: [], revision: "", text: "x" }).text,
+    textCustom: validateConfigTextRequest({ payload, custom: "*", revision: "" }).custom,
+    clashes: outputClashes(
+        [{ pack: "lucide", name: "a-b" }, { pack: "lucide", name: "a_b" }],
+        { targets: ["react"], sizes: undefined, components: false },
+    ).size,
+    zipLength: zipFiles(new Map([["a.txt", "hello"]])).length,
+    hashInput: configHashInput(resolveConfig({})),
 };
+globalThis.pending = sha256Hex(globalThis.result.hashInput).then((h) => {
+    globalThis.result.hash = h;
+});
 `,
         );
         const built = spawnSync(
@@ -505,6 +530,7 @@ const context = vm.createContext({
     atob,
     URL,
     URLSearchParams,
+    crypto: globalThis.crypto,
 });
 // every Math function outside the portable set throws, from the bundle's start (module initialisation included);
 // clipper-lib computes Math.pow(2, 52) while loading, exact on every engine
@@ -528,7 +554,12 @@ vm.runInContext(
     context,
 );
 vm.runInContext(readFileSync("core.js", "utf8"), context);
+await context.pending;
 const result = JSON.parse(JSON.stringify(context.result));
+// Web Crypto in the sandbox hashes as node:crypto does
+result.hashMatches = result.hash === createHash("sha256").update(result.hashInput).digest("hex");
+delete result.hash;
+delete result.hashInput;
 for (const [key, body] of Object.entries(result.styleBodies))
     result.styleBodies[key] = createHash("sha256").update(body).digest("hex");
 process.stdout.write(JSON.stringify(result));
@@ -547,6 +578,13 @@ process.stdout.write(JSON.stringify(result));
             key: "svg/lucide/calendar?size=16&url",
             module: true,
             declaration: true,
+            source: true,
+            format: "json",
+            saved: "x",
+            textCustom: "*",
+            clashes: 2,
+            zipLength: 113,
+            hashMatches: true,
         });
     }, 120_000);
 });

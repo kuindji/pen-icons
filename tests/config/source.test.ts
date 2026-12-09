@@ -164,6 +164,22 @@ describe("withTuned", () => {
         expect(configSource(c, "ts")).not.toContain("sizes");
     });
 
+    test("an empty pack list stays when the selection is not empty", () => {
+        const c = resolveConfig({ icons: { lucide: [], tabler: ["bell"] } });
+        const tuned = withTuned(c, { ...payload, icons: { lucide: [], tabler: ["bell"] } }, []);
+        expect(tuned.icons).toEqual({ lucide: [], tabler: ["bell"] });
+        expect(withTuned(c, { ...payload, icons: { lucide: [] } }, []).icons).toEqual({});
+    });
+
+    test("a payload made by hand is resolved: sizes sorted, bad values refused", () => {
+        const raw = { ...payload, sizes: [24, 16, 24] };
+        expect(withTuned(base, raw, []).sizes).toEqual([16, 24]);
+        expect(() => withTuned(base, { ...payload, sizes: [] }, [])).toThrow(ConfigError);
+        expect(() => withTuned(base, { ...payload, seed: 1 as unknown as string }, [])).toThrow(
+            ConfigError,
+        );
+    });
+
     test("custom icons need custom.dir", () => {
         expect(() => withTuned(resolveConfig({}), payload, ["logo"])).toThrow(ConfigError);
     });

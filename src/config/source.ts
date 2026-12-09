@@ -9,6 +9,8 @@ import {
     type IconLists,
     type ResolvedConfig,
     resolveIcons,
+    resolveSeed,
+    resolveSizes,
     resolveStyle,
 } from "./schema.js";
 import type { TunePayload } from "./url.js";
@@ -31,9 +33,10 @@ export function configFormatOf(path: string): ConfigFormat {
 }
 
 /**
- * `c` with the tuned style (settings complete), seed, sizes and selection from `p`, and `custom` as the custom icons;
- * everything else (`customDir`, `overrides`, `out`, `types`) as in `c`. An empty selection is `{}` when `c` listed
- * icons (generate then clears its files) and unset when it did not.
+ * `c` with the tuned style (settings complete), seed, sizes and selection from `p` (resolved by the config's rules),
+ * and `custom` as the custom icons (none: no entry); everything else (`customDir`, `overrides`, `out`, `types`) as in
+ * `c`. A selection of no icon at all is `{}` when `c` listed icons (generate then clears its files) and unset when it
+ * did not.
  */
 export function withTuned(
     c: ResolvedConfig,
@@ -42,19 +45,23 @@ export function withTuned(
 ): ResolvedConfig {
     const raw: Record<string, unknown> = {};
     for (const pack of PACK_IDS) {
-        const value = pack === "custom" ? custom : p.icons[pack];
-        if (value === "*" || (value !== undefined && value.length > 0)) raw[pack] = value;
+        if (pack === "custom") {
+            // no custom icons is no custom entry
+            if (custom === "*" || custom.length > 0) raw.custom = custom;
+        } else if (p.icons[pack] !== undefined) raw[pack] = p.icons[pack];
     }
     const selected = resolveIcons(raw, { allowCustom: true });
     if (selected.custom !== undefined && c.customDir === undefined)
         throw new ConfigError("custom.dir", "is required when icons lists custom icons");
-    const empty = Object.keys(selected).length === 0;
-    const icons: IconLists | undefined = empty && c.icons === undefined ? undefined : selected;
+    const lists = Object.values(selected);
+    const empty = lists.every((list) => list !== "*" && list.length === 0);
+    let icons: IconLists | undefined = selected;
+    if (empty) icons = c.icons === undefined ? undefined : {};
     return {
         ...c,
         style: resolveStyle(p.style, p.settings),
-        seed: p.seed,
-        sizes: p.sizes === undefined ? undefined : [...p.sizes],
+        seed: resolveSeed(p.seed),
+        sizes: resolveSizes(p.sizes),
         icons,
     };
 }
