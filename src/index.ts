@@ -50,6 +50,7 @@ export {
     validateSizes,
     WORK_BUDGET,
 } from "./draw.js";
+export { type ClashOptions, MAX_NAME_BYTES, outputClashes } from "./generate/clashes.js";
 export { DECLARATION_HEADER, declarationFile } from "./generate/declaration.js";
 export { drawRequestFor } from "./generate/request.js";
 export { componentName, findCollisions } from "./generate/names.js";
@@ -132,3 +133,14 @@ export {
 } from "./styles/pixelate/style.js";
 export { WIND_DEFAULTS, WIND_RANGES, type WindSettings } from "./styles/wind/style.js";
 export { ZipLimitError, zipFiles } from "./zip.js";
+export {
+    type ConfigText,
+    type ConfigTextRequest,
+    type IconSet,
+    type PackInfo,
+    type SaveRequest,
+    type SaveResult,
+    type TuneInitial,
+    validateConfigTextRequest,
+    validateSaveRequest,
+} from "./tune-protocol.js";

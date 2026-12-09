@@ -22,6 +22,8 @@ export interface DrawRequest {
     idPrefix: string;
     hatch?: HatchOverride;
     thresholds?: ImportThresholds;
+    /** Called once per drawing, in `drawings` order, with the work the style estimates, before the budget check. */
+    onWork?: (size: number | undefined, work: number) => void;
 }
 
 export interface Drawing {
@@ -78,6 +80,7 @@ export function drawIcon(req: DrawRequest): DrawnIcon {
     const list: (number | undefined)[] = sizes ?? [undefined];
     for (const size of list) {
         const work = req.style.work(art, size);
+        req.onWork?.(size, work);
         if (work > WORK_BUDGET)
             throw new SvgError(
                 "too-complex",

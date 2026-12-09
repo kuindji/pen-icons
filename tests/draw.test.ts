@@ -218,3 +218,36 @@ describe("the markup budget", () => {
         expect((e as SvgError).message).toContain("at 16 px");
     });
 });
+
+describe("work reporting", () => {
+    test("onWork is called once per drawing, in order, with positive work", () => {
+        const calls: [number | undefined, number][] = [];
+        const icon = drawIcon(
+            request({ sizes: [24, 16], onWork: (size, work) => calls.push([size, work]) }),
+        );
+        expect(calls.map(([size]) => size)).toEqual(icon.drawings.map((d) => d.size));
+        expect(calls.map(([size]) => size)).toEqual([16, 24]);
+        for (const [, work] of calls) expect(work).toBeGreaterThan(0);
+        const unsized: (number | undefined)[] = [];
+        drawIcon(request({ onWork: (size) => unsized.push(size) }));
+        expect(unsized).toEqual([undefined]);
+    });
+
+    test("an icon over the budget reports its work before it is refused", () => {
+        const lines: string[] = [];
+        for (let l = 0; l < 20; l++) {
+            const pts: string[] = [];
+            for (let i = 0; i < 900; i++) pts.push(`${-48 + (i % 120)} ${i % 2 ? 72 : -48}`);
+            lines.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="#000"/>`);
+        }
+        const svg = `<svg viewBox="0 0 24 24">${lines.join("")}</svg>`;
+        const works: number[] = [];
+        tooComplex(() =>
+            drawIcon(
+                request({ svg, pack: "custom", name: "zigzag", onWork: (_s, w) => works.push(w) }),
+            ),
+        );
+        expect(works.length).toBe(1);
+        expect(works[0]).toBeGreaterThan(WORK_BUDGET);
+    });
+});

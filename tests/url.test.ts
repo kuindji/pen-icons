@@ -92,6 +92,12 @@ describe("tune URL", () => {
         expect(tunePayload(sized).sizes).toEqual([24]);
     });
 
+    test("tunePayload of a config without icons has none, and survives the URL", () => {
+        const p = tunePayload(resolveConfig({ seed: "s" }));
+        expect(p.icons).toEqual({});
+        expect(decodeTuneFragment(new URL(encodeTuneUrl(p)).hash)).toEqual(p);
+    });
+
     test("decoding refuses custom icons, other versions and bad settings", () => {
         const custom = JSON.stringify({ ...payload, icons: { custom: ["logo"] } });
         expect(configError(() => decodeTuneFragment(fragmentOf(custom))).path).toBe("icons.custom");

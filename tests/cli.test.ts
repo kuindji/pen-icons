@@ -285,7 +285,7 @@ describe("main", () => {
         expect(r.first).toBe(BRAND_LINE);
     });
 
-    test("generate without out, preview or tune without icons: exit 2 naming the key", async () => {
+    test("generate without out, preview without icons: exit 2 naming the key; tune without icons works", async () => {
         const noOut = project({
             "pen-icons.config.json": JSON.stringify({ icons: { lucide: ["calendar"] } }),
         });
@@ -298,9 +298,10 @@ describe("main", () => {
         expect(p.code).toBe(2);
         expect(p.err.join("\n")).toContain("icons: is required for preview");
         expect(existsSync(join(noIcons, "pen-icons-preview.html"))).toBe(false);
-        const t = await run(["tune", "--no-open"], noIcons);
-        expect(t.code).toBe(2);
-        expect(t.err.join("\n")).toContain("icons: is required for tune");
+        const t = await run(["tune", "--no-open", "--url", "http://x/"], noIcons);
+        expect(t.code).toBe(0);
+        const url = t.out.find((l) => l.startsWith("http://x/#v=1&c="));
+        expect(decodeTuneFragment(new URL(url!).hash).icons).toEqual({});
     });
 
     test("preview with icons and no out draws the sheet", async () => {

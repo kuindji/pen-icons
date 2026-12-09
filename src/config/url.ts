@@ -8,7 +8,6 @@ import { isPlainRecord, toPlainData } from "./plain.js";
 import {
     canonicalJson,
     type ResolvedConfig,
-    requireIcons,
     resolveIcons,
     resolveSeed,
     resolveSizes,
@@ -33,9 +32,9 @@ const PAYLOAD_KEYS = ["style", "settings", "seed", "sizes", "icons"];
 /** Everything but `sizes` is on the wire; `settings` may still be partial (merged over the defaults). */
 const REQUIRED_KEYS = ["style", "settings", "seed", "icons"];
 
-/** What `tune` sends for a config: no custom icons, `sizes` only when set. */
+/** What `tune` sends for a config: no custom icons, `sizes` only when set; a config without icons has none. */
 export function tunePayload(c: ResolvedConfig): TunePayload {
-    const { custom: _, ...icons } = requireIcons(c, "tune");
+    const { custom: _, ...icons } = c.icons ?? {};
     const p: TunePayload = { style: c.style.name, settings: c.style.settings, seed: c.seed, icons };
     if (c.sizes !== undefined) p.sizes = c.sizes;
     return p;

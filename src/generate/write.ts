@@ -13,6 +13,7 @@ import {
     writeFile,
 } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { MAX_NAME_BYTES } from "./clashes.js";
 import { MANIFEST_FILE, NOTICE_FILE } from "./outputs.js";
 import { HEADER_TEXT } from "./targets.js";
 
@@ -190,8 +191,7 @@ interface Plan {
     skipped: string[];
 }
 
-/** The longest file name common volumes hold (ext4, APFS, NTFS: 255). */
-export const MAX_NAME_BYTES = 255;
+export { MAX_NAME_BYTES };
 
 /** A set no volume can hold: two paths equal after case folding, or a file where another needs a directory. */
 function checkDestinations(paths: readonly string[]): void {
