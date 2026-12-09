@@ -26,6 +26,7 @@ export {
     TARGETS,
     type Target,
 } from "./config/schema.js";
+export { type ConfigFormat, configFormatOf, configSource, withTuned } from "./config/source.js";
 export {
     decodeTuneFragment,
     encodeTuneUrl,
