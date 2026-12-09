@@ -16,7 +16,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { installPacked, must } from "./packed.js";
+import { installPacked, must, packedPackage } from "./packed.js";
+import { buildConfigurator } from "../scripts/build-configurator.js";
 import { STYLE_NAMES } from "../src/styles/index.js";
 import { GOLDEN_CASES } from "./styles/cases.js";
 import { casePrefix, readCase, styleGoldenEntries } from "./styles/helpers.js";
@@ -587,4 +588,84 @@ process.stdout.write(JSON.stringify(result));
             hashMatches: true,
         });
     }, 120_000);
+});
+
+/** Every file under `dir`, relative, sorted. */
+function filesUnder(dir: string, rel = ""): string[] {
+    const out: string[] = [];
+    for (const name of readdirSync(join(dir, rel)).sort()) {
+        const r = rel === "" ? name : `${rel}/${name}`;
+        if (lstatSync(join(dir, r)).isDirectory()) out.push(...filesUnder(dir, r));
+        else out.push(r);
+    }
+    return out;
+}
+
+/** The `d` of every path in an SVG file. */
+const pathData = (file: string): string[] =>
+    [...readFileSync(file, "utf8").matchAll(/\sd="([^"]+)"/g)].map((m) => m[1] ?? "");
+
+describe("the configurator in the package", () => {
+    test("dist/configurator holds the page, its two workers and the fonts with their licence, nothing else", () => {
+        const files = filesUnder(join(packedPackage(), "dist/configurator"));
+        const named = files
+            .map((f) =>
+                f
+                    .replace(/^chunk-[a-z0-9]+\.js$/, "chunk-*.js")
+                    .replace(/^chunk-[a-z0-9]+\.css$/, "chunk-*.css"),
+            )
+            .sort();
+        expect(named).toEqual([
+            "bundle-worker.js",
+            "chunk-*.css",
+            "chunk-*.js",
+            "fonts/OFL.txt",
+            "fonts/Rubik-400.ttf",
+            "fonts/Rubik-500.ttf",
+            "fonts/Rubik-600.ttf",
+            "index.html",
+            "worker.js",
+        ]);
+        expect(
+            readFileSync(join(packedPackage(), "dist/configurator/fonts/OFL.txt"), "utf8"),
+        ).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    });
+
+    test("the page and its workers read nothing from the packs, the samples, the fixture or the dev bench", async () => {
+        const out = join(tmp, "configurator-build");
+        const { inputs } = await buildConfigurator(out);
+        expect(inputs.length).toBeGreaterThan(10);
+        const rel = inputs.map((i) => i.slice(repo.length + 1));
+        expect(
+            rel.filter((i) =>
+                /^(node_modules\/lucide-static\/|node_modules\/@tabler\/icons\/|samples\/|scripts\/fixture\.ts$|configurator\/dev)/.test(
+                    i,
+                ),
+            ),
+        ).toEqual([]);
+    }, 60_000);
+
+    test("no built file carries a pack icon's drawing or a list of pack icon names", () => {
+        const dir = join(packedPackage(), "dist/configurator");
+        const lucide = join(repo, "node_modules/lucide-static/icons");
+        const banned = [
+            ...pathData(join(lucide, "calendar.svg")),
+            ...pathData(join(repo, "node_modules/@tabler/icons/icons/filled/heart.svg")),
+        ].filter((d) => d.length >= 12);
+        expect(banned.length).toBeGreaterThan(1);
+        // hyphenated names only: single words ("circle", "line") are also SVG and CSS words
+        const names = new Set(
+            readdirSync(lucide)
+                .map((f) => f.replace(/\.svg$/, ""))
+                .filter((n) => n.includes("-")),
+        );
+        for (const f of filesUnder(dir).filter((f) => !f.endsWith(".ttf"))) {
+            const text = readFileSync(join(dir, f), "utf8");
+            for (const d of banned) expect({ f, has: text.includes(d) }).toEqual({ f, has: false });
+            const runs = [...text.matchAll(/"([a-z0-9-]+)","([a-z0-9-]+)","([a-z0-9-]+)"/g)].filter(
+                (m) => [m[1], m[2], m[3]].every((n) => n !== undefined && names.has(n)),
+            );
+            expect({ f, runs: runs.map((m) => m[0]) }).toEqual({ f, runs: [] });
+        }
+    });
 });
