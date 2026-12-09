@@ -77,12 +77,35 @@ function startScheme(): void {
     });
 }
 
+/** `?r=<revision>` under `tune` (where the server checks it), nothing on the dev bench. */
+const revisionQuery = (i: TuneInitial): string => (i.canSave ? `?r=${i.file?.revision ?? ""}` : "");
+
+/**
+ * The context, all of one load: the config first, then its packs and sets asked for with its revision. A load in
+ * between (another tab) answers 409, and the three are read again.
+ */
+async function loadContext(): Promise<{
+    initial: TuneInitial;
+    packs: PackInfo[];
+    sets: IconSet[];
+}> {
+    for (let attempt = 1; ; attempt++) {
+        const initial = await getJson<TuneInitial>("api/initial");
+        const q = revisionQuery(initial);
+        try {
+            const [packs, sets] = await Promise.all([
+                getJson<PackInfo[]>(`api/packs${q}`),
+                getJson<IconSet[]>(`api/sets${q}`),
+            ]);
+            return { initial, packs, sets };
+        } catch (e) {
+            if (statusOf(e) !== 409 || attempt >= 3) throw e;
+        }
+    }
+}
+
 async function start(): Promise<void> {
-    const [initial, packs, sets] = await Promise.all([
-        getJson<TuneInitial>("api/initial"),
-        getJson<PackInfo[]>("api/packs"),
-        getJson<IconSet[]>("api/sets"),
-    ]);
+    const { initial, packs, sets } = await loadContext();
     const fromFile = stateFromInitial(initial);
     let state: PageState = fromFile;
     /** Bumped whenever a link replaces the draft, so a save that finishes later binds only its own draft. */
@@ -242,8 +265,7 @@ async function start(): Promise<void> {
      * behind by another tab's reload (another custom folder, say) gets a 409 instead of the other config's icons.
      */
     const svgUrl = (pack: string, name: string): string =>
-        `api/svg/${encodeURIComponent(pack)}/${encodeURIComponent(name)}` +
-        (initial.canSave ? `?r=${initial.file?.revision ?? ""}` : "");
+        `api/svg/${encodeURIComponent(pack)}/${encodeURIComponent(name)}${revisionQuery(initial)}`;
     const staleView = (e: unknown): void => {
         if (statusOf(e) === 409)
             notify(
@@ -318,7 +340,13 @@ async function start(): Promise<void> {
         }
         renderSoon();
         if (id === null && cid === null) return;
-        const got = await jobIcons(id ?? cid ?? 0, wanted, svgOf, () => true);
+        // dropped when neither channel still wants it (a newer view or setting came in during the fetches)
+        const got = await jobIcons(
+            id ?? cid ?? 0,
+            wanted,
+            svgOf,
+            () => (id !== null && id === latest) || (cid !== null && track.isLatest(cid)),
+        );
         if (got === null) return;
         const { icons, failed } = got;
         const job: Omit<DrawJob, "id"> = {
@@ -722,6 +750,18 @@ async function start(): Promise<void> {
                 `The link's icon set ${JSON.stringify(set)} is not available here; showing the config's icons.`,
             );
             state = { ...state, view: { ...state.view, set: "selection", page: 0 } };
+        }
+        // an enlarged icon from a pack this context does not have (or cannot open) could never be drawn
+        const focus = state.view.focus;
+        const focusPack =
+            focus === null
+                ? undefined
+                : packs.find((p) => p.id === focus.slice(0, focus.indexOf("/")));
+        if (focus !== null && (focusPack === undefined || focusPack.error !== null)) {
+            problems.push(
+                `The link's enlarged icon ${JSON.stringify(focus)} is not available here.`,
+            );
+            state = { ...state, view: { ...state.view, focus: null } };
         }
         notify(problems.length === 0 ? null : problems.join(" "));
         checkBase();

@@ -97,6 +97,11 @@ async function api(req: Request): Promise<Response> {
     if (denied !== undefined) return denied;
     const url = new URL(req.url);
     const r = await handleApi(ctx, req.method, `${url.pathname}${url.search}`, await req.text());
+    // Done stops the bench as it stops tune (the page then says so and forgets its token)
+    if (url.pathname === "/api/done" && r.status === 204) {
+        console.log("Done: the page asked the bench to stop.");
+        setTimeout(() => process.exit(0), 100);
+    }
     return new Response(r.status === 204 ? null : r.body, {
         status: r.status,
         headers: { ...NO_STORE, "Content-Type": r.type },

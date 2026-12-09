@@ -34,11 +34,20 @@ function project(files: Record<string, string>): string {
     return dir;
 }
 
+/** A stand-in for the built page, so tune's tests do not depend on `bun run build` having run. */
+const PAGE_DIR = mkdtempSync(join(tmpdir(), "pen-icons-page-"));
+writeFileSync(
+    join(PAGE_DIR, "index.html"),
+    "<!doctype html><title>Pen Icons configurator</title>\n",
+);
+temps.push(PAGE_DIR);
+
 async function run(
     argv: string[],
     cwd: string,
     open?: (url: string) => Promise<boolean>,
     onTuneServer?: (s: TuneServer) => void,
+    configuratorDir: string = PAGE_DIR,
 ): Promise<{ code: number; out: string[]; err: string[]; first: string }> {
     const out: string[] = [];
     const err: string[] = [];
@@ -57,6 +66,7 @@ async function run(
         },
         {
             cwd,
+            configuratorDir,
             ...(open === undefined ? {} : { open }),
             ...(onTuneServer === undefined ? {} : { onTuneServer }),
         },
@@ -285,6 +295,18 @@ describe("main", () => {
         expect(decodeTuneFragment(url.hash)).toEqual(tunePayload(loaded.config));
         expect(new URLSearchParams(url.hash.slice(1)).get("r")).toMatch(/^[0-9a-f]{64}$/);
         await expect(fetch(`http://127.0.0.1:${server!.port}/`)).rejects.toThrow();
+    });
+
+    test("tune without the built page exits 1 before serving, saying how to get it", async () => {
+        const dir = project({ "pen-icons.config.json": GOOD });
+        const empty = mkdtempSync(join(tmpdir(), "pen-icons-no-page-"));
+        temps.push(empty);
+        let served = false;
+        const r = await run(["tune", "--no-open"], dir, undefined, () => (served = true), empty);
+        expect(r.code).toBe(1);
+        expect(served).toBe(false);
+        expect(r.out.filter((l) => l.startsWith("http"))).toEqual([]);
+        expect(r.err.join("\n")).toContain("configurator page is missing");
     });
 
     test("tune opens its URL; an opener that cannot start still serves, with a note", async () => {

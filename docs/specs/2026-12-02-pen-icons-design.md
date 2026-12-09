@@ -372,7 +372,7 @@ Icon names, from a list or from a pack's files, must match
   icons at 16, 20, 24 and 32 px, light and dark, with subpath indices on
   demand. Needed to tune the importer, and useful to users. It reports the
   same icon failures as `generate` and exits 1 on any.
-- `pen-icons tune [--port <n>] [--no-open]`: serves the configurator, built
+- `pen-icons tune [--config <file>] [--port <n>] [--no-open]`: serves the configurator, built
   into the package (`dist/configurator/`), on `127.0.0.1` (a free port unless
   `--port`), with a per-run token, and opens it with the config's style,
   settings, seed and icon list in the URL. The page saves the tuned config

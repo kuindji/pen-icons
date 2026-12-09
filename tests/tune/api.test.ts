@@ -530,6 +530,12 @@ export default defineConfig({ seed });
         expect(stale.status).toBe(409);
         expect(stale.body).toContain("reload");
         expect((await at(second)).status).toBe(200);
+        // the packs and the sets the same way: a page must not mix one load's revision with another's lists
+        for (const path of ["/api/packs", "/api/sets"]) {
+            expect((await call(ctx, "GET", `${path}?r=${first}`)).status).toBe(409);
+            expect((await call(ctx, "GET", `${path}?r=${second}`)).status).toBe(200);
+            expect((await call(ctx, "GET", path)).status).toBe(200);
+        }
         // without r (the dev bench, older pages) the icon is served as before
         expect((await call(ctx, "GET", "/api/svg/lucide/calendar")).status).toBe(200);
         expect((await call(ctx, "GET", "/api/svg/lucide/calendar?r=XYZ")).status).toBe(400);

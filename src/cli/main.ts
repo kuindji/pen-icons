@@ -1,6 +1,7 @@
 // The `pen-icons` command line: `generate`, `types`, `notice`, `preview` and `tune` (Node). Importing this module runs nothing.
 
-import { relative } from "node:path";
+import { existsSync } from "node:fs";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ConfigError } from "../config/errors.js";
@@ -172,7 +173,15 @@ async function runTune(
     open: ((url: string) => Promise<boolean>) | undefined,
     onServer: ((s: TuneServer) => void) | undefined,
     io: Io,
+    pageDir: string,
 ) {
+    // a package built without the page (or a source checkout before `bun run build`) would serve a 404
+    if (!existsSync(join(pageDir, "index.html"))) {
+        io.err(
+            `Error: the configurator page is missing (${join(pageDir, "index.html")}); reinstall pen-icons, or run \`bun run build\` in its repository.`,
+        );
+        return 1;
+    }
     let ctx: TuneContext;
     try {
         ctx = await projectContext(cwd, config);
@@ -181,7 +190,7 @@ async function runTune(
         return 1;
     }
     const initial = await ctx.initial();
-    const server = await startTuneServer({ ctx, staticDir: CONFIGURATOR_DIR, port });
+    const server = await startTuneServer({ ctx, staticDir: pageDir, port });
     const stop = (): void => void server.close();
     process.on("SIGINT", stop);
     try {
@@ -214,6 +223,8 @@ export interface MainOptions {
     open?: (url: string) => Promise<boolean>;
     /** Called with the `tune` server once it listens (tests use it to stop the server). */
     onTuneServer?: (s: TuneServer) => void;
+    /** The built page `tune` serves; default dist/configurator beside the CLI. */
+    configuratorDir?: string;
 }
 
 /** Runs the CLI on `argv` (without node and the script); resolves to the exit code. */
@@ -269,7 +280,15 @@ export async function main(argv: string[], io: Io, opts: MainOptions = {}): Prom
             return 2;
         }
         const open = values["no-open"] === true ? undefined : (opts.open ?? openUrl);
-        return await runTune(cwd, values.config, port, open, opts.onTuneServer, io);
+        return await runTune(
+            cwd,
+            values.config,
+            port,
+            open,
+            opts.onTuneServer,
+            io,
+            opts.configuratorDir ?? CONFIGURATOR_DIR,
+        );
     } catch (e) {
         if (e instanceof ConfigError) {
             io.err(`Config error: ${e.message}`);

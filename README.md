@@ -135,7 +135,7 @@ config file, Save creates `pen-icons.config.ts`.
 The server refuses to save when the config file, or a file it imports, changed on disk since the
 page loaded it (an edit, a `git checkout`, another tab's save), and the page offers to reload from
 the file. One gap remains: an editor that writes the file in the very moment of a save can still
-be overwritten (its version is then in the `.bak`).
+be overwritten, and that version is lost (the `.bak` holds the file as the page loaded it).
 
 The URL `tune` opens carries a random token made for this run. Every request but the page's own
 files must send it back, so other pages open in your browser cannot read your project's icons or

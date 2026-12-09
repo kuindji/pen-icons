@@ -130,8 +130,8 @@ export async function startTuneServer(o: TuneServerOptions): Promise<TuneServer>
     let doneAsked = false;
     const wired: TuneContext = {
         initial: () => ctx.initial(),
-        packs: () => ctx.packs(),
-        sets: () => ctx.sets(),
+        packs: (revision) => ctx.packs(revision),
+        sets: (revision) => ctx.sets(revision),
         svg: (pack, name, revision) => ctx.svg(pack, name, revision),
         configText: (req) => ctx.configText(req),
         save: (req) => ctx.save(req),

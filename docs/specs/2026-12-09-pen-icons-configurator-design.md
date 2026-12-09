@@ -4,8 +4,8 @@ Date: 2026-12-09. Status: built in plan 4 (last code commit `79ec4ed`);
 the page's design awaits the owner's review, and hosting on the subdomain is
 still to come.
 
-Roadmap item 5 of [the main spec](2026-12-02-pen-icons-design.md), brought
-forward: it comes next, before the filled pack adapters (item 4), which move
+Roadmap item 4 of [the main spec](2026-12-02-pen-icons-design.md), brought
+forward: it comes next, before the filled pack adapters (item 5), which move
 to very late.
 
 ## Intent

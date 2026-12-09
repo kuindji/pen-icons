@@ -19,12 +19,13 @@ import {
 export interface TuneContext {
     /** The config to start from; loads the config file again on every call. */
     initial(): Promise<TuneInitial>;
-    packs(): Promise<PackInfo[]>;
-    sets(): Promise<IconSet[]>;
     /**
-     * The icon's SVG. `revision` (the page's, under `tune`): rejects with ApiError 409 when the context's packs were
-     * loaded for another revision (another tab reloaded after the config changed).
+     * `packs`, `sets` and `svg` take the page's `revision` (under `tune`, from `?r=`): each rejects with ApiError 409
+     * when the context's packs were loaded for another revision (another tab reloaded after the config changed), so a
+     * page never mixes one load's config with another's lists or icons.
      */
+    packs(revision?: string): Promise<PackInfo[]>;
+    sets(revision?: string): Promise<IconSet[]>;
     svg(pack: PackId, name: string, revision?: string): Promise<string>;
     /** Rejects with an ApiError (409 when the config changed, 400 for a request it cannot serve). */
     configText(req: ConfigTextRequest): Promise<ConfigText>;
@@ -100,14 +101,17 @@ async function route(
     const [head, ...rest] = segments;
     const only = (wanted: string): ApiResponse | undefined =>
         method === wanted ? undefined : text(405, `${method} is not allowed here`);
+    const revision = query.get("r") ?? undefined;
+    if (revision !== undefined && revision !== "" && !/^[0-9a-f]{64}$/.test(revision))
+        return text(400, 'r must be "" or 64 lowercase hex digits');
     if (rest.length === 0) {
         switch (head) {
             case "initial":
                 return only("GET") ?? json(await ctx.initial());
             case "packs":
-                return only("GET") ?? json(await ctx.packs());
+                return only("GET") ?? json(await ctx.packs(revision));
             case "sets":
-                return only("GET") ?? json(await ctx.sets());
+                return only("GET") ?? json(await ctx.sets(revision));
             case "config-text":
                 return (
                     only("POST") ??
@@ -140,9 +144,6 @@ async function route(
         }
         const id = PACK_IDS.find((p) => p === pack);
         if (id === undefined || !ICON_NAME.test(name)) return text(404, "no such icon");
-        const revision = query.get("r") ?? undefined;
-        if (revision !== undefined && revision !== "" && !/^[0-9a-f]{64}$/.test(revision))
-            return text(400, 'r must be "" or 64 lowercase hex digits');
         try {
             return { status: 200, type: "image/svg+xml", body: await ctx.svg(id, name, revision) };
         } catch (e) {

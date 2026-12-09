@@ -361,6 +361,18 @@ export async function projectContext(
 
     let saving: Promise<unknown> = Promise.resolve();
 
+    /** The last load's view, when `revision` (the page's) is its revision or not given; else an ApiError 409. */
+    const loadedFor = (revision: string | undefined): View => {
+        const v = view;
+        // the packs (and custom folder) are the last load's: a page from before it must reload
+        if (revision !== undefined && revision !== v.state.revision)
+            throw new ApiError(
+                409,
+                "the project's config was loaded again (it changed, or another tab reloaded): reload this page",
+            );
+        return v;
+    };
+
     return {
         async initial(): Promise<TuneInitial> {
             const state = await load();
@@ -386,8 +398,8 @@ export async function projectContext(
             };
         },
 
-        async packs(): Promise<PackInfo[]> {
-            const v = view;
+        async packs(revision?: string): Promise<PackInfo[]> {
+            const v = loadedFor(revision);
             const out: PackInfo[] = [];
             const ids = PACK_IDS.filter(
                 (id) => id !== "custom" || v.state.config.customDir !== undefined,
@@ -416,8 +428,8 @@ export async function projectContext(
             return out;
         },
 
-        async sets(): Promise<IconSet[]> {
-            const v = view;
+        async sets(revision?: string): Promise<IconSet[]> {
+            const v = loadedFor(revision);
             const icons: IconSet["icons"] = [];
             const lists = v.state.config.icons ?? {};
             for (const id of PACK_IDS) {
@@ -438,14 +450,7 @@ export async function projectContext(
         },
 
         async svg(id: PackId, name: string, revision?: string): Promise<string> {
-            const v = view;
-            // the packs (and custom folder) are the last load's: a page from before it must reload
-            if (revision !== undefined && revision !== v.state.revision)
-                throw new ApiError(
-                    409,
-                    "the project's config was loaded again (it changed, or another tab reloaded): reload this page",
-                );
-            return (await pack(v, id)).read(name);
+            return (await pack(loadedFor(revision), id)).read(name);
         },
 
         async configText(req: ConfigTextRequest): Promise<ConfigText> {

@@ -196,7 +196,10 @@ export function renderGrid(
             shown.set(cell, now);
             cells.push(cell);
         }
-        // in order; replaceChildren keeps the reused cells' contents
-        el.replaceChildren(...cells);
+        // in order; replaceChildren keeps the reused cells' contents. Unchanged, nothing moves: moving a cell would take
+        // keyboard focus off it (or its checkbox) while drawings come in
+        const same =
+            el.children.length === cells.length && cells.every((c, i) => el.children[i] === c);
+        if (!same) el.replaceChildren(...cells);
     }
 }

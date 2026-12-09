@@ -95,7 +95,15 @@ async function tuneAndSave(dir: string, config: string): Promise<void> {
     const page = await fetch(`${t.origin}/`);
     expect(page.status).toBe(200);
     expect(page.headers.get("content-type")).toStartWith("text/html");
-    expect(await page.text()).toContain("Pen Icons");
+    const html = await page.text();
+    expect(html).toContain("Pen Icons");
+    // every script and stylesheet the page names is served (a wrong bundle URL would leave a blank page)
+    const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((m) => m[1] ?? "");
+    expect(assets.length).toBeGreaterThanOrEqual(2);
+    for (const asset of assets) {
+        const r = await fetch(new URL(asset, `${t.origin}/`));
+        expect({ asset, status: r.status }).toEqual({ asset, status: 200 });
+    }
     for (const worker of ["worker.js", "bundle-worker.js"]) {
         const r = await fetch(`${t.origin}/${worker}`);
         expect({ worker, status: r.status }).toEqual({ worker, status: 200 });
