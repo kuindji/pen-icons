@@ -31,8 +31,8 @@ export interface TuneServer {
 
 export const TOKEN_HEADER = "x-pen-icons-token";
 
-/** The largest request body the API reads. */
-const MAX_BODY = 4 * 1024 * 1024;
+/** The largest request body the API reads (the dev bench uses the same limit). */
+export const MAX_BODY = 4 * 1024 * 1024;
 
 const TYPES: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
@@ -67,18 +67,25 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
 const plain = (res: ServerResponse, status: number, message: string): void =>
     send(res, status, "text/plain; charset=utf-8", message);
 
-/** The request's body as text; null when it is larger than MAX_BODY. */
+/** The request's body as text; null as soon as it is larger than MAX_BODY (declared or sent). */
 function readBody(req: IncomingMessage): Promise<string | null> {
+    const declared = Number(req.headers["content-length"] ?? 0);
+    if (declared > MAX_BODY) return Promise.resolve(null);
     return new Promise((done, reject) => {
         const chunks: Buffer[] = [];
         let size = 0;
-        let over = false;
-        req.on("data", (chunk: Buffer) => {
+        const onData = (chunk: Buffer): void => {
             size += chunk.length;
-            if (size > MAX_BODY) over = true;
-            else chunks.push(chunk);
-        });
-        req.on("end", () => done(over ? null : Buffer.concat(chunks).toString("utf8")));
+            if (size <= MAX_BODY) {
+                chunks.push(chunk);
+                return;
+            }
+            req.off("data", onData);
+            req.resume();
+            done(null);
+        };
+        req.on("data", onData);
+        req.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
         req.on("error", reject);
     });
 }
@@ -148,7 +155,11 @@ export async function startTuneServer(o: TuneServerOptions): Promise<TuneServer>
             if (allowed !== 200) return plain(res, 403, "forbidden");
             if (!isApiPath(path)) return serveStatic(o.staticDir, req, res);
             const body = await readBody(req);
-            if (body === null) return plain(res, 413, "the request body is too large");
+            if (body === null) {
+                // the rest of the upload is not read: the connection ends with this answer
+                res.setHeader("Connection", "close");
+                return plain(res, 413, "the request body is too large");
+            }
             const r = await handleApi(wired, req.method ?? "GET", path, body);
             if (doneAsked) {
                 res.setHeader("Connection", "close");

@@ -109,20 +109,29 @@ describe("the --project bench", () => {
         const ok = await raw(port, "/api/initial", t);
         expect(ok.status).toBe(200);
         expect(JSON.parse(ok.body).payload.seed).toBe("bench");
-        const save = await raw(
-            port,
-            "/api/save",
-            { "content-type": "application/json" },
-            "POST",
-            JSON.stringify({
-                payload: JSON.parse(ok.body).payload,
-                custom: [],
-                revision: "",
-                text: "x",
-            }),
-        );
-        expect(save.status).toBe(403);
+        // a save that would succeed with the token: config-text gives its text for the current revision
+        const initial = JSON.parse(ok.body);
+        const request = {
+            payload: { ...initial.payload, seed: "theirs" },
+            custom: [],
+            revision: initial.file.revision,
+        };
+        const preview = await raw(port, "/api/config-text", t, "POST", JSON.stringify(request));
+        expect(preview.status).toBe(200);
+        const saveBody = JSON.stringify({ ...request, text: JSON.parse(preview.body).text });
+        expect((await raw(port, "/api/save", {}, "POST", saveBody)).status).toBe(403);
+        expect(
+            (await raw(port, "/api/save", { "x-pen-icons-token": "nope" }, "POST", saveBody))
+                .status,
+        ).toBe(403);
+        expect(
+            (await raw(port, "/api/save", { ...t, host: `evil.example:${port}` }, "POST", saveBody))
+                .status,
+        ).toBe(403);
         expect(readFileSync(join(dir, "pen-icons.config.json"), "utf8")).toBe(config);
+        // the same save with the token goes through
+        expect((await raw(port, "/api/save", t, "POST", saveBody)).status).toBe(200);
+        expect(readFileSync(join(dir, "pen-icons.config.json"), "utf8")).toContain("theirs");
         expect((await raw(port, "/worker.js", { host: `evil.example:${port}` })).status).toBe(403);
     }, 60_000);
 });

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { TuneContext } from "../../src/tune/api.js";
 import { checkRequest, newToken } from "../../src/tune/guard.js";
 import { startTuneServer, type TuneServer } from "../../src/tune/server.js";
@@ -83,7 +83,7 @@ describe("checkRequest", () => {
 
 describe("startTuneServer", () => {
     test("serves the page, guards the API, stays inside its folder, on 127.0.0.1 only", async () => {
-        const { server, dir } = await serve();
+        const { server, dir, outside } = await serve();
         expect(server.address).toBe("127.0.0.1");
         expect(server.url).toBe(`http://127.0.0.1:${server.port}/?t=${server.token}`);
         const page = await raw(server.port, "/");
@@ -108,12 +108,26 @@ describe("startTuneServer", () => {
         const ok = await raw(server.port, "/api/initial", token);
         expect(ok.status).toBe(200);
         expect(JSON.parse(ok.body)).toEqual({ marker: 1 });
-        expect((await raw(server.port, "/../package.json")).status).toBe(404);
-        expect((await raw(server.port, "/%2e%2e/package.json")).status).toBe(404);
+        // the outside folder is a sibling of the static one: a server without containment would serve it
+        const sibling = `/../${basename(outside)}/secret.txt`;
+        expect((await raw(server.port, sibling)).status).toBe(404);
+        expect((await raw(server.port, sibling.replaceAll("..", "%2e%2e"))).status).toBe(404);
         expect((await raw(server.port, "/linked.txt")).status).toBe(404);
         expect((await raw(server.port, "/missing.js")).status).toBe(404);
         expect((await raw(server.port, "/app.js")).status).toBe(200);
         expect(dir).toBeTruthy();
+    });
+
+    test("an API body declared larger than the limit is refused at once", async () => {
+        const { server } = await serve();
+        const r = await raw(
+            server.port,
+            "/api/save",
+            { "x-pen-icons-token": server.token, "content-length": String(5 * 1024 * 1024) },
+            "POST",
+            "{",
+        );
+        expect(r.status).toBe(413);
     });
 
     test("POST /api/done settles done; close() twice resolves both times", async () => {

@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import {
     checkRequest,
     handleApi,
+    MAX_BODY,
     newToken,
     projectContext,
     type TuneContext,
@@ -17,21 +18,49 @@ import index from "./index.html";
 const DEFAULT_PORT = 5317;
 const TOKEN_HEADER = "x-pen-icons-token";
 
-const { values } = parseArgs({
-    args: Bun.argv.slice(2),
-    options: { port: { type: "string" }, project: { type: "string" } },
-    strict: true,
-});
+/** What outlives a hot reload: an open page keeps its token, and saves stay one at a time. */
+interface Bench {
+    /** The project folder, or "" for this repository. */
+    key: string;
+    ctx: TuneContext;
+    /** Null: host-only (the bench reads only this repository). */
+    token: string | null;
+}
 
-const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
-if (!Number.isInteger(port) || port < 0 || port > 65535)
-    throw new Error(`--port must be a port number, not "${values.port}"`);
+const kept = globalThis as typeof globalThis & { penIconsBench?: Bench };
 
-const repo = resolve(import.meta.dir, "..");
-const ctx: TuneContext =
-    values.project === undefined ? devContext(repo) : await projectContext(resolve(values.project));
-// with a project the API needs the token, exactly as under tune; the bench alone reads only this repository
-const token = values.project === undefined ? null : newToken();
+async function setUp(): Promise<{ bench: Bench; port: number }> {
+    const { values } = parseArgs({
+        args: Bun.argv.slice(2),
+        options: { port: { type: "string" }, project: { type: "string" } },
+        strict: true,
+    });
+    const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
+    if (!/^\d+$/.test(values.port ?? "0") || !Number.isInteger(port) || port > 65535)
+        throw new Error(`--port must be a port number, not "${values.port}"`);
+    const key = values.project === undefined ? "" : resolve(values.project);
+    const previous = kept.penIconsBench;
+    if (previous !== undefined && previous.key === key) return { bench: previous, port };
+    const repo = resolve(import.meta.dir, "..");
+    // with a project the API needs the token, exactly as under tune
+    const bench: Bench =
+        key === ""
+            ? { key, ctx: devContext(repo), token: null }
+            : { key, ctx: await projectContext(key), token: newToken() };
+    kept.penIconsBench = bench;
+    return { bench, port };
+}
+
+let started: { bench: Bench; port: number };
+try {
+    started = await setUp();
+} catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    // under --hot the process would otherwise wait for a change
+    process.exit(1);
+}
+const { ctx, token } = started.bench;
+const port = started.port;
 
 let listening = 0;
 
@@ -77,6 +106,7 @@ async function api(req: Request): Promise<Response> {
 const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
+    maxRequestBodySize: MAX_BODY,
     development: { hmr: true },
     routes: {
         "/": index,

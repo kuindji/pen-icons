@@ -352,6 +352,45 @@ describe("handleApi over a project", () => {
         expect(mode(join(dir, "pen-icons.config.json"))).toBe(0o600);
     });
 
+    test("a config file that takes precedence appears during the last check: changed", async () => {
+        const dir = project({ "pen-icons.config.json": JSON_CONFIG });
+        let armed = false;
+        const ctx = await projectContext(dir, undefined, {
+            beforeCommit: async () => {
+                armed = true;
+            },
+            checkedPass: async () => {
+                if (!armed) return;
+                armed = false;
+                writeFileSync(
+                    join(dir, "pen-icons.config.ts"),
+                    'export default { seed: "other" };\n',
+                );
+            },
+        });
+        const i = await getInitial(ctx);
+        const payload = reseeded(i, "s2");
+        const text = await textFor(ctx, payload, revisionOf(i));
+        expect(await save(ctx, payload, revisionOf(i), text)).toMatchObject({
+            ok: false,
+            reason: "changed",
+        });
+        expect(readFileSync(join(dir, "pen-icons.config.json"), "utf8")).toBe(JSON_CONFIG);
+    }, 60_000);
+
+    test("an edit right after the commit: ok, but no revision for the other writer's text", async () => {
+        const dir = project({ "pen-icons.config.json": JSON_CONFIG });
+        const theirs = `${JSON.stringify({ seed: "theirs" })}\n`;
+        const ctx = await projectContext(dir, undefined, {
+            afterCommit: async () => writeFileSync(join(dir, "pen-icons.config.json"), theirs),
+        });
+        const i = await getInitial(ctx);
+        const payload = reseeded(i, "s2");
+        const text = await textFor(ctx, payload, revisionOf(i));
+        const r = await save(ctx, payload, revisionOf(i), text);
+        expect(r).toMatchObject({ ok: true, revision: null });
+    });
+
     test("an afterCommit failure is ok with revision null; the text and backup are in place", async () => {
         const dir = project({ "pen-icons.config.json": JSON_CONFIG });
         const ctx = await projectContext(dir, undefined, {

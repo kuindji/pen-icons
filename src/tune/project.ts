@@ -135,6 +135,8 @@ async function checkedLoad(
         const after = await Promise.all(paths.map(readOrNull));
         if (!sameList(first.dependencies, second.dependencies)) continue;
         if (!before.every((b, i) => sameBytes(b, after[i]))) continue;
+        // a config file that takes precedence may have appeared meanwhile (a branch checkout)
+        if ((await findConfigFile(cwd, configFile)).selected !== selected) continue;
         const bytes = before[0] ?? null;
         if (bytes === null) continue;
         const files = paths.map((path, i) => ({ path, bytes: before[i] ?? null }));
@@ -181,38 +183,35 @@ async function remove(path: string | null): Promise<void> {
     }
 }
 
-/** Writes `data` to a new file at `path` (failing if anything is there), mode 0o600, flushed to disk. */
-async function writeNew(path: string, data: string | Buffer): Promise<void> {
-    const handle = await open(path, "wx", 0o600);
+/**
+ * Writes `data` to a new file at `path`, mode 0o600, flushed to disk; false when something is already there. A file it
+ * created and could not finish is removed.
+ */
+async function writeNew(path: string, data: string | Buffer): Promise<boolean> {
+    let handle;
+    try {
+        handle = await open(path, "wx", 0o600);
+    } catch (e) {
+        if (errno(e) === "EEXIST") return false;
+        throw e;
+    }
     try {
         await handle.writeFile(data);
         await handle.sync();
-    } finally {
         await handle.close();
+    } catch (e) {
+        await handle.close().catch(() => undefined);
+        await remove(path).catch(() => undefined);
+        throw e;
     }
+    return true;
 }
 
 /** `data` in the first free one of `<file>.bak`, `<file>.bak-2`, …; its path. Never replaces a file. */
 async function writeBackup(file: string, data: Buffer): Promise<string> {
     for (let n = 1; n <= MAX_BACKUPS; n++) {
         const path = n === 1 ? `${file}.bak` : `${file}.bak-${n}`;
-        let handle;
-        try {
-            handle = await open(path, "wx", 0o600);
-        } catch (e) {
-            if (errno(e) === "EEXIST") continue;
-            throw e;
-        }
-        try {
-            await handle.writeFile(data);
-            await handle.sync();
-            await handle.close();
-        } catch (e) {
-            await handle.close().catch(() => undefined);
-            await remove(path);
-            throw e;
-        }
-        return path;
+        if (await writeNew(path, data)) return path;
     }
     throw new Error(`no free backup name for ${file} (${MAX_BACKUPS} exist)`);
 }
@@ -236,28 +235,28 @@ export async function projectContext(
     hooks: ProjectHooks = {},
 ): Promise<TuneContext> {
     const load = (): Promise<Snapshot> => checkedLoad(cwd, configFile, hooks);
-    let state = await load();
-    let opened = new Map<PackId, Promise<Pack>>();
+    /** The config initial() last loaded and the packs opened for it, replaced together. */
+    interface View {
+        state: Snapshot;
+        opened: Map<PackId, Promise<Pack>>;
+    }
+    let view: View = { state: await load(), opened: new Map() };
 
     /** The pack, opened once per loaded config; a failed open is tried again next time. */
-    const pack = (id: PackId): Promise<Pack> => {
-        const known = opened.get(id);
+    const pack = (v: View, id: PackId): Promise<Pack> => {
+        const known = v.opened.get(id);
         if (known !== undefined) return known;
-        const { baseDir, config } = state;
+        const { baseDir, config } = v.state;
         const next = openPack(
             id,
             config.customDir === undefined ? { baseDir } : { baseDir, customDir: config.customDir },
         );
-        const cache = opened;
-        cache.set(id, next);
+        v.opened.set(id, next);
         next.catch(() => {
-            if (cache.get(id) === next) cache.delete(id);
+            if (v.opened.get(id) === next) v.opened.delete(id);
         });
         return next;
     };
-
-    const packIds = (): PackId[] =>
-        PACK_IDS.filter((id) => id !== "custom" || state.config.customDir !== undefined);
 
     /** A checked load for a request made against `revision`; an ApiError 409 when the config changed. */
     const current = async (revision: string): Promise<Snapshot> => {
@@ -302,7 +301,8 @@ export async function projectContext(
         let backup: string | null = null;
         let committed = false;
         try {
-            await writeNew(temp, req.text);
+            if (!(await writeNew(temp, req.text)))
+                throw new Error(`cannot stage the config: ${temp} already exists`);
             staged = true;
             // 4. back up the bytes the revision covered
             if (s.bytes !== null) backup = await writeBackup(target, s.bytes);
@@ -346,10 +346,13 @@ export async function projectContext(
                 await remove(backup).catch(() => undefined);
             }
         }
-        let revision: string | null;
+        // the new revision, only when the file read back is the text just written (not a later writer's)
+        let revision: string | null = null;
         try {
             await hooks.afterCommit?.();
-            revision = (await load()).revision;
+            const back = await load();
+            if (back.target === target && back.bytes?.equals(Buffer.from(req.text, "utf8")))
+                revision = back.revision;
         } catch {
             revision = null;
         }
@@ -360,8 +363,8 @@ export async function projectContext(
 
     return {
         async initial(): Promise<TuneInitial> {
-            state = await load();
-            opened = new Map();
+            const state = await load();
+            view = { state, opened: new Map() };
             const { config, path } = state;
             return {
                 payload: tunePayload(config),
@@ -384,11 +387,15 @@ export async function projectContext(
         },
 
         async packs(): Promise<PackInfo[]> {
+            const v = view;
             const out: PackInfo[] = [];
-            for (const id of packIds()) {
+            const ids = PACK_IDS.filter(
+                (id) => id !== "custom" || v.state.config.customDir !== undefined,
+            );
+            for (const id of ids) {
                 let p: Pack | undefined;
                 try {
-                    p = await pack(id);
+                    p = await pack(v, id);
                     out.push({
                         id,
                         version: p.version,
@@ -410,8 +417,9 @@ export async function projectContext(
         },
 
         async sets(): Promise<IconSet[]> {
+            const v = view;
             const icons: IconSet["icons"] = [];
-            const lists = state.config.icons ?? {};
+            const lists = v.state.config.icons ?? {};
             for (const id of PACK_IDS) {
                 const list = lists[id];
                 if (list === undefined) continue;
@@ -419,7 +427,7 @@ export async function projectContext(
                 if (list !== "*") names = list;
                 else {
                     try {
-                        names = await (await pack(id)).list();
+                        names = await (await pack(v, id)).list();
                     } catch {
                         // a pack that cannot be listed contributes nothing
                     }
@@ -430,7 +438,7 @@ export async function projectContext(
         },
 
         async svg(id: PackId, name: string): Promise<string> {
-            return (await pack(id)).read(name);
+            return (await pack(view, id)).read(name);
         },
 
         async configText(req: ConfigTextRequest): Promise<ConfigText> {
