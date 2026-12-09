@@ -20,8 +20,9 @@ Two ways in, one core:
 - **npm package** for developers: one config file per project, a CLI that
   generates the icons into their code.
 - **Web configurator** on a bearingkind.com subdomain: pick one icon, several
-  or a whole pack, tune, download. The page is BearingKind's (private repo)
-  and runs this package's core in the browser.
+  or a whole pack, tune, download. The page lives in this repo and runs this
+  package's core in the browser; `pen-icons tune` serves the same page
+  locally ([the configurator spec](2026-12-09-pen-icons-configurator-design.md)).
 
 ## Prior art (checked 2026-12-02)
 
@@ -124,7 +125,10 @@ Owner's decision (2026-12-02): A first, C as its own plan before any release.
   filled. Other filled packs come as their own plan before release.
 - The web configurator lives on a bearingkind.com subdomain in BearingKind's
   private repo and installs this core from npm. BearingKind's own icon
-  pipeline later imports the renderer from this package too.
+  pipeline later imports the renderer from this package too. Superseded
+  2026-12-09: the configurator's code lives in this repo (`configurator/`),
+  hosted on the subdomain independently of the main site; see
+  [the configurator spec](2026-12-09-pen-icons-configurator-design.md).
 
 - Legibility bar (owner, 2026-12-02): a fixed, versioned sample of about 40
   icons each from Lucide, Tabler outline and Tabler filled, chosen to cover
@@ -370,7 +374,9 @@ Icon names, from a list or from a pack's files, must match
 - `pen-icons tune`: opens the web configurator with the current style,
   settings, seed and icon list encoded in the URL. The page offers the
   config back for copying. Default base URL `https://pen-icons.bearingkind.com`
-  (overridable by a flag).
+  (overridable by a flag). Changed 2026-12-09: `tune` serves the configurator
+  from the package on localhost and offers to overwrite the config file
+  ([the configurator spec](2026-12-09-pen-icons-configurator-design.md)).
 - Every command prints one line naming Pen Icons and its website.
 
 ### Outputs
@@ -440,11 +446,12 @@ Each is its own plan:
    [the styles spec](2026-12-07-pen-icons-styles-design.md): eleven styles
    beside Pen (`brush`, `dry-brush`, `pencil`, `rough`, `spatter`, `neon`,
    `constellation`, `cut-paper`, `stamp`, `pixelate`, `wind`), all shipped.
-4. **Filled pack adapters:** Material Symbols, Phosphor, Font Awesome Free,
-   Heroicons. Before release.
-5. **Web configurator,** in BearingKind's repo on the subdomain; can start
-   once plan 1's core is usable. `tune` depends on it, so it ships before
+4. **Web configurator** (plan 4, brought forward 2026-12-09): in this repo,
+   designed in [the configurator spec](2026-12-09-pen-icons-configurator-design.md);
+   hosted on the subdomain later. `tune` serves it locally, so it ships before
    release.
+5. **Filled pack adapters:** Material Symbols, Phosphor, Font Awesome Free,
+   Heroicons. Moved to very late (owner, 2026-12-09).
 6. **BearingKind adopts the package** for its own icons, in BearingKind's
    repo, verified by its existing `export.ts --check`.
 
