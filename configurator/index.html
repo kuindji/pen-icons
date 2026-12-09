@@ -5,10 +5,101 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="referrer" content="no-referrer" />
         <title>Pen Icons configurator</title>
+        <link rel="icon" href="data:," />
+        <style>
+            body {
+                margin: 0;
+                font:
+                    14px/1.4 system-ui,
+                    sans-serif;
+                background: #f4f3ef;
+                color: #1c1c1c;
+            }
+            header,
+            #controls,
+            #notice,
+            #changed {
+                padding: 8px 16px;
+            }
+            header h1 {
+                font-size: 18px;
+                margin: 0;
+            }
+            #controls {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                align-items: center;
+            }
+            #notice,
+            #changed {
+                background: #fff3cd;
+                border-bottom: 1px solid #e0c97a;
+            }
+            .band {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+                gap: 4px;
+                padding: 12px 16px;
+            }
+            .cell {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 4px;
+                padding: 8px 4px;
+                min-height: 72px;
+                border-radius: 6px;
+            }
+            .cell.focused {
+                outline: 2px solid #4a7dff;
+            }
+            .cell.stale .art {
+                opacity: 0.4;
+            }
+            .art {
+                display: flex;
+                align-items: flex-end;
+                gap: 8px;
+                min-height: 48px;
+            }
+            .name {
+                font-size: 11px;
+                opacity: 0.7;
+                max-width: 100%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .error {
+                color: #d9534f;
+                font-size: 11px;
+                margin: 0;
+                max-height: 48px;
+                overflow: hidden;
+            }
+        </style>
     </head>
     <body>
-        <p id="worker">worker: waiting</p>
-        <pre id="initial">loading</pre>
+        <header><h1>Pen Icons</h1></header>
+        <div id="notice" role="status" hidden></div>
+        <div id="changed" role="alert" hidden>
+            The config file changed since this draft started.
+            <button id="load-file" type="button">Load from file</button>
+            <button id="keep-draft" type="button">Keep my draft</button>
+        </div>
+        <div id="controls">
+            <label for="set">Icons</label>
+            <select id="set"></select>
+            <input id="search" type="search" placeholder="Search names" aria-label="Search names" />
+            <label for="theme">Bands</label>
+            <select id="theme"></select>
+            <button id="prev" type="button">Previous</button>
+            <span id="page"></span>
+            <button id="next" type="button">Next</button>
+            <span id="status"></span>
+        </div>
+        <main id="grid"></main>
         <script type="module" src="./src/main.ts"></script>
     </body>
 </html>
