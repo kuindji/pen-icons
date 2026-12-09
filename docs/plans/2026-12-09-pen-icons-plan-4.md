@@ -71,7 +71,7 @@ show the owner pages over HTTP, never `file://`.
 
 ## Review Focus
 
-1. **The config file changed while the page was open** (the user edited it, an imported file changed, `git checkout`, or a second tab saved first): save refuses with a message and the page offers to reload, never a silent overwrite. Test: Task 4 (stale `expected`, changed import, two saves at once).
+1. **The config file changed while the page was open** (the user edited it, an imported file changed, `git checkout`, or a second tab saved first): save refuses with a message and the page offers to reload, never a silent overwrite. Test: Task 4 (stale revision, changed import before and after the preview, an edit just before commit, two saves at once).
 2. **Another web page, or another machine, talks to the `tune` server or a `--project` bench:** a request without the token, with a wrong token, or with a foreign `Host` (DNS rebinding) gets 403 and touches nothing; the server is not reachable on other interfaces. Tests: Task 5 (guard and server), Task 6 (bench).
 3. **Dragging a slider fast:** only the newest settings' drawings end on screen; a slow, older batch never overwrites a newer one, and the page never queues more than one pending batch. Test: Task 8 (scheduler with a fake worker).
 4. **A broken or old fragment** (hand-edited, truncated, an unknown style, settings out of range): the page starts from the defaults and says why, never a blank page or an exception. Test: Task 7.

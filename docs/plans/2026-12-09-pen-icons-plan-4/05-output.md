@@ -22,12 +22,13 @@ manifest and notice), `src/tune/project.ts`, `configurator/src/`.
   function toggle(s: Selection, pack: PackId, name: string, packNames: readonly string[]): Selection;
   function setWholePack(s: Selection, pack: Exclude<PackId, "custom">, on: boolean): Selection;
   function selectedIcons(s: Selection, packs: PackInfo[]): { pack: PackId; name: string }[];
+  function strayOverrides(s: Selection, overrides: Record<string, IconOverride>, packs: PackInfo[]): string[]; // override keys naming an icon not selected (as `generate` would refuse them), sorted
   ```
   Lists stay sorted and unique; a pack with no names left is removed; removing one name from a `"*"` pack expands it to `packNames` minus that name; adding the last missing name of a pack does not turn it into `"*"` (only `setWholePack` does); custom names only toggle `custom` (a `"*"` custom selection expands to the custom pack's names minus the one removed, as packs do). `selectedIcons` follows `PACK_IDS` order, `"*"` expanded, custom last.
 
-Grid: a checkbox on each cell; "select all shown" and "clear shown" for the current view; the set picker's "selection" shows the count. Selection changes write the fragment (`c`), custom stays in memory.
+Grid: a checkbox on each cell; "select all shown" and "clear shown" for the current view; in a pack view, "select the whole pack" (`setWholePack`, written as `"*"`) and its undo; the set picker's "selection" shows the count. Custom icons are selectable only when `customDir` is set. Selection changes write the fragment (`c`), custom stays in memory. When `strayOverrides` is not empty, the panel lists them ("has an override but is not selected; `generate` refuses this"), and Save and Download all are disabled until the icons are selected again or the overrides are edited in the file.
 
-- [ ] **Step 1: Write failing tests** for each rule above (including toggling a name off `"*"` and on again, and custom).
+- [ ] **Step 1: Write failing tests** for each rule above (including toggling a name off `"*"` and on again, and custom); `strayOverrides` lists `lucide/bell` after `bell` is deselected and nothing once it is selected again, and nothing for an icon under a `"*"` pack; a saved config (Task 1's writer, Task 4's flow) for a selection with no strays passes `generate --check`'s config checks (`checkConfiguredIcons` with `strayOverrides: true` reports none).
 - [ ] **Step 2: Run** `bun test ./tests/configurator/selection.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement**; in the browser: select three sample icons, switch to "selection", see exactly them; reload, still selected.
 - [ ] **Step 4: Run** the tests again and `bun run typecheck`. Expected: PASS.
@@ -36,25 +37,40 @@ Grid: a checkbox on each cell; "select all shown" and "clear shown" for the curr
 ### Task 13: Downloads
 
 **Files:**
-- Create: `configurator/src/download.ts`
+- Create: `configurator/src/download.ts`, `configurator/src/bundle.ts`, `configurator/src/bundle-worker.ts` (replaces Task 6's placeholder)
 - Modify: `configurator/src/focus.ts`, `configurator/src/panel.ts`, `configurator/src/main.ts`
-- Test: `tests/configurator/download.test.ts`
+- Test: `tests/configurator/download.test.ts`, `tests/configurator/bundle.test.ts`
 
 **Interfaces:**
-- Consumes: `buildOutputs`, `configHashInput`, `sha256Hex`, `zipFiles`, `configSource`, `resolveConfig`, `findCollisions`, `TuneInitial.generator`, the scheduler's `bundle` channel and `cancel`.
+- Consumes: `buildOutputs`, `configHashInput`, `sha256Hex`, `zipFiles`, `ZipLimitError`, `configSource`, `resolveConfig`, `outputClashes`, `drawOne` (Task 8), `TuneInitial.generator`.
 - Produces:
   ```ts
   function pageConfig(s: PageState, i: TuneInitial): ResolvedConfig; // resolveConfig of only the defined fields: style, settings, seed, sizes, icons (custom included only when selected), custom { dir: i.customDir } when custom icons are selected, overrides, out { idPrefix, targets: s.view.targets }
-  function bundleCheck(icons: { pack: string; name: string }[]): string[]; // findCollisions (exported core) as `generate` reports them, one message per clash
+  function bundleCheck(icons: { pack: string; name: string }[], config: ResolvedConfig): string[]; // outputClashes for the config's targets and sizes (components: false), one `<pack>/<name>: <message>` per icon, as `generate` reports them
   function bundleFiles(icons: DrawnIcon[], config: ResolvedConfig, packs: PackInfo[], generator: string): Promise<Map<string, string>>; // buildOutputs with configHash = sha256Hex(configHashInput(config)), generator from TuneInitial, each used pack's version and licence
   function configDownload(config: ResolvedConfig): { name: "pen-icons.config.ts"; text: string }; // configSource(config, "ts")
+  function iconFile(icon: DrawnIcon, size: number | undefined): { name: string; text: string }; // the `svg/<pack>/<name>.svg` or `.<size>.svg` file buildOutputs writes for ["svg"] (generated header and all), named `<pack>-<name>[.<size>].svg`
+
+  // bundle.ts: the download worker's job, pure so bun test runs it
+  interface BundleRequest {
+      id: number; config: Record<string, unknown>; // jobConfigInput-style raw config incl. out.targets
+      packs: { id: PackId; version: string | null; license: { spdx: string; text: string } | null }[];
+      generator: string; icons: { pack: PackId; name: string; svg: string }[];
+  }
+  type BundleReply =
+      | { id: number; progress: number; total: number }
+      | { id: number; error: string }                                   // clashes, ZipLimitError, or anything thrown
+      | { id: number; zip: Uint8Array; failed: { key: string; error: string }[] }; // zip.buffer transferred
+  function bundleFileCount(icons: number, config: ResolvedConfig): number; // files buildOutputs writes: run it on one and two stub icons, per-icon = difference, total = support files + per-icon × n
+  function runBundle(req: BundleRequest, progress: (done: number, total: number) => void): Promise<BundleReply>;
   ```
+  `runBundle` order: `bundleCheck` (clashes end it with an error before drawing); `bundleFileCount` over 65 535 ends it with the zip-limit message before drawing; draw each icon with `drawOne`, reporting progress, collecting failures; `bundleFiles` of the drawn icons; `zipFiles` (its byte check runs before it allocates).
 
-Downloads: in the focus panel, "SVG" saves `<pack>-<name>.svg` (`svgDocument` of the drawing for the chosen size); in the panel, target checkboxes (`svg`, `react`, `react-native`, saved in the view) and "Download all" draws every selected icon on the `bundle` channel with a progress count and a cancel button (the page stays responsive; a Tabler `"*"` selection is about 5 500 icons), then saves `pen-icons.zip`. The bundle runs in the worker: the page fetches the selected SVGs (one `AbortController`; Cancel aborts it and calls `scheduler.cancel("bundle")`), sends one `bundle` job, and the worker draws each icon (posting progress), runs `bundleCheck` first and `bundleFiles` and `zipFiles` last, and transfers the zip bytes back; Cancel means no download starts. Clashing names stop the bundle before drawing, with `generate`'s messages; an icon that cannot be fetched or drawn is left out and listed in a message shown with the download (never silently dropped); `ZipLimitError` shows "Too many files: pick fewer icons, sizes or targets". "Config" saves `configDownload`.
+Downloads: in the focus panel, "SVG" saves `iconFile` for the chosen size; in the panel, target checkboxes (`svg`, `react`, `react-native`, saved in the view; at least one must stay checked, else "Download all" is disabled with "Pick at least one target") and "Download all" with a progress count and a Cancel button (a Tabler `"*"` selection is about 5 500 icons). The page fetches the selected SVGs (one `AbortController`), starts a new `bundle-worker.js` worker per download, posts one `BundleRequest`, and saves `pen-icons.zip` from the `zip` reply. Cancel aborts the fetches and `terminate()`s the bundle worker, so no download starts, the drawing worker is never blocked, and the next download starts a fresh worker. An icon that cannot be fetched or drawn is left out and listed with the download (never silently dropped). "Config" saves `configDownload`.
 
-- [ ] **Step 1: Write failing tests:** `bundleFiles` for two fixture icons and the custom `ring` with targets `["svg", "react", "react-native"]` equals, path by path and **content by content**, `buildOutputs` with `configHash(config)` from `src/config/load.ts` (so the manifest's `configHash` is that digest); `bundleCheck` of custom `foo-bar` and `foo_bar` returns one clash message, as `generate` words it; `configDownload(pageConfig(…))` loads back (temp folder, import rewritten as in Task 1) to the same resolved fields; `pageConfig` carries the view's targets, has no `sizes` key when unsized, and sets `customDir` only when custom icons are selected (a selection with custom icons resolves without error).
+- [ ] **Step 1: Write failing tests:** `bundleFiles` for two fixture icons and the custom `ring` with targets `["svg", "react", "react-native"]` equals, path by path and **content by content**, `buildOutputs` with `configHash(config)` from `src/config/load.ts` (so the manifest's `configHash` is that digest); `runBundle` for the same icons returns a zip whose entries (read back with the test's own small reader, or `unzip -p` when present) equal those files; `bundleCheck` of custom `foo-bar` and `foo_bar` reports a clash with targets `["react"]` and none with `["svg"]`, and `fooBar`/`foobar` clash with `["svg"]`, worded as `generate` words them; `bundleFileCount` equals `buildOutputs(…).size` for 1, 2 and 5 icons with sizes `[16, 24]` and all three targets, and a request whose count passes 65 535 returns the limit error without calling `drawOne` (spy); a fetch failure listed in `failed` does not stop the rest; `iconFile` equals the `svg/…` file `buildOutputs` writes, with and without a size; `configDownload(pageConfig(…))` loads back (temp folder with `stubPenIcons`) to the same resolved fields; `pageConfig`'s raw input has no `sizes` key when unsized, carries the view's targets, and sets `custom.dir` only when custom icons are selected (a selection with custom icons resolves without error).
 - [ ] **Step 2: Run** `bun test ./tests/configurator/download.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement**; in the browser: download one SVG and the zip for the fixture selection with all three targets; `unzip -l` lists the svg, react and react-native files, `NOTICE.md` and the manifest.
+- [ ] **Step 3: Implement**; in the browser: download one SVG and the zip for the fixture selection with all three targets; `unzip -l` lists the svg, react and react-native files, `NOTICE.md` and the manifest; start a whole-Tabler download, move a slider while it runs (the grid keeps redrawing), then Cancel during the fetches and again during drawing: no file is saved either time.
 - [ ] **Step 4: Run** `bun run test && bun run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: configurator downloads`.
 
@@ -66,14 +82,14 @@ Downloads: in the focus panel, "SVG" saves `<pack>-<name>.svg` (`svgDocument` of
 - Test: `tests/configurator/diff.test.ts`
 
 **Interfaces:**
-- Consumes: `POST api/config-text`, `POST api/save`, `POST api/done`, `TuneInitial.file`, `canSave`.
+- Consumes: `POST api/config-text`, `POST api/save`, `POST api/done`, `TuneInitial.file` (its `revision`), `canSave`.
 - Produces: `lineDiff(a: string, b: string): { kind: "same" | "add" | "del"; text: string }[]` (longest common subsequence over lines; equal lines are `same`).
 
-Save (shown only when `canSave`): "Save to <file name>" (or "Create pen-icons.config.ts" when `file` is null) fetches `config-text`, shows the diff, and above it, when `replaces`, the warning "This rewrites the file: its comments and any code beyond plain settings are replaced." Confirm posts `save` with `expected` = `initial.file.sha256` (`""` without a file) and `text` = the exact text the diff showed. Success shows the path and the backup and refreshes `initial` (so a second save works). `changed` shows "The config file changed since this page loaded." with "Reload from file" (re-fetch `initial`, replace the state, keep the view). "Done" calls `postEmpty("api/done")`, clears the stored token, and shows that the tab can be closed. With `canSave` false (dev bench, hosted) none of this shows.
+Save (shown only when `canSave`): "Save to <file name>" (or "Create pen-icons.config.ts" when `file` is null) posts `config-text` with the current payload, custom selection and `initial.file.revision` (`""` without a file), shows the diff, and above it, when `replaces`, the warning "This rewrites the file: its comments and any code beyond plain settings are replaced." The dialog keeps the payload, custom selection, revision and text it showed together; Confirm posts exactly those as the `SaveRequest` (tuning on behind the dialog does not change what is saved). Success shows the path and the backup and refreshes `initial` (so a second save works). `changed` (from either request) shows "The config file, or a file it imports, changed since this page loaded." with "Reload from file": re-fetch `initial`, `packs` and `sets`, clear the SVG cache, replace the state, keep the view. "Done" calls `postEmpty("api/done")`, clears the stored token, and shows that the tab can be closed. With `canSave` false (dev bench, hosted) none of this shows.
 
 - [ ] **Step 1: Write failing tests** for `lineDiff`: identical texts all `same`; one line inserted, one deleted, one changed (a `del` then an `add`); empty to text all `add`.
 - [ ] **Step 2: Run** `bun test ./tests/configurator/diff.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement**; in the browser, on the bench with `--project <temp project>` (a `.ts` config with a comment): tune, save, see the warning and diff, confirm; the file is rewritten and `.bak` holds the old one; edit the file by hand, save again: refused with the reload offer; reload, save: works.
+- [ ] **Step 3: Implement**; in the browser, on the bench with `--project <temp project>` (a `.ts` config with a comment): tune, save, see the warning and diff, confirm; the file is rewritten and `.bak` holds the old one; edit the file by hand, save again: refused with the reload offer; reload, save: works; open the dialog, edit the file, confirm: refused.
 - [ ] **Step 4: Run** `bun run test && bun run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: configurator saves the config under tune`.
 
