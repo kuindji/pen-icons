@@ -7,7 +7,7 @@ import { type DownloadResult, downloadAll } from "./download.js";
 import type { DrawJob, Drawn } from "./draw-job.js";
 import { renderFocus } from "./focus.js";
 import { decodeFragment, encodeFragment } from "./fragment.js";
-import { renderGrid } from "./grid.js";
+import { BANDS, renderGrid } from "./grid.js";
 import { jobIcons } from "./job-icons.js";
 import { createOutputsPanel } from "./outputs-panel.js";
 import { afterSave, confirmSave, previewSave, type SaveDeps } from "./save.js";
@@ -49,6 +49,15 @@ function notify(text: string | null): void {
     const box = el("notice");
     box.hidden = text === null;
     box.textContent = text ?? "";
+}
+
+/** Keeps `--top-height` to the top block's height (the header, and the notices when shown). */
+function trackTop(): void {
+    const top = el("top");
+    const set = (): void =>
+        document.documentElement.style.setProperty("--top-height", `${top.offsetHeight}px`);
+    new ResizeObserver(set).observe(top);
+    set();
 }
 
 /** The scheme toggle: the system's, light or dark, kept across visits. */
@@ -140,7 +149,24 @@ async function start(): Promise<void> {
                 return "pinned settings";
         }
     };
-    const closeFocus = (): void => setView({ focus: null }, false);
+    // at narrow widths the drawer covers everything below the top block: what it covers is inert while it is open
+    const narrow = matchMedia("(max-width: 760px)");
+    const side = el("side");
+    const work = el("work");
+    const cover = (on: boolean): void => {
+        side.inert = on;
+        work.inert = on;
+    };
+    /** Set by a click or Enter on a cell: the drawer's close button takes keyboard focus once it is shown. */
+    let focusClose = false;
+    /** The enlarged icon's key as the drawer closes: keyboard focus goes back to its cell once the grid is drawn. */
+    let returnTo: string | null = null;
+    /** The band (`light` or `dark`) the drawer was opened from, so focus returns to the same cell. */
+    let openedBand = "";
+    const closeFocus = (): void => {
+        returnTo = state.view.focus;
+        setView({ focus: null }, false);
+    };
 
     const render = (): void => {
         framed = false;
@@ -179,6 +205,19 @@ async function start(): Promise<void> {
                 saveFile(file.name, file.text, "image/svg+xml");
             },
         );
+        cover(state.view.focus !== null && narrow.matches);
+        if (focusClose && state.view.focus !== null) {
+            focusBox.querySelector<HTMLElement>(".close")?.focus();
+            focusClose = false;
+        }
+        if (returnTo !== null && state.view.focus === null) {
+            const cell = `.cell[data-key="${CSS.escape(returnTo)}"]`;
+            (
+                grid.querySelector<HTMLElement>(`.band.${openedBand} ${cell}`) ??
+                grid.querySelector<HTMLElement>(cell)
+            )?.focus();
+            returnTo = null;
+        }
         const busy = scheduler.busy("main") || scheduler.busy("compare");
         status.textContent = busy ? "drawing…" : `${total} icon${total === 1 ? "" : "s"}`;
     };
@@ -695,9 +734,12 @@ async function start(): Promise<void> {
         const cell = target instanceof Element ? target.closest<HTMLElement>(".cell") : null;
         const key = cell?.dataset.key;
         if (key === undefined || key === state.view.focus) return;
+        focusClose = true;
+        openedBand = BANDS.find((b) => cell?.closest(`.band.${b.id}`))?.id ?? "";
         // drawn already when it is in view; otherwise it is fetched and drawn
         setView({ focus: key }, !drawings.has(key));
     };
+    narrow.addEventListener("change", () => cover(state.view.focus !== null && narrow.matches));
     grid.addEventListener("click", (e) => openFocus(e.target));
     grid.addEventListener("keydown", (e) => {
         if (e.key === "Enter") openFocus(e.target);
@@ -716,4 +758,5 @@ async function start(): Promise<void> {
 }
 
 startScheme();
+trackTop();
 start().catch((e: unknown) => notify(`The configurator could not start: ${message(e)}`));

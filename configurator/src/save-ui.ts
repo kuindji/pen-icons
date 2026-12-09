@@ -42,7 +42,7 @@ const SIGN = { same: " ", add: "+", del: "-" } as const;
 function diffView(lines: DiffLine[]): HTMLElement {
     const pre = make("pre", { className: "diff" });
     for (const l of lines)
-        pre.append(make("span", { className: l.kind, textContent: `${SIGN[l.kind]} ${l.text}\n` }));
+        pre.append(make("span", { className: l.kind, textContent: `${SIGN[l.kind]} ${l.text}` }));
     return pre;
 }
 
