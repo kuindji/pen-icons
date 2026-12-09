@@ -63,15 +63,16 @@ show the owner pages over HTTP, never `file://`.
 - Core modules (`src/` reachable from `src/index.ts`) stay browser-safe: no `node:*`, covered by the browser-sandbox test in `tests/package.test.ts`. Node-only code goes under `src/tune/` and is reachable from `pen-icons/node` and the CLI only.
 - The page (`configurator/`) imports the core only through `src/index.ts` (later the package's main entry), never `src/*` internals, so it works unchanged against the published package.
 - The npm package ships `dist/configurator/` and never a pack icon: no Lucide or Tabler SVG, list or drawing under `dist/` (checked in Task 17).
-- The `tune` server binds `127.0.0.1` only; every `/api/*` request needs the per-run token and a `Host` of `127.0.0.1:<port>` or `localhost:<port>`.
+- Every server that can read or write a user's project (`tune`, and the dev bench with `--project`) binds `127.0.0.1` only and passes every request through one guard (`checkRequest`, Task 5): a `Host` of `127.0.0.1:<port>` or `localhost:<port>`, and on `/api/*` the per-run token. Saves are serialized, confirmed against the exact text the user saw, and written atomically.
+- The worker is always `worker.js` beside the page (Task 6's contract), on the bench and in `dist/configurator/`.
 - A saved config holds every setting of the style (complete, canonical), never only the changed ones (owner, 2026-12-09).
 - The fragment stays version 1: `v` and `c` exactly as `encodeTuneUrl` writes them; page-only state in further parameters.
 - Owner's machine rules: heavy runs (all-icons, the packed-package tests) one at a time; no simulators or devices are needed in this plan.
 
 ## Review Focus
 
-1. **The config file changed while the page was open** (the user edited it, or `git checkout`): save refuses with a message and the page offers to reload, never a silent overwrite. Test: Task 4 (`save` with a stale `expected`).
-2. **Another web page, or another machine, talks to the `tune` server:** a request without the token, with a wrong token, or with a foreign `Host` (DNS rebinding) gets 403 and touches nothing; the server is not reachable on other interfaces. Test: Task 5.
+1. **The config file changed while the page was open** (the user edited it, an imported file changed, `git checkout`, or a second tab saved first): save refuses with a message and the page offers to reload, never a silent overwrite. Test: Task 4 (stale `expected`, changed import, two saves at once).
+2. **Another web page, or another machine, talks to the `tune` server or a `--project` bench:** a request without the token, with a wrong token, or with a foreign `Host` (DNS rebinding) gets 403 and touches nothing; the server is not reachable on other interfaces. Tests: Task 5 (guard and server), Task 6 (bench).
 3. **Dragging a slider fast:** only the newest settings' drawings end on screen; a slow, older batch never overwrites a newer one, and the page never queues more than one pending batch. Test: Task 8 (scheduler with a fake worker).
 4. **A broken or old fragment** (hand-edited, truncated, an unknown style, settings out of range): the page starts from the defaults and says why, never a blank page or an exception. Test: Task 7.
 5. **A config the writer cannot express exactly** (`.ts` with comments, imports or computed values; `types: false`; `custom.dir`; overrides; `"*"`): the written file loads back to the tuned config with everything else intact, and the page warns before saving that code and comments will be replaced. Tests: Task 1 (round trip), Task 4 (`replaces` flag).

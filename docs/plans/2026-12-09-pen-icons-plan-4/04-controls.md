@@ -45,11 +45,11 @@ Panel: style select (`STYLE_NAMES` order; a change resets settings to that style
 
 **Interfaces:**
 - Consumes: the scheduler's `compare` channel, `MARKUP_BUDGET`, `WORK_BUDGET`.
-- Produces: `budgetLevel(value: number, budget: number): "ok" | "high" | "over"` (`high` from 0.8 × budget, `over` above it); `compareJob(state: PageState): Omit<DrawJob, "id"> | null` (null for `none`; `defaults` = the style's defaults, `style` = that style's defaults, `pinned` = the pinned settings; same icons, seed, sizes, overrides, prefix).
+- Produces: `budgetLevel(value: number, budget: number): "ok" | "high" | "over"` (`high` from 0.8 × budget, `over` above it); `compareJob(main: Omit<DrawJob, "id">, compare: Compare): Omit<DrawJob, "id"> | null` — the current main job with `channel: "compare"` and the compare's style and settings (null for `none`; `defaults` = the main style's defaults, `style` = that style at its defaults, `pinned` = the pinned settings); icons, SVGs, seed, sizes, overrides and prefix are the main job's.
 
 Compare: a select (none, defaults, each other style) and a "pin current" button; when on, each cell shows the compare drawing beside the main one in both bands. Focus: clicking an icon opens a panel with it at 192 px (the largest drawing) and each sized drawing scaled up, main and compare side by side, with each drawing's markup and work against the budgets (coloured by `budgetLevel`). The grid marks cells whose drawings are `high` or `over`, and shows errors in place.
 
-- [ ] **Step 1: Write failing tests:** `budgetLevel` at 0, 0.79, 0.8, 1.0 and 1.01 × budget; `compareJob` for each `Compare` kind (settings of `defaults` equal `STYLE_SETTINGS[style].defaults`, pinned settings carried, `none` is null).
+- [ ] **Step 1: Write failing tests:** `budgetLevel` at 0, 0.79, 0.8, 1.0 and 1.01 × budget; `compareJob` for each `Compare` kind (settings of `defaults` equal `STYLE_SETTINGS[style].defaults`, pinned settings carried, `none` is null, icons and overrides equal the main job's).
 - [ ] **Step 2: Run** `bun test ./tests/configurator/stats.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement**; in the browser: compare against defaults while dragging a setting; pin, change, see both; focus Tabler filled `brand-signal` in Stamp and read its markup (about 53 000 at defaults, handoff of plan 3).
 - [ ] **Step 4: Run** `bun run test && bun run typecheck`. Expected: PASS.
