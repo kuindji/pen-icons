@@ -1,8 +1,15 @@
-// The outputs block: download targets, "Download all" with progress and Cancel, what a download left out, and the
-// config file. It reports clicks; the page runs them.
+// The export section: target format chips, "Download zip" with progress and Cancel, skipped icons report,
+// and config file download. Reports clicks; the page runs them.
 
 import { TARGETS, type Target } from "../../src/index.js";
 import { make } from "./dom.js";
+import { glyph } from "./icons.js";
+
+const TARGET_LABEL: Record<Target, string> = {
+    svg: "SVG",
+    react: "React",
+    "react-native": "React Native",
+};
 
 export interface OutputsHooks {
     targets(t: Target[]): void;
@@ -13,7 +20,9 @@ export interface OutputsHooks {
 
 export interface OutputsView {
     targets: Target[];
-    /** Why "Download all" is off (no target, stray overrides, nothing selected); null when it can run. */
+    /** Selected icon count, shown on the download button. */
+    count: number;
+    /** Why download is off (no target, stray overrides, nothing selected); null when it can run. */
     blocked: string | null;
     /** A download is running: its progress text. */
     running: string | null;
@@ -30,52 +39,64 @@ export interface OutputsPanel {
 }
 
 export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): OutputsPanel {
-    const boxes = new Map<Target, HTMLInputElement>();
+    const boxes = new Map<Target, { input: HTMLInputElement; label: HTMLLabelElement }>();
     const targets = make("fieldset", { className: "targets" });
-    targets.append(make("legend", { textContent: "Download as" }));
+    const legend = make("legend", { className: "sr-only", textContent: "Export formats" });
+    targets.append(legend);
     for (const t of TARGETS) {
-        const box = make("input", { type: "checkbox", value: t, id: `target-${t}` });
-        box.addEventListener("change", () =>
-            hooks.targets(TARGETS.filter((k) => boxes.get(k)?.checked === true)),
+        const input = make("input", { type: "checkbox", value: t, id: `target-${t}` });
+        input.addEventListener("change", () =>
+            hooks.targets(TARGETS.filter((k) => boxes.get(k)?.input.checked === true)),
         );
-        boxes.set(t, box);
-        // the box inside its label, so the pair never wraps apart
-        const label = make("label", { className: "check" });
-        label.append(box, t);
+        const label = make("label", { className: "target-chip" });
+        label.append(input, make("span", { textContent: TARGET_LABEL[t] }));
+        boxes.set(t, { input, label });
         targets.append(label);
     }
+
     const all = make("button", {
         type: "button",
         id: "download-all",
-        textContent: "Download all",
         className: "primary",
     });
+    const allLabel = make("span", { textContent: "Download zip" });
+    all.append(glyph("download", 14), allLabel);
+
     const cancel = make("button", { type: "button", textContent: "Cancel", hidden: true });
-    const config = make("button", { type: "button", textContent: "Config" });
-    config.title = "Download pen-icons.config.ts for these settings and this selection";
+    const config = make("button", { type: "button", className: "ghost-btn", textContent: "Config" });
+    config.title = "Download pen-icons.config.ts";
     const why = make("p", { className: "why", hidden: true });
-    const progress = make("span", { className: "progress" });
+    const progress = make("p", { className: "progress", hidden: true });
     const result = make("div", { className: "result", hidden: true });
+
     all.addEventListener("click", () => hooks.downloadAll());
     cancel.addEventListener("click", () => hooks.cancel());
     config.addEventListener("click", () => hooks.downloadConfig());
-    const row = make("div", { className: "field" });
-    row.append(all, cancel, config, progress);
+
+    const row = make("div", { className: "action-row" });
+    row.append(all, cancel, config);
     root.replaceChildren(
-        make("h3", { className: "group", textContent: "Download" }),
+        make("h3", { className: "section-title", textContent: "Export" }),
         targets,
         row,
+        progress,
         why,
         result,
     );
 
     return {
         show(v) {
-            for (const [t, box] of boxes) box.checked = v.targets.includes(t);
+            for (const [t, { input, label }] of boxes) {
+                const checked = v.targets.includes(t);
+                input.checked = checked;
+                label.classList.toggle("active", checked);
+            }
             const running = v.running !== null;
+            allLabel.textContent = v.count > 0 ? `Download zip (${v.count})` : "Download zip";
             all.disabled = running || v.blocked !== null;
             cancel.hidden = !running;
-            for (const box of boxes.values()) box.disabled = running;
+            for (const { input } of boxes.values()) input.disabled = running;
+            progress.hidden = !running;
             progress.textContent = v.running ?? "";
             why.hidden = v.blocked === null || running;
             why.textContent = v.blocked ?? "";
@@ -85,12 +106,12 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
             if (v.result.error !== null)
                 result.append(make("p", { className: "error", textContent: v.result.error }));
             else if (v.result.saved)
-                result.append(make("p", { textContent: "Saved pen-icons.zip." }));
+                result.append(make("p", { className: "saved-note", textContent: "Saved pen-icons.zip." }));
             if (v.result.failed.length > 0) {
                 const details = make("details");
                 details.append(
                     make("summary", {
-                        textContent: `${v.result.failed.length} left out (could not be fetched or drawn)`,
+                        textContent: `${v.result.failed.length} skipped`,
                     }),
                 );
                 const list = make("ul");

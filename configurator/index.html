@@ -4,57 +4,103 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="referrer" content="no-referrer" />
-        <title>Pen Icons configurator</title>
+        <title>Pen Icons</title>
         <link rel="icon" href="data:," />
         <link rel="stylesheet" href="./styles.css" />
     </head>
     <body>
         <div id="top">
             <header>
-                <h1>Pen Icons</h1>
-                <span class="sub">configurator</span>
+                <div class="brand">
+                    <span class="brand-mark" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12.5 2.5L13.5 3.5L9.5 11.5L3 13L4.5 6.5Z" />
+                            <path d="M3 13L7.5 8.5" />
+                            <circle cx="8.2" cy="7.8" r="0.9" fill="currentColor" stroke="none" />
+                        </svg>
+                    </span>
+                    <h1>Pen Icons</h1>
+                </div>
                 <span class="spacer"></span>
-                <button id="scheme" type="button"></button>
+                <button
+                    id="side-toggle"
+                    type="button"
+                    class="mobile-only ghost-btn"
+                    aria-expanded="false"
+                    aria-controls="side"
+                >
+                    Tune
+                </button>
+                <div id="scheme-group" class="segmented" role="group" aria-label="Color theme"></div>
             </header>
             <div id="notice" role="status" hidden></div>
             <div id="changed" role="alert" hidden>
-                The config file changed since this draft started.
-                <button id="load-file" type="button">Load from file</button>
-                <button id="keep-draft" type="button">Keep my draft</button>
+                <span>Config file changed on disk.</span>
+                <div class="banner-actions">
+                    <button id="load-file" type="button" class="small-btn">Load file</button>
+                    <button id="keep-draft" type="button" class="small-btn ghost-btn">Keep draft</button>
+                </div>
             </div>
         </div>
         <div id="layout">
-            <aside id="side">
-                <div id="panel" class="box" aria-label="Settings"></div>
-                <div id="stray" class="box" role="alert" hidden></div>
-                <div id="outputs" class="box"></div>
-                <div id="save-box" class="box" hidden></div>
+            <aside id="side" aria-label="Style and export">
+                <div class="side-mobile-head mobile-only">
+                    <h2>Tune</h2>
+                    <button id="side-close" type="button" class="icon-btn" aria-label="Close settings">
+                        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                            <path d="M4 4L12 12" />
+                            <path d="M12 4L4 12" />
+                        </svg>
+                    </button>
+                </div>
+                <div id="panel" class="rail-section" aria-label="Settings"></div>
+                <div id="stray" class="rail-alert" role="alert" hidden></div>
+                <div id="outputs" class="rail-section"></div>
+                <div id="save-box" class="rail-section" hidden></div>
             </aside>
+            <div id="side-backdrop" class="side-backdrop" hidden></div>
             <div id="work">
                 <div id="controls">
-                    <label for="set">Icons</label>
-                    <select id="set"></select>
-                    <input
-                        id="search"
-                        type="search"
-                        placeholder="Search names"
-                        aria-label="Search names"
-                    />
-                    <label for="theme">Bands</label>
-                    <select id="theme"></select>
-                    <button id="prev" type="button">Previous</button>
-                    <span id="page"></span>
-                    <button id="next" type="button">Next</button>
-                    <span id="status"></span>
-                    <button id="select-view" type="button"></button>
-                    <button id="clear-view" type="button"></button>
-                    <button id="whole-pack" type="button" hidden></button>
+                    <div class="controls-left">
+                        <div id="set-host"></div>
+                        <div class="search-wrap">
+                            <svg class="search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                                <circle cx="7" cy="7" r="4.5" />
+                                <path d="M10.5 10.5L14 14" />
+                            </svg>
+                            <input
+                                id="search"
+                                type="search"
+                                placeholder="Filter icons"
+                                aria-label="Filter icons"
+                            />
+                        </div>
+                        <span id="status" class="status-meta" aria-live="polite"></span>
+                        <div id="pager-top" class="pager-inline" hidden>
+                            <button id="prev-top" type="button" class="icon-btn" aria-label="Previous page"></button>
+                            <span id="page-top" class="page-meta"></span>
+                            <button id="next-top" type="button" class="icon-btn" aria-label="Next page"></button>
+                        </div>
+                    </div>
+                    <div class="controls-right">
+                        <div id="theme-group" class="segmented" role="group" aria-label="Preview surfaces"></div>
+                        <div class="batch-actions">
+                            <button id="whole-pack" type="button" class="chip-btn" hidden></button>
+                            <button id="select-view" type="button" class="ghost-btn"></button>
+                            <button id="clear-view" type="button" class="ghost-btn"></button>
+                        </div>
+                    </div>
                 </div>
                 <main id="grid"></main>
+                <nav id="pager" class="pager" aria-label="Icon pages" hidden>
+                    <button id="prev" type="button" class="small-btn">Previous</button>
+                    <span id="page" class="page-meta"></span>
+                    <button id="next" type="button" class="small-btn">Next</button>
+                </nav>
             </div>
-            <aside id="focus" aria-label="Enlarged icon" hidden></aside>
+            <aside id="focus" aria-label="Icon inspector" hidden></aside>
         </div>
-        <dialog id="save-dialog" aria-label="Save the config file"></dialog>
+        <dialog id="save-dialog" aria-label="Save config file"></dialog>
         <script type="module" src="./src/main.ts"></script>
     </body>
 </html>

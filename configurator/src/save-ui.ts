@@ -1,5 +1,5 @@
-// The save block under `tune` (hidden elsewhere): "Save to <file>" / "Create pen-icons.config.ts", the diff dialog
-// with its replaces warning, the outcome (saved, changed with "Reload from file", an error), and "Done".
+// The save section under `tune` (hidden elsewhere): "Save to <file>" / "Create config", the diff dialog
+// with its replaces warning, the outcome (saved, changed with "Reload file", an error), and "Done".
 
 import type { DiffLine } from "./diff.js";
 import { type Preview, REPLACES_MESSAGE } from "./save.js";
@@ -52,16 +52,16 @@ export function createSaveUi(
     hooks: SaveUiHooks,
 ): SaveUi {
     const save = make("button", { type: "button", id: "save", className: "primary" });
-    const done = make("button", { type: "button", textContent: "Done" });
-    done.title = "Stop pen-icons tune; this tab can then be closed";
+    const done = make("button", { type: "button", className: "ghost-btn", textContent: "Done" });
+    done.title = "Stop pen-icons tune so you can close this tab";
     const why = make("p", { className: "why", hidden: true });
     const outcome = make("div", { className: "outcome" });
     save.addEventListener("click", () => hooks.preview());
     done.addEventListener("click", () => hooks.done());
-    const row = make("div", { className: "field" });
+    const row = make("div", { className: "action-row" });
     row.append(save, done);
     root.replaceChildren(
-        make("h3", { className: "group", textContent: "Config file" }),
+        make("h3", { className: "section-title", textContent: "Config file" }),
         row,
         why,
         outcome,
@@ -73,10 +73,10 @@ export function createSaveUi(
     const body = make("div", { className: "diff-box" });
     const confirm = make("button", {
         type: "button",
-        textContent: "Confirm and save",
+        textContent: "Save changes",
         className: "primary",
     });
-    const cancel = make("button", { type: "button", textContent: "Cancel" });
+    const cancel = make("button", { type: "button", className: "ghost-btn", textContent: "Cancel" });
     confirm.addEventListener("click", () => {
         const p = previewed;
         dialog.close();
@@ -86,14 +86,14 @@ export function createSaveUi(
     dialog.addEventListener("close", () => {
         previewed = null;
     });
-    const buttons = make("div", { className: "field" });
-    buttons.append(confirm, cancel);
+    const buttons = make("div", { className: "dialog-actions" });
+    buttons.append(cancel, confirm);
     dialog.replaceChildren(title, warning, body, buttons);
 
     return {
         show(v) {
             const finished = v.outcome.kind === "done";
-            save.textContent = v.file === null ? "Create pen-icons.config.ts" : `Save to ${v.file}`;
+            save.textContent = v.file === null ? "Create config" : `Save to ${v.file}`;
             save.disabled = finished || v.blocked !== null || v.outcome.kind === "busy";
             done.disabled = finished;
             why.hidden = v.blocked === null || finished;
@@ -103,28 +103,28 @@ export function createSaveUi(
             const line = (text: string, className = ""): HTMLElement =>
                 make("p", { className, textContent: text });
             const reload = (): HTMLButtonElement => {
-                const b = make("button", { type: "button", textContent: "Reload from file" });
+                const b = make("button", {
+                    type: "button",
+                    className: "small-btn",
+                    textContent: "Reload file",
+                });
                 b.addEventListener("click", () => hooks.reload());
                 return b;
             };
             switch (o.kind) {
                 case "busy":
-                    outcome.append(line(o.text));
+                    outcome.append(line(o.text, "muted"));
                     break;
                 case "saved":
                     outcome.append(
-                        line(`Saved ${o.path}.`),
-                        ...(o.backup === null
-                            ? []
-                            : [line(`The previous file is kept as ${o.backup}.`)]),
+                        line(`Saved ${o.path}.`, "saved-note"),
+                        ...(o.backup === null ? [] : [line(`Backup: ${o.backup}`, "muted")]),
                     );
                     break;
                 case "saved-unread":
                     outcome.append(
-                        line(`Saved ${o.path}; reload to keep editing.`),
-                        ...(o.backup === null
-                            ? []
-                            : [line(`The previous file is kept as ${o.backup}.`)]),
+                        line(`Saved ${o.path}. Reload to continue editing.`),
+                        ...(o.backup === null ? [] : [line(`Backup: ${o.backup}`, "muted")]),
                         reload(),
                     );
                     break;
@@ -135,9 +135,7 @@ export function createSaveUi(
                     outcome.append(line(o.message, "error"));
                     break;
                 case "done":
-                    outcome.append(
-                        line("Done: pen-icons tune has stopped. You can close this tab."),
-                    );
+                    outcome.append(line("Tune stopped. You can close this tab.", "muted"));
                     break;
                 case "none":
                     break;
@@ -145,8 +143,8 @@ export function createSaveUi(
         },
         open(p) {
             previewed = p;
-            title.textContent =
-                p.old === null ? "Create pen-icons.config.ts" : "Save the config file";
+            title.textContent = p.old === null ? "Create pen-icons.config.ts" : "Save config";
+            confirm.textContent = p.old === null ? "Create file" : "Save changes";
             warning.hidden = !p.replaces;
             body.replaceChildren(diffView(p.diff));
             dialog.showModal();

@@ -1,6 +1,6 @@
-// The icon area: a light and a dark band (the sheets' colours), each icon at 16, 24 and 48 px, with the compare
-// drawing beside it when compare is on. Cells are kept by key and redrawn only when their drawings changed, so a
-// reply costs one cell, not the grid.
+// The specimen sheets: light and dark proof boards (the sheets' fixed colours), each icon at 16, 24 and 48 px,
+// with the compare drawing beside it when compare is on. Cells are kept by key and redrawn only when their
+// drawings changed, so a reply costs one cell, not the grid.
 
 import { type Drawing, pickDrawing, reprefixIds } from "../../src/index.js";
 import type { Drawn } from "./draw-job.js";
@@ -11,8 +11,8 @@ import { type BudgetLevel, worstLevel } from "./stats.js";
 export const SHOWN_SIZES = [16, 24, 48];
 
 export const BANDS = [
-    { id: "light", bg: "#ffffff", ink: "#1c1c1c" },
-    { id: "dark", bg: "#17181b", ink: "#ececec" },
+    { id: "light", label: "Light", bg: "#ffffff", ink: "#1c1c1c" },
+    { id: "dark", label: "Dark", bg: "#17181b", ink: "#ececec" },
 ] as const;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -35,6 +35,13 @@ export function drawingSvg(d: Drawing | null, px: number): SVGSVGElement {
     return svg;
 }
 
+export interface GridEmpty {
+    title: string;
+    detail?: string;
+    actionLabel?: string;
+    onAction?: () => void;
+}
+
 export interface GridExtra {
     /** The main channel's latest job: older drawings are dimmed (still drawing). */
     latest?: number;
@@ -44,6 +51,8 @@ export interface GridExtra {
     compareLatest?: number;
     /** Whether an icon is in the selection; null when it cannot be selected (custom icons without a folder). */
     picked?: (icon: IconRef) => boolean | null;
+    /** Shown when `icons` is empty. */
+    empty?: GridEmpty | null;
 }
 
 /** What a cell shows now, so an unchanged cell is left alone. */
@@ -53,6 +62,7 @@ interface Shown {
     stale: boolean;
     compareStale: boolean;
     focused: boolean;
+    packNote: string | null;
 }
 
 const shown = new WeakMap<HTMLElement, Shown>();
@@ -95,14 +105,23 @@ function fillCell(cell: HTMLElement, icon: IconRef, before: Shown | undefined, n
         arts.className = "arts";
         arts.append(art(now.main, false));
         if (now.compare !== null) arts.append(art(now.compare, true));
+        const meta = document.createElement("div");
+        meta.className = "cell-meta";
         const name = document.createElement("span");
         name.className = "name";
-        name.textContent = icon.pack === "custom" ? `custom/${icon.name}` : icon.name;
+        name.textContent = icon.name;
+        meta.append(name);
+        if (now.packNote !== null) {
+            const pack = document.createElement("span");
+            pack.className = "pack-tag";
+            pack.textContent = now.packNote;
+            meta.append(pack);
+        }
         const pick = document.createElement("input");
         pick.type = "checkbox";
         pick.className = "pick";
-        pick.setAttribute("aria-label", `select ${icon.pack}/${icon.name}`);
-        cell.append(pick, arts, name);
+        pick.setAttribute("aria-label", `Select ${icon.pack}/${icon.name}`);
+        cell.append(pick, arts, meta);
     } else {
         if (before.main !== now.main)
             arts.querySelector(":scope > .art:not(.compare)")?.replaceWith(art(now.main, false));
@@ -111,6 +130,20 @@ function fillCell(cell: HTMLElement, icon: IconRef, before: Shown | undefined, n
             if (now.compare === null) old?.remove();
             else if (old === null) arts.append(art(now.compare, true));
             else old.replaceWith(art(now.compare, true));
+        }
+        if (before.packNote !== now.packNote) {
+            const meta = cell.querySelector<HTMLElement>(":scope > .cell-meta");
+            if (meta !== null) {
+                const oldTag = meta.querySelector(":scope > .pack-tag");
+                if (now.packNote === null) oldTag?.remove();
+                else if (oldTag !== null) oldTag.textContent = now.packNote;
+                else {
+                    const pack = document.createElement("span");
+                    pack.className = "pack-tag";
+                    pack.textContent = now.packNote;
+                    meta.append(pack);
+                }
+            }
         }
     }
     const level = cellLevel(now);
@@ -131,19 +164,68 @@ function marks(cell: HTMLElement, now: Shown, picked: boolean | null): void {
     cell.classList.toggle("focused", now.focused);
 }
 
-function band(root: HTMLElement, id: string): HTMLElement {
-    let el = root.querySelector<HTMLElement>(`:scope > .band.${id}`);
-    if (el === null) {
+function sheetOf(root: HTMLElement, id: string): { sheet: HTMLElement; band: HTMLElement } {
+    let sheet = root.querySelector<HTMLElement>(`:scope > .sheet.${id}`);
+    if (sheet === null) {
         const spec = BANDS.find((b) => b.id === id);
-        el = document.createElement("div");
-        el.className = `band ${id}`;
+        sheet = document.createElement("section");
+        sheet.className = `sheet ${id}`;
         if (spec !== undefined) {
-            el.style.background = spec.bg;
-            el.style.color = spec.ink;
+            sheet.style.background = spec.bg;
+            sheet.style.color = spec.ink;
         }
-        root.append(el);
+        const head = document.createElement("div");
+        head.className = "sheet-head";
+        const title = document.createElement("span");
+        title.className = "sheet-title";
+        title.textContent = spec?.label ?? id;
+        const sizes = document.createElement("span");
+        sizes.className = "sheet-sizes";
+        sizes.textContent = `${SHOWN_SIZES.join(", ")} px`;
+        head.append(title, sizes);
+
+        const bandEl = document.createElement("div");
+        bandEl.className = `band ${id}`;
+        sheet.append(head, bandEl);
+        root.append(sheet);
     }
-    return el;
+    const bandEl = sheet.querySelector<HTMLElement>(`:scope > .band.${id}`)!;
+    return { sheet, band: bandEl };
+}
+
+function renderEmpty(root: HTMLElement, empty: GridEmpty | null): void {
+    let box = root.querySelector<HTMLElement>(":scope > .empty-state");
+    if (empty === null) {
+        box?.remove();
+        return;
+    }
+    if (box === null) {
+        box = document.createElement("div");
+        box.className = "empty-state";
+        root.append(box);
+    }
+    const sig = `${empty.title}\0${empty.detail ?? ""}\0${empty.actionLabel ?? ""}`;
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.replaceChildren();
+    const h = document.createElement("p");
+    h.className = "empty-title";
+    h.textContent = empty.title;
+    box.append(h);
+    if (empty.detail) {
+        const p = document.createElement("p");
+        p.className = "empty-detail";
+        p.textContent = empty.detail;
+        box.append(p);
+    }
+    if (empty.actionLabel && empty.onAction) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "primary small-btn";
+        btn.textContent = empty.actionLabel;
+        btn.addEventListener("click", empty.onAction);
+        box.append(btn);
+    }
 }
 
 /**
@@ -157,13 +239,27 @@ export function renderGrid(
     theme: Theme,
     extra: GridExtra = {},
 ): void {
+    if (icons.length === 0) {
+        for (const b of BANDS) {
+            const s = root.querySelector<HTMLElement>(`:scope > .sheet.${b.id}`);
+            if (s !== null) s.hidden = true;
+        }
+        renderEmpty(root, extra.empty ?? { title: "No icons to show" });
+        return;
+    }
+    renderEmpty(root, null);
+
+    // show a quiet pack tag when a name repeats across packs or belongs to custom
+    const nameCounts = new Map<string, number>();
+    for (const icon of icons) nameCounts.set(icon.name, (nameCounts.get(icon.name) ?? 0) + 1);
+
     const latest = extra.latest ?? 0;
     const compare = extra.compare ?? null;
     const compareLatest = extra.compareLatest ?? 0;
     for (const b of BANDS) {
-        const el = band(root, b.id);
-        el.hidden = theme !== "both" && theme !== b.id;
-        if (el.hidden) continue;
+        const { sheet, band: el } = sheetOf(root, b.id);
+        sheet.hidden = theme !== "both" && theme !== b.id;
+        if (sheet.hidden) continue;
         el.classList.toggle("comparing", compare !== null);
         const old = new Map<string, HTMLElement>();
         for (const c of el.querySelectorAll<HTMLElement>(":scope > .cell"))
@@ -182,15 +278,23 @@ export function renderGrid(
             }
             const main = drawings.get(key);
             const other = compare === null ? null : compare.get(key);
+            const packNote =
+                icon.pack === "custom" || (nameCounts.get(icon.name) ?? 0) > 1 ? icon.pack : null;
             const now: Shown = {
                 main,
                 compare: other,
                 stale: main === undefined || main.id < latest,
                 compareStale: other !== null && (other === undefined || other.id < compareLatest),
                 focused: key === extra.focus,
+                packNote,
             };
             const before = shown.get(cell);
-            if (before === undefined || before.main !== now.main || before.compare !== now.compare)
+            if (
+                before === undefined ||
+                before.main !== now.main ||
+                before.compare !== now.compare ||
+                before.packNote !== now.packNote
+            )
                 fillCell(cell, icon, before, now);
             marks(cell, now, extra.picked?.(icon) ?? null);
             shown.set(cell, now);
