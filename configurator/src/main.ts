@@ -6,6 +6,7 @@ import type { DrawJob, Drawn } from "./draw-job.js";
 import { decodeFragment, encodeFragment } from "./fragment.js";
 import { renderGrid } from "./grid.js";
 import { jobIcons } from "./job-icons.js";
+import { createPanel } from "./panel.js";
 import { createScheduler } from "./scheduler.js";
 import { type IconRef, pageOf, viewIcons } from "./sets.js";
 import { type PageState, stateFromInitial, THEMES, type View } from "./state.js";
@@ -155,6 +156,18 @@ async function start(): Promise<void> {
         renderSoon();
     };
 
+    // ---- the settings panel
+    const panel = createPanel(el("panel"), {
+        change(payload, o) {
+            // another style: the compare column starts over
+            const view = o.styleChanged
+                ? { ...state.view, compare: { kind: "none" as const } }
+                : state.view;
+            state = { ...state, payload, view };
+            update(true);
+        },
+    });
+
     // ---- controls
     const setPicker = el<HTMLSelectElement>("set");
     const search = el<HTMLInputElement>("search");
@@ -197,6 +210,7 @@ async function start(): Promise<void> {
     };
     function update(redraw: boolean): void {
         urlWriter.set(encodeFragment(state));
+        panel.show(state.payload);
         setPicker.value = state.view.set;
         themePicker.value = state.view.theme;
         if (search.value !== state.view.filter) search.value = state.view.filter;
