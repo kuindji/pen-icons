@@ -282,4 +282,26 @@ describe("encodeFragment / decodeFragment", () => {
             expect(back.error ?? "").not.toBe("");
         }
     });
+
+    test("values that cannot be turned into text are reported, never thrown", () => {
+        const s = tuned();
+        const tune = encodeFragment(s).split("&p=")[0] ?? "";
+        const evil = { toString: null };
+        const p = (v: unknown): string => `${tune}&p=${b64url(JSON.stringify(v))}`;
+        for (const view of [
+            { ...s.view, theme: evil },
+            { ...s.view, targets: [evil] },
+            { ...s.view, set: evil },
+        ]) {
+            const back = decodeFragment(p(view), fallback());
+            expect(back.state.payload).toEqual(s.payload);
+            expect(back.state.view).toEqual(fallback().view);
+            expect(back.error ?? "").not.toBe("");
+        }
+        for (const compare of [{ kind: evil }, { kind: "style", style: evil }]) {
+            const back = decodeFragment(p({ ...s.view, compare }), fallback());
+            expect(back.state.view).toEqual({ ...s.view, compare: { kind: "none" } });
+            expect(back.error ?? "").not.toBe("");
+        }
+    });
 });

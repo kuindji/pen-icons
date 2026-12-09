@@ -42,7 +42,12 @@ export type DrawReply =
           /** Each drawing's work, as the style estimates it. */
           work: number[];
       }
-    | { id: number; channel: Channel; done: true };
+    | { id: number; channel: Channel; done: true }
+    /** The worker took the job off its queue; the scheduler may post the channel's next one. */
+    | { id: number; channel: Channel; ack: true };
+
+/** A reply that carries one icon's drawing (or its error). */
+export type Drawn = Extract<DrawReply, { key: string }>;
 
 /** The raw config a job stands for: only the defined fields, so no `sizes` key when unsized. */
 export function jobConfigInput(job: Omit<DrawJob, "id">): Record<string, unknown> {
@@ -70,7 +75,7 @@ export function jobConfig(job: Omit<DrawJob, "id">): ResolvedConfig {
 }
 
 /** What the worker sends for `job.icons[index]`: the drawing as `generate` makes it, or the error's message. */
-export function drawOne(job: DrawJob, index: number): DrawReply {
+export function drawOne(job: DrawJob, index: number): Drawn {
     const icon = job.icons[index];
     if (icon === undefined) throw new RangeError(`job ${job.id} has no icon ${index}`);
     const key = `${icon.pack}/${icon.name}`;

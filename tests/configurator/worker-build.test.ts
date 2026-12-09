@@ -45,6 +45,12 @@ async function repliesOf(
 }
 
 const isDone = (r: unknown): boolean => typeof r === "object" && r !== null && "done" in r;
+const isAck = (r: unknown): boolean => typeof r === "object" && r !== null && "ack" in r;
+/** The replies without the acks, and the acks' ids in order. */
+const split = (replies: unknown[]): { drawn: DrawReply[]; acks: number[] } => ({
+    drawn: replies.filter((r) => !isAck(r)) as DrawReply[],
+    acks: replies.filter(isAck).map((r) => (r as { id: number }).id),
+});
 
 describe("buildWorkers", () => {
     test("both workers run on their own; no pack icons or samples among the inputs", async () => {
@@ -69,14 +75,18 @@ describe("buildWorkers", () => {
         };
         const replies = await repliesOf(files.get("worker.js") ?? "", job, isDone);
         const expected: DrawReply[] = [drawOne(job, 0), drawOne(job, 1)];
-        expect(replies).toEqual([...expected, { id: 7, channel: "main", done: true }]);
+        // the job is acknowledged as it is taken, before any drawing
+        expect(replies[0]).toEqual({ id: 7, channel: "main", ack: true });
+        expect(replies.slice(1)).toEqual([...expected, { id: 7, channel: "main", done: true }]);
         // a newer job of the channel drops the older one: nothing of job 7 after job 8 starts, and only 8 is done
         const newer = { ...job, id: 8, seed: "other" };
-        const both = (await repliesOf(
+        const bothRaw = await repliesOf(
             files.get("worker.js") ?? "",
             { many: [{ ...job, icons: [...job.icons, ...job.icons] }, newer] },
             (r) => isDone(r) && (r as { id: number }).id === 8,
-        )) as DrawReply[];
+        );
+        expect(split(bothRaw).acks).toEqual([7, 8]);
+        const both = split(bothRaw).drawn;
         const firstNew = both.findIndex((r) => r.id === 8);
         expect(both.slice(firstNew).every((r) => r.id === 8)).toBe(true);
         expect(both.filter((r) => "done" in r).map((r) => r.id)).toEqual([8]);
@@ -87,11 +97,12 @@ describe("buildWorkers", () => {
         ]);
         // a cancel drops the job: the compare channel's job then still finishes
         const compare = { ...job, id: 9, channel: "compare" as const };
-        const afterCancel = (await repliesOf(
+        const cancelRaw = await repliesOf(
             files.get("worker.js") ?? "",
             { many: [job, { cancel: "main" }, compare] },
             isDone,
-        )) as DrawReply[];
+        );
+        const afterCancel = split(cancelRaw).drawn;
         expect(afterCancel.filter((r) => r.channel === "main")).toEqual([]);
         expect(afterCancel.at(-1)).toEqual({ id: 9, channel: "compare", done: true });
         expect(inputs.some((p) => p.endsWith("configurator/src/worker.ts"))).toBe(true);

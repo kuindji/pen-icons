@@ -2,12 +2,14 @@
 
 import type { IconSet, PackInfo, TuneInitial } from "../../src/index.js";
 import { getJson, getText } from "./api.js";
-import type { DrawJob } from "./draw-job.js";
+import type { DrawJob, Drawn } from "./draw-job.js";
 import { decodeFragment, encodeFragment } from "./fragment.js";
-import { type Drawn, renderGrid } from "./grid.js";
+import { renderGrid } from "./grid.js";
+import { jobIcons } from "./job-icons.js";
 import { createScheduler } from "./scheduler.js";
 import { type IconRef, pageOf, viewIcons } from "./sets.js";
 import { type PageState, stateFromInitial, THEMES, type View } from "./state.js";
+import { createUrlWriter } from "./url-writer.js";
 
 const el = <T extends HTMLElement>(id: string): T => {
     const found = document.getElementById(id);
@@ -30,31 +32,34 @@ async function start(): Promise<void> {
         getJson<IconSet[]>("api/sets"),
     ]);
     const fromFile = stateFromInitial(initial);
-    const decoded = decodeFragment(location.hash, fromFile);
-    let state: PageState = decoded.state;
-    notify(decoded.error);
+    let state: PageState = fromFile;
 
     // ---- the fragment
-    const writeFragment = (): void => {
-        const url = new URL(location.href);
-        url.hash = encodeFragment(state);
-        history.replaceState(history.state, "", url.href);
-    };
+    const urlWriter = createUrlWriter(
+        (hash) => {
+            const url = new URL(location.href);
+            url.hash = hash;
+            history.replaceState(history.state, "", url.href);
+        },
+        (fn, ms) => setTimeout(fn, ms),
+    );
+    window.addEventListener("pagehide", () => urlWriter.flush());
 
     // ---- the draft's base against the file as it is now
     const current = initial.file?.revision ?? "";
-    if (initial.canSave && state.base !== current) {
-        const box = el("changed");
-        box.hidden = false;
-        el("load-file").addEventListener("click", () => {
-            state = { ...fromFile, view: state.view };
-            box.hidden = true;
-            update(true);
-        });
-        el("keep-draft").addEventListener("click", () => {
-            box.hidden = true;
-        });
-    }
+    const changed = el("changed");
+    /** Shows the warning when this draft did not start from the file as it is now. */
+    const checkBase = (): void => {
+        changed.hidden = !(initial.canSave && state.base !== current);
+    };
+    el("load-file").addEventListener("click", () => {
+        state = { ...fromFile, view: state.view };
+        checkBase();
+        update(true);
+    });
+    el("keep-draft").addEventListener("click", () => {
+        changed.hidden = true;
+    });
 
     // ---- drawing
     const worker = new Worker("worker.js", { type: "module" });
@@ -86,7 +91,7 @@ async function start(): Promise<void> {
     worker.addEventListener("message", (e: MessageEvent) => {
         const r = scheduler.receive(e.data);
         if (r === null) return;
-        if (!("done" in r)) drawings.set(r.key, r);
+        if ("key" in r) drawings.set(r.key, r);
         renderSoon();
     });
     worker.addEventListener("error", (e) => {
@@ -131,23 +136,11 @@ async function start(): Promise<void> {
         const id = scheduler.begin("main");
         latest = id;
         renderSoon();
-        const fetched = await Promise.allSettled(wanted.map(svgOf));
-        const icons: DrawJob["icons"] = [];
-        fetched.forEach((f, i) => {
-            const icon = wanted[i];
-            if (icon === undefined) return;
-            if (f.status === "fulfilled") icons.push({ ...icon, svg: f.value });
-            else
-                drawings.set(`${icon.pack}/${icon.name}`, {
-                    id,
-                    channel: "main",
-                    key: `${icon.pack}/${icon.name}`,
-                    icon: null,
-                    error: `cannot load the icon: ${message(f.reason)}`,
-                    markup: [],
-                    work: [],
-                });
-        });
+        const got = await jobIcons(id, wanted, svgOf, (i) => i === latest);
+        // a newer view or setting began while these were fetched
+        if (got === null) return;
+        const { icons, failed } = got;
+        for (const f of failed) drawings.set(f.key, f);
         const job: Omit<DrawJob, "id"> = {
             channel: "main",
             style: state.payload.style,
@@ -203,9 +196,10 @@ async function start(): Promise<void> {
         update(redraw);
     };
     function update(redraw: boolean): void {
-        writeFragment();
+        urlWriter.set(encodeFragment(state));
         setPicker.value = state.view.set;
         themePicker.value = state.view.theme;
+        if (search.value !== state.view.filter) search.value = state.view.filter;
         if (redraw) void draw().catch((e: unknown) => notify(message(e)));
         else renderSoon();
     }
@@ -220,19 +214,31 @@ async function start(): Promise<void> {
     });
     prev.addEventListener("click", () => setView({ page: Math.max(0, state.view.page - 1) }, true));
     next.addEventListener("click", () => setView({ page: state.view.page + 1 }, true));
+    /** Takes the state in `hash` over the file's; says what could not be used. */
+    const applyFragment = (hash: string): void => {
+        urlWriter.known(hash.startsWith("#") ? hash.slice(1) : hash);
+        const decoded = decodeFragment(hash, fromFile);
+        state = decoded.state;
+        const problems = decoded.error === null ? [] : [decoded.error];
+        // a set this context does not have (an edited link, a pack not installed here) shows the selection
+        const set = state.view.set;
+        if (![...setPicker.options].some((o) => o.value === set && !o.disabled)) {
+            problems.push(
+                `The link's icon set ${JSON.stringify(set)} is not available here; showing the config's icons.`,
+            );
+            state = { ...state, view: { ...state.view, set: "selection", page: 0 } };
+        }
+        notify(problems.length === 0 ? null : problems.join(" "));
+        checkBase();
+        update(true);
+    };
     // a fragment edited by hand (or a link pasted over this page) is read again
     window.addEventListener("hashchange", () => {
         if (location.hash.slice(1) === encodeFragment(state)) return;
-        const again = decodeFragment(location.hash, fromFile);
-        state = { ...again.state, view: { ...again.state.view } };
-        notify(again.error);
-        search.value = "";
-        update(true);
+        applyFragment(location.hash);
     });
 
-    if (!setPicker.querySelector(`option[value="${CSS.escape(state.view.set)}"]`))
-        setView({ set: "selection" }, false);
-    update(true);
+    applyFragment(location.hash);
 }
 
 start().catch((e: unknown) => notify(`The configurator could not start: ${message(e)}`));

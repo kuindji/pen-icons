@@ -1,5 +1,5 @@
-// The drawing worker: answers each job icon by icon (yielding between icons), then `done`; drops a job as soon as a
-// newer job, or a cancel, of the same channel arrives.
+// The drawing worker: acknowledges each job as it takes it, answers it icon by icon (yielding between icons), then
+// `done`; drops a job as soon as a newer job, or a cancel, of the same channel arrives.
 
 import { CHANNELS, type Channel, type DrawJob, drawOne } from "./draw-job.js";
 
@@ -41,6 +41,8 @@ scope.addEventListener("message", (e: MessageEvent) => {
     }
     if (!isJob(msg)) return;
     const job = m as DrawJob;
+    // taken: the page may post this channel's next job
+    scope.postMessage({ id: job.id, channel: job.channel, ack: true });
     latest.set(job.channel, job.id);
     void run(job);
 });

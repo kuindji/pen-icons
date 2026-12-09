@@ -2,12 +2,9 @@
 // key and redrawn only when their drawing changed, so a reply costs one cell, not the grid.
 
 import { pickDrawing, reprefixIds } from "../../src/index.js";
-import type { DrawReply } from "./draw-job.js";
+import type { Drawn } from "./draw-job.js";
 import type { IconRef } from "./sets.js";
 import type { Theme } from "./state.js";
-
-/** A drawing reply (not `done`). */
-export type Drawn = Exclude<DrawReply, { done: true }>;
 
 export const SHOWN_SIZES = [16, 24, 48];
 

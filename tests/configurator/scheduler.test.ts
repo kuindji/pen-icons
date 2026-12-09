@@ -40,6 +40,8 @@ const drawing = (id: number, channel: Channel = "main"): DrawReply => ({
     work: [],
 });
 const done = (id: number, channel: Channel = "main"): DrawReply => ({ id, channel, done: true });
+const ack = (id: number, channel: Channel = "main"): DrawReply => ({ id, channel, ack: true });
+const seeds = (posted: Msg[]): string[] => posted.map((m) => ("seed" in m ? m.seed : "cancel"));
 
 describe("createScheduler", () => {
     test("three sends in one frame post once: the last", () => {
@@ -141,5 +143,45 @@ describe("createScheduler", () => {
         expect(s.busy("main")).toBe(true);
         expect(s.receive(done(b))).toEqual(done(b));
         expect(s.busy("main")).toBe(false);
+    });
+
+    test("one job per channel waits in the worker: newer ones wait for its ack, and only the newest is posted", () => {
+        const { s, posted, frame } = setUp();
+        s.send(s.begin("main"), body("main", "a"));
+        frame();
+        expect(seeds(posted)).toEqual(["a"]);
+        const a = (posted[0] as DrawJob).id;
+        // the worker is busy drawing: frames pass, nothing more is posted
+        s.send(s.begin("main"), body("main", "b"));
+        frame();
+        s.send(s.begin("main"), body("main", "c"));
+        frame();
+        frame();
+        expect(seeds(posted)).toEqual(["a"]);
+        // the compare channel is not held up by main
+        s.send(s.begin("compare"), body("compare", "x"));
+        frame();
+        expect(seeds(posted)).toEqual(["a", "x"]);
+        // the ack is for the scheduler, not the page; the newest waiting job goes next
+        expect(s.receive(ack(a))).toBeNull();
+        frame();
+        expect(seeds(posted)).toEqual(["a", "x", "c"]);
+        // an old ack frees nothing
+        s.send(s.begin("main"), body("main", "d"));
+        expect(s.receive(ack(a))).toBeNull();
+        frame();
+        expect(seeds(posted)).toEqual(["a", "x", "c"]);
+    });
+
+    test("a queued job is dropped as soon as a newer id begins, before its frame", () => {
+        const { s, posted, frame } = setUp();
+        const a = s.begin("main");
+        s.send(a, body("main", "a"));
+        const b = s.begin("main");
+        frame();
+        expect(posted).toEqual([]);
+        expect(s.send(b, body("main", "b"))).toBe(true);
+        frame();
+        expect(seeds(posted)).toEqual(["b"]);
     });
 });

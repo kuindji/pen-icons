@@ -56,12 +56,24 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 class ViewError extends Error {}
 
+/** A value from the link, for a message: JSON, short; never throws (the link may hold anything). */
+function show(v: unknown): string {
+    let text: string | undefined;
+    try {
+        text = JSON.stringify(v);
+    } catch {
+        text = undefined;
+    }
+    if (text === undefined) return "a value that is not JSON";
+    return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+}
+
 function targetsOf(raw: unknown): Target[] {
     if (!Array.isArray(raw)) throw new ViewError("targets must be a list");
     const out: Target[] = [];
     for (const t of raw) {
         const target = TARGETS.find((k) => k === t);
-        if (target === undefined) throw new ViewError(`unknown download target ${String(t)}`);
+        if (target === undefined) throw new ViewError(`unknown download target ${show(t)}`);
         if (!out.includes(target)) out.push(target);
     }
     return TARGETS.filter((t) => out.includes(t));
@@ -77,7 +89,7 @@ function compareOf(raw: unknown, style: string): Compare {
             return { kind: "defaults" };
         case "style": {
             const name = STYLE_NAMES.find((n) => n === raw.style);
-            if (name === undefined) throw new ViewError(`unknown style ${String(raw.style)}`);
+            if (name === undefined) throw new ViewError(`unknown style ${show(raw.style)}`);
             return { kind: "style", style: name };
         }
         case "pinned":
@@ -87,7 +99,7 @@ function compareOf(raw: unknown, style: string): Compare {
                 throw new ViewError(`the pinned settings do not fit ${style}: ${message(e)}`);
             }
         default:
-            throw new ViewError(`unknown compare ${String(raw.kind)}`);
+            throw new ViewError(`unknown compare ${show(raw.kind)}`);
     }
 }
 
@@ -97,23 +109,22 @@ function viewOf(p: string, style: string): { view: View; problem: string | null 
     try {
         raw = JSON.parse(fromBase64Url(p));
     } catch {
-        throw new ViewError("is not base64url of JSON");
+        throw new ViewError("it is not base64url of JSON");
     }
-    if (!isRecord(raw)) throw new ViewError("is not an object");
+    if (!isRecord(raw)) throw new ViewError("it is not an object");
     const { set, focus, theme } = raw;
     if (typeof set !== "string") throw new ViewError("set must be a string");
     if (focus !== null && typeof focus !== "string")
         throw new ViewError("focus must be a string or null");
     const t = THEMES.find((k) => k === theme);
-    if (t === undefined) throw new ViewError(`unknown theme ${String(theme)}`);
+    if (t === undefined) throw new ViewError(`unknown theme ${show(theme)}`);
     const targets = targetsOf(raw.targets);
     let compare: Compare = { kind: "none" };
     let problem: string | null = null;
     try {
         compare = compareOf(raw.compare, style);
     } catch (e) {
-        if (!(e instanceof ViewError)) throw e;
-        problem = `The compare column was reset: ${e.message}.`;
+        problem = `The compare column was reset: ${message(e)}.`;
     }
     return {
         view: { set, filter: "", page: 0, compare, focus, targets, theme: t },
@@ -151,8 +162,9 @@ export function decodeFragment(
             view = got.view;
             if (got.problem !== null) problems.push(got.problem);
         } catch (e) {
-            if (!(e instanceof ViewError)) throw e;
-            problems.push(`The link's view ${e.message}; showing the default view.`);
+            problems.push(
+                `The link's view could not be used (${message(e)}); showing the default view.`,
+            );
         }
     }
     let base: string | null = null;
