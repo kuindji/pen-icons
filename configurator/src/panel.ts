@@ -8,6 +8,7 @@ import {
     type StyleName,
     type TunePayload,
 } from "../../src/index.js";
+import type { Compare } from "./state.js";
 import {
     type Control,
     clampValue,
@@ -22,11 +23,13 @@ import {
 export interface PanelHooks {
     /** A new payload from the panel; `styleChanged` when the style itself changed. */
     change(payload: TunePayload, o: { styleChanged: boolean }): void;
+    /** A new compare column. */
+    compare(c: Compare): void;
 }
 
 export interface Panel {
-    /** Puts `payload`'s values into the controls (a field being typed in is left alone). */
-    show(payload: TunePayload): void;
+    /** Puts `payload`'s values and the compare into the controls (a field being typed in is left alone). */
+    show(payload: TunePayload, compare: Compare): void;
 }
 
 interface Row {
@@ -69,6 +72,10 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
     });
     const sizesError = make("span", { className: "field-error", hidden: true });
     const reset = make("button", { type: "button", textContent: "reset to defaults" });
+    const compareSelect = make("select", { id: "compare" });
+    const pin = make("button", { type: "button", textContent: "pin current" });
+    pin.title = "Keep these settings in the compare column while tuning on";
+    let pinned: Compare | null = null;
 
     const field = (label: string, ...children: HTMLElement[]): HTMLElement => {
         const box = make("div", { className: "field" });
@@ -82,6 +89,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
         field("Seed", seed, reroll),
         field("Sizes", sizes, sizesError),
         reset,
+        field("Compare", compareSelect, pin),
     );
 
     const emit = (next: TunePayload, styleChanged = false): void => {
@@ -161,14 +169,44 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
         if (sizesText(parsed.sizes) !== sizesText(payload.sizes))
             emit(withSizes(payload, parsed.sizes));
     });
+    compareSelect.addEventListener("change", () => {
+        const v = compareSelect.value;
+        if (v === "none" || v === "defaults") hooks.compare({ kind: v });
+        else if (v === "pinned" && pinned !== null) hooks.compare(pinned);
+        else {
+            const style = STYLE_NAMES.find((n) => `style:${n}` === v);
+            if (style !== undefined) hooks.compare({ kind: "style", style });
+        }
+    });
+    pin.addEventListener("click", () => {
+        if (payload !== null) hooks.compare({ kind: "pinned", settings: payload.settings });
+    });
+    /** The compare options for `style`: off, its defaults, the pin when there is one, each other style. */
+    const compareOptions = (style: StyleName, compare: Compare): void => {
+        pinned = compare.kind === "pinned" ? compare : null;
+        const options = [
+            make("option", { value: "none", textContent: "off" }),
+            make("option", { value: "defaults", textContent: `${style} defaults` }),
+        ];
+        if (pinned !== null)
+            options.push(make("option", { value: "pinned", textContent: "pinned settings" }));
+        for (const name of STYLE_NAMES)
+            if (name !== style)
+                options.push(
+                    make("option", { value: `style:${name}`, textContent: `${name} defaults` }),
+                );
+        compareSelect.replaceChildren(...options);
+        compareSelect.value = compare.kind === "style" ? `style:${compare.style}` : compare.kind;
+    };
     reset.addEventListener("click", () => {
         if (payload !== null)
             emit({ ...payload, settings: resolveStyle(payload.style, undefined).settings });
     });
 
     return {
-        show(p) {
+        show(p, compare) {
             payload = p;
+            compareOptions(p.style, compare);
             if (builtFor !== p.style) build(p.style);
             styleSelect.value = p.style;
             for (const { control, slider, number } of rows) {

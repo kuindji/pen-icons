@@ -1,15 +1,17 @@
 // The page: loads the context, keeps its state in the fragment, and draws the viewed icons through the worker.
 
-import type { IconSet, PackInfo, TuneInitial } from "../../src/index.js";
+import { canonicalJson, type IconSet, type PackInfo, type TuneInitial } from "../../src/index.js";
 import { getJson, getText } from "./api.js";
 import type { DrawJob, Drawn } from "./draw-job.js";
+import { renderFocus } from "./focus.js";
 import { decodeFragment, encodeFragment } from "./fragment.js";
 import { renderGrid } from "./grid.js";
 import { jobIcons } from "./job-icons.js";
 import { createPanel } from "./panel.js";
 import { createScheduler } from "./scheduler.js";
 import { type IconRef, pageOf, viewIcons } from "./sets.js";
-import { type PageState, stateFromInitial, THEMES, type View } from "./state.js";
+import { type Compare, type PageState, stateFromInitial, THEMES, type View } from "./state.js";
+import { compareJob } from "./stats.js";
 import { createUrlWriter } from "./url-writer.js";
 
 const el = <T extends HTMLElement>(id: string): T => {
@@ -69,18 +71,65 @@ async function start(): Promise<void> {
         (fn) => requestAnimationFrame(() => fn()),
     );
     const drawings = new Map<string, Drawn>();
+    /** The compare column's drawings, by key; empty when compare is off. */
+    const compared = new Map<string, Drawn>();
     const svgs = new Map<string, Promise<string>>();
     let latest = 0;
+    let compareLatest = 0;
+    /** The compare job last sent: its id and what it drew, so an unchanged compare is not drawn again. */
+    let compareSent: { id: number; sig: string } | null = null;
+    let comparing = false;
     let shown: IconRef[] = [];
     let total = 0;
     let framed = false;
     const grid = el("grid");
     const status = el("status");
+    const focusBox = el("focus");
+
+    const compareLabel = (c: Compare): string => {
+        switch (c.kind) {
+            case "none":
+                return "";
+            case "defaults":
+                return `${state.payload.style} defaults`;
+            case "style":
+                return `${c.style} defaults`;
+            case "pinned":
+                return "pinned settings";
+        }
+    };
+    const closeFocus = (): void => setView({ focus: null }, false);
 
     const render = (): void => {
         framed = false;
-        renderGrid(grid, shown, drawings, state.view.theme, latest, state.view.focus);
-        const busy = scheduler.busy("main");
+        renderGrid(grid, shown, drawings, state.view.theme, {
+            latest,
+            focus: state.view.focus,
+            compare: comparing ? compared : null,
+            compareLatest,
+        });
+        const key = state.view.focus;
+        const main = key === null ? undefined : drawings.get(key);
+        const other = key === null ? undefined : compared.get(key);
+        renderFocus(
+            focusBox,
+            key === null
+                ? null
+                : {
+                      key,
+                      main,
+                      mainStale: main === undefined || main.id < latest,
+                      compare: comparing
+                          ? {
+                                label: compareLabel(state.view.compare),
+                                reply: other,
+                                stale: other === undefined || other.id < compareLatest,
+                            }
+                          : null,
+                  },
+            closeFocus,
+        );
+        const busy = scheduler.busy("main") || scheduler.busy("compare");
         status.textContent = busy ? "drawing…" : `${total} icon${total === 1 ? "" : "s"}`;
     };
     const renderSoon = (): void => {
@@ -92,7 +141,7 @@ async function start(): Promise<void> {
     worker.addEventListener("message", (e: MessageEvent) => {
         const r = scheduler.receive(e.data);
         if (r === null) return;
-        if ("key" in r) drawings.set(r.key, r);
+        if ("key" in r) (r.channel === "main" ? drawings : compared).set(r.key, r);
         renderSoon();
     });
     worker.addEventListener("error", (e) => {
@@ -119,8 +168,11 @@ async function start(): Promise<void> {
         return at < 0 || pack === undefined ? null : { pack: pack.id, name: key.slice(at + 1) };
     };
 
-    /** Draws what the view shows (and the focused icon), as one main-channel job. */
-    const draw = async (): Promise<void> => {
+    /**
+     * Draws what the view shows (and the focused icon): one main-channel job (unless `which` is "compare"), and the
+     * compare column's job when compare is on and what it would draw changed.
+     */
+    const draw = async (which: "all" | "compare"): Promise<void> => {
         const all = viewIcons(state.view, state.payload.icons, state.custom, sets, packs);
         const page = pageOf(all, state.view.page);
         if (page.page !== state.view.page)
@@ -132,16 +184,39 @@ async function start(): Promise<void> {
         if (focus !== null && !wanted.some((i) => i.pack === focus.pack && i.name === focus.name))
             wanted.push(focus);
         const keys = new Set(wanted.map((i) => `${i.pack}/${i.name}`));
-        for (const key of drawings.keys()) if (!keys.has(key)) drawings.delete(key);
+        for (const map of [drawings, compared])
+            for (const key of map.keys()) if (!keys.has(key)) map.delete(key);
         pager(page.more);
-        const id = scheduler.begin("main");
-        latest = id;
+        const id = which === "all" ? scheduler.begin("main") : null;
+        if (id !== null) latest = id;
+        // the compare column: off, unchanged (its last job stands), or a new job
+        const compare = state.view.compare;
+        let cid: number | null = null;
+        let sig = "";
+        if (compare.kind === "none") {
+            if (comparing) scheduler.cancel("compare");
+            comparing = false;
+            compared.clear();
+            compareSent = null;
+        } else {
+            comparing = true;
+            sig = canonicalJson({
+                compare,
+                style: state.payload.style,
+                seed: state.payload.seed,
+                sizes: state.payload.sizes ?? null,
+                keys: [...keys],
+            });
+            if (compareSent?.sig !== sig || compareSent.id !== compareLatest) {
+                cid = scheduler.begin("compare");
+                compareLatest = cid;
+            }
+        }
         renderSoon();
-        const got = await jobIcons(id, wanted, svgOf, (i) => i === latest);
-        // a newer view or setting began while these were fetched
+        if (id === null && cid === null) return;
+        const got = await jobIcons(id ?? cid ?? 0, wanted, svgOf, () => true);
         if (got === null) return;
         const { icons, failed } = got;
-        for (const f of failed) drawings.set(f.key, f);
         const job: Omit<DrawJob, "id"> = {
             channel: "main",
             style: state.payload.style,
@@ -152,7 +227,16 @@ async function start(): Promise<void> {
             icons,
         };
         if (state.payload.sizes !== undefined) job.sizes = state.payload.sizes;
-        scheduler.send(id, job);
+        // each only while still its channel's latest (a newer view or setting began while these were fetched)
+        if (id !== null && id === latest) {
+            for (const f of failed) drawings.set(f.key, { ...f, id });
+            scheduler.send(id, job);
+        }
+        const other = compareJob(job, compare);
+        if (cid !== null && cid === compareLatest && other !== null) {
+            for (const f of failed) compared.set(f.key, { ...f, id: cid, channel: "compare" });
+            if (scheduler.send(cid, other)) compareSent = { id: cid, sig };
+        }
         renderSoon();
     };
 
@@ -165,6 +249,9 @@ async function start(): Promise<void> {
                 : state.view;
             state = { ...state, payload, view };
             update(true);
+        },
+        compare(c) {
+            setView({ compare: c }, "compare");
         },
     });
 
@@ -204,17 +291,21 @@ async function start(): Promise<void> {
     }
 
     /** Applies a view change: the set or filter going back to page 0 is the caller's. */
-    const setView = (change: Partial<View>, redraw: boolean): void => {
+    const setView = (change: Partial<View>, redraw: boolean | "compare"): void => {
         state = { ...state, view: { ...state.view, ...change } };
         update(redraw);
     };
-    function update(redraw: boolean): void {
+    /** Writes the fragment, shows the state in the controls, and redraws: everything, the compare column, or nothing. */
+    function update(redraw: boolean | "compare"): void {
         urlWriter.set(encodeFragment(state));
-        panel.show(state.payload);
+        panel.show(state.payload, state.view.compare);
         setPicker.value = state.view.set;
         themePicker.value = state.view.theme;
         if (search.value !== state.view.filter) search.value = state.view.filter;
-        if (redraw) void draw().catch((e: unknown) => notify(message(e)));
+        if (redraw !== false)
+            void draw(redraw === true ? "all" : "compare").catch((e: unknown) =>
+                notify(message(e)),
+            );
         else renderSoon();
     }
 
@@ -246,6 +337,22 @@ async function start(): Promise<void> {
         checkBase();
         update(true);
     };
+    // ---- focus: a cell clicked (or Enter on it) opens it enlarged; Escape closes it
+    const openFocus = (target: EventTarget | null): void => {
+        const cell = target instanceof Element ? target.closest<HTMLElement>(".cell") : null;
+        const key = cell?.dataset.key;
+        if (key === undefined || key === state.view.focus) return;
+        // drawn already when it is in view; otherwise it is fetched and drawn
+        setView({ focus: key }, !drawings.has(key));
+    };
+    grid.addEventListener("click", (e) => openFocus(e.target));
+    grid.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") openFocus(e.target);
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.view.focus !== null) closeFocus();
+    });
+
     // a fragment edited by hand (or a link pasted over this page) is read again
     window.addEventListener("hashchange", () => {
         if (location.hash.slice(1) === encodeFragment(state)) return;

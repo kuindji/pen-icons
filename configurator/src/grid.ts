@@ -1,10 +1,12 @@
-// The icon area: a light and a dark band (the sheets' colours), each icon at 16, 24 and 48 px. Cells are kept by
-// key and redrawn only when their drawing changed, so a reply costs one cell, not the grid.
+// The icon area: a light and a dark band (the sheets' colours), each icon at 16, 24 and 48 px, with the compare
+// drawing beside it when compare is on. Cells are kept by key and redrawn only when their drawings changed, so a
+// reply costs one cell, not the grid.
 
-import { pickDrawing, reprefixIds } from "../../src/index.js";
+import { type Drawing, pickDrawing, reprefixIds } from "../../src/index.js";
 import type { Drawn } from "./draw-job.js";
 import type { IconRef } from "./sets.js";
 import type { Theme } from "./state.js";
+import { worstLevel } from "./stats.js";
 
 export const SHOWN_SIZES = [16, 24, 48];
 
@@ -18,51 +20,78 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /** Every copy of a drawing on the page gets its own id prefix from here. */
 let serial = 0;
 
+/** `d` as an SVG element `px` wide, with ids no other copy on the page has. */
+export function drawingSvg(d: Drawing | null, px: number): SVGSVGElement {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", String(px));
+    svg.setAttribute("height", String(px));
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    if (d !== null) {
+        serial += 1;
+        // the core's own markup (numbers and validated ids), each copy re-prefixed
+        svg.innerHTML = reprefixIds(d.body, d.idPrefix, `g${serial}`);
+    }
+    return svg;
+}
+
+export interface GridExtra {
+    /** The main channel's latest job: older drawings are dimmed (still drawing). */
+    latest?: number;
+    focus?: string | null;
+    /** The compare column's drawings; null when compare is off. */
+    compare?: Map<string, Drawn> | null;
+    compareLatest?: number;
+}
+
 /** What a cell shows now, so an unchanged cell is left alone. */
 interface Shown {
-    reply: Drawn | undefined;
+    main: Drawn | undefined;
+    compare: Drawn | undefined | null;
     stale: boolean;
+    compareStale: boolean;
     focused: boolean;
 }
 
 const shown = new WeakMap<HTMLElement, Shown>();
 
-function art(reply: Drawn | undefined): HTMLElement {
+function art(reply: Drawn | undefined, compare: boolean): HTMLElement {
     const box = document.createElement("div");
-    box.className = "art";
-    for (const size of SHOWN_SIZES) {
-        const svg = document.createElementNS(SVG_NS, "svg");
-        svg.setAttribute("width", String(size));
-        svg.setAttribute("height", String(size));
-        svg.setAttribute("viewBox", "0 0 24 24");
-        svg.setAttribute("aria-hidden", "true");
-        if (reply?.icon != null) {
-            const d = pickDrawing(reply.icon, size);
-            serial += 1;
-            // the core's own markup; each copy its own ids, so no two on the page repeat
-            svg.innerHTML = reprefixIds(d.body, d.idPrefix, `g${serial}`);
-        }
-        box.append(svg);
+    box.className = compare ? "art compare" : "art";
+    if (reply?.error != null) {
+        const p = document.createElement("p");
+        p.className = "error";
+        p.textContent = reply.error;
+        box.append(p);
+        return box;
     }
+    const icon = reply?.icon ?? null;
+    for (const size of SHOWN_SIZES)
+        box.append(drawingSvg(icon === null ? null : pickDrawing(icon, size), size));
     return box;
 }
 
 function fillCell(cell: HTMLElement, icon: IconRef, now: Shown): void {
     cell.replaceChildren();
-    cell.classList.toggle("stale", now.stale);
-    cell.classList.toggle("focused", now.focused);
-    const error = now.reply?.error ?? null;
-    cell.classList.toggle("failed", error !== null);
-    if (error !== null) {
-        const p = document.createElement("p");
-        p.className = "error";
-        p.textContent = error;
-        cell.append(p);
-    } else cell.append(art(now.reply));
+    const level = now.main === undefined ? "ok" : worstLevel(now.main);
+    cell.classList.toggle("level-high", level === "high");
+    cell.classList.toggle("level-over", level === "over");
+    cell.classList.toggle("failed", now.main?.error != null);
+    const arts = document.createElement("div");
+    arts.className = "arts";
+    arts.append(art(now.main, false));
+    if (now.compare !== null) arts.append(art(now.compare, true));
+    cell.append(arts);
     const name = document.createElement("span");
     name.className = "name";
     name.textContent = icon.pack === "custom" ? `custom/${icon.name}` : icon.name;
     cell.append(name);
+}
+
+function marks(cell: HTMLElement, now: Shown): void {
+    cell.classList.toggle("stale", now.stale);
+    cell.classList.toggle("compare-stale", now.compareStale);
+    cell.classList.toggle("focused", now.focused);
 }
 
 function band(root: HTMLElement, id: string): HTMLElement {
@@ -81,21 +110,24 @@ function band(root: HTMLElement, id: string): HTMLElement {
 }
 
 /**
- * Shows `icons` in the bands `theme` asks for. A cell whose drawing is older than job `latest` is dimmed (still
- * drawing); an error shows its message; `focus` marks a cell.
+ * Shows `icons` in the bands `theme` asks for. A cell whose drawing is older than its channel's latest job is
+ * dimmed (still drawing); an error shows its message; a drawing near or over a budget marks the cell.
  */
 export function renderGrid(
     root: HTMLElement,
     icons: IconRef[],
     drawings: Map<string, Drawn>,
     theme: Theme,
-    latest = 0,
-    focus: string | null = null,
+    extra: GridExtra = {},
 ): void {
+    const latest = extra.latest ?? 0;
+    const compare = extra.compare ?? null;
+    const compareLatest = extra.compareLatest ?? 0;
     for (const b of BANDS) {
         const el = band(root, b.id);
         el.hidden = theme !== "both" && theme !== b.id;
         if (el.hidden) continue;
+        el.classList.toggle("comparing", compare !== null);
         const old = new Map<string, HTMLElement>();
         for (const c of el.querySelectorAll<HTMLElement>(":scope > .cell"))
             if (c.dataset.key !== undefined) old.set(c.dataset.key, c);
@@ -109,27 +141,22 @@ export function renderGrid(
                 cell.className = "cell";
                 cell.dataset.key = key;
                 cell.title = key;
+                cell.tabIndex = 0;
             }
-            const reply = drawings.get(key);
+            const main = drawings.get(key);
+            const other = compare === null ? null : compare.get(key);
             const now: Shown = {
-                reply,
-                stale: reply === undefined || reply.id < latest,
-                focused: key === focus,
+                main,
+                compare: other,
+                stale: main === undefined || main.id < latest,
+                compareStale: other !== null && (other === undefined || other.id < compareLatest),
+                focused: key === extra.focus,
             };
             const before = shown.get(cell);
-            if (
-                before === undefined ||
-                before.reply !== now.reply ||
-                before.stale !== now.stale ||
-                before.focused !== now.focused
-            ) {
-                if (before?.reply !== now.reply || before === undefined) fillCell(cell, icon, now);
-                else {
-                    cell.classList.toggle("stale", now.stale);
-                    cell.classList.toggle("focused", now.focused);
-                }
-                shown.set(cell, now);
-            }
+            if (before === undefined || before.main !== now.main || before.compare !== now.compare)
+                fillCell(cell, icon, now);
+            marks(cell, now);
+            shown.set(cell, now);
             cells.push(cell);
         }
         // in order; replaceChildren keeps the reused cells' contents
