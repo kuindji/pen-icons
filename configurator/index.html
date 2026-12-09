@@ -209,6 +209,23 @@
                 left: 4px;
                 margin: 0;
             }
+            #outputs {
+                padding: 0 16px 16px;
+            }
+            #outputs fieldset {
+                border: none;
+                padding: 0;
+                margin: 4px 0;
+                font-size: 12px;
+            }
+            #outputs .why,
+            #outputs .result {
+                font-size: 12px;
+            }
+            .save-svg {
+                align-self: flex-start;
+                margin-top: 4px;
+            }
             .band[hidden] {
                 display: none;
             }
@@ -276,6 +293,7 @@
             <aside id="side">
                 <div id="panel" aria-label="Settings"></div>
                 <div id="stray" role="alert" hidden></div>
+                <div id="outputs"></div>
             </aside>
             <main id="grid"></main>
             <aside id="focus" aria-label="Enlarged icon" hidden></aside>

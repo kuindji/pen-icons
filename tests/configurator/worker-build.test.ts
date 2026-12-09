@@ -3,8 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildWorkers } from "../../configurator/build-worker.js";
+import { type BundleRequest, runBundle } from "../../configurator/src/bundle.js";
 import { type DrawJob, type DrawReply, drawOne } from "../../configurator/src/draw-job.js";
 import { fixtureSvg } from "../../scripts/fixture.js";
+import { readZip } from "./read-zip.js";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -56,7 +58,25 @@ describe("buildWorkers", () => {
     test("both workers run on their own; no pack icons or samples among the inputs", async () => {
         const { files, inputs } = await buildWorkers({ minify: false });
         expect([...files.keys()].sort()).toEqual(["bundle-worker.js", "worker.js"]);
-        expect(await repliesOf(files.get("bundle-worker.js") ?? "", {})).toEqual([{ ok: true }]);
+        // the download worker: progress per icon, then a zip of generate's files
+        const request: BundleRequest = {
+            id: 3,
+            config: { seed: "fixture", sizes: [16, 24], out: { targets: ["svg"] } },
+            packs: [],
+            generator: "pen-icons@9.9.9",
+            icons: [{ pack: "lucide", name: "bell", svg: fixtureSvg("lucide", "bell") }],
+        };
+        const bundled = await repliesOf(
+            files.get("bundle-worker.js") ?? "",
+            request,
+            (r) => typeof r === "object" && r !== null && ("zip" in r || "error" in r),
+        );
+        expect(bundled[0]).toEqual({ id: 3, progress: 1, total: 1 });
+        const zipped = bundled[1] as { id: number; zip: Uint8Array; failed: unknown[] };
+        const direct = await runBundle(request, () => {});
+        if (!("zip" in direct)) throw new Error("no zip");
+        expect(zipped.failed).toEqual([]);
+        expect([...readZip(zipped.zip)]).toEqual([...readZip(direct.zip)]);
         // the drawing worker draws each icon as drawOne does, then says done
         const job: DrawJob = {
             id: 7,

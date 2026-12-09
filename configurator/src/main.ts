@@ -2,11 +2,14 @@
 
 import { canonicalJson, type IconSet, type PackInfo, type TuneInitial } from "../../src/index.js";
 import { getJson, getText } from "./api.js";
+import { type BundleReply, configDownload, iconFile, type PackMeta, pageConfig } from "./bundle.js";
+import { type DownloadResult, downloadAll } from "./download.js";
 import type { DrawJob, Drawn } from "./draw-job.js";
 import { renderFocus } from "./focus.js";
 import { decodeFragment, encodeFragment } from "./fragment.js";
 import { renderGrid } from "./grid.js";
 import { jobIcons } from "./job-icons.js";
+import { createOutputsPanel } from "./outputs-panel.js";
 import { createPanel } from "./panel.js";
 import { createCompareTrack } from "./compare-track.js";
 import { createScheduler } from "./scheduler.js";
@@ -153,6 +156,10 @@ async function start(): Promise<void> {
                           : null,
                   },
             closeFocus,
+            (icon, size) => {
+                const file = iconFile(icon, size);
+                saveFile(file.name, file.text, "image/svg+xml");
+            },
         );
         const busy = scheduler.busy("main") || scheduler.busy("compare");
         status.textContent = busy ? "drawing…" : `${total} icon${total === 1 ? "" : "s"}`;
@@ -348,6 +355,117 @@ async function start(): Promise<void> {
         }
     };
 
+    // ---- downloads (their own worker, one per download, so drawing goes on)
+    const saveFile = (name: string, content: string | Uint8Array, type: string): void => {
+        const blob = new Blob([content as BlobPart], { type });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    };
+    const packMeta: PackMeta[] = packs.map(({ id, version, license }) => ({
+        id,
+        version,
+        license,
+    }));
+    let running: { cancel(): void } | null = null;
+    let progressText = "";
+    let lastResult: DownloadResult | null = null;
+    const outputs = createOutputsPanel(el("outputs"), {
+        targets(t) {
+            setView({ targets: t }, false);
+        },
+        downloadAll() {
+            if (running !== null) return;
+            let config: ReturnType<typeof pageConfig>;
+            try {
+                config = pageConfig(state, initial);
+            } catch (e) {
+                lastResult = { saved: false, failed: [], error: message(e) };
+                showOutputs();
+                return;
+            }
+            lastResult = null;
+            progressText = "starting…";
+            const run = downloadAll(
+                selectedIcons(selection(), packs),
+                config,
+                packMeta,
+                initial.generator,
+                {
+                    fetchSvg: (pack, name, signal) =>
+                        getText(
+                            `api/svg/${encodeURIComponent(pack)}/${encodeURIComponent(name)}`,
+                            signal,
+                        ),
+                    startWorker() {
+                        const w = new Worker("bundle-worker.js", { type: "module" });
+                        return {
+                            post: (r) => w.postMessage(r),
+                            onReply: (f) =>
+                                w.addEventListener("message", (e: MessageEvent<BundleReply>) =>
+                                    f(e.data),
+                                ),
+                            onError: (f) =>
+                                w.addEventListener("error", (e) =>
+                                    f(
+                                        `The download worker failed: ${e.message || "it could not be loaded"}`,
+                                    ),
+                                ),
+                            terminate: () => w.terminate(),
+                        };
+                    },
+                    save: (name, bytes) => saveFile(name, bytes, "application/zip"),
+                },
+                (text) => {
+                    progressText = text;
+                    showOutputs();
+                },
+            );
+            running = run;
+            showOutputs();
+            void run.done.then((r) => {
+                running = null;
+                // a cancel shows nothing
+                lastResult = r.saved || r.error !== null ? r : null;
+                showOutputs();
+            });
+        },
+        cancel() {
+            running?.cancel();
+        },
+        downloadConfig() {
+            try {
+                const file = configDownload(pageConfig(state, initial));
+                saveFile(file.name, file.text, "text/plain");
+            } catch (e) {
+                notify(`The config cannot be written: ${message(e)}`);
+            }
+        },
+    });
+    /** Why "Download all" cannot run now; null when it can. */
+    const blockedReason = (): string | null => {
+        if (state.view.targets.length === 0) return "Pick at least one target.";
+        if (strays().length > 0)
+            return "Some overrides name icons that are not selected (listed above); generate would refuse this.";
+        const sel = selectedIcons(selection(), packs);
+        if (sel.icons.length === 0 && sel.unavailable.length === 0)
+            return "Select some icons first.";
+        return null;
+    };
+    function showOutputs(): void {
+        outputs.show({
+            targets: state.view.targets,
+            blocked: blockedReason(),
+            running: running === null ? null : progressText,
+            result: lastResult,
+        });
+    }
+
     // ---- controls
     const setPicker = el<HTMLSelectElement>("set");
     const search = el<HTMLInputElement>("search");
@@ -399,6 +517,7 @@ async function start(): Promise<void> {
         themePicker.value = state.view.theme;
         if (search.value !== state.view.filter) search.value = state.view.filter;
         showSelection();
+        showOutputs();
         if (redraw !== false)
             void draw(redraw === true ? "all" : "compare").catch((e: unknown) =>
                 notify(message(e)),

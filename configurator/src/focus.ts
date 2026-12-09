@@ -44,7 +44,15 @@ function figures(value: number | undefined, budget: number, what: string): HTMLE
 }
 
 /** One column: the title, the drawings (or the error) and their numbers. */
-function column(title: string, reply: Drawn | undefined, stale: boolean): HTMLElement {
+/** Saves one drawing as its SVG file. */
+export type SaveSvg = (icon: DrawnIcon, size: number | undefined) => void;
+
+function column(
+    title: string,
+    reply: Drawn | undefined,
+    stale: boolean,
+    saveSvg: SaveSvg | null,
+): HTMLElement {
     const col = make("section", { className: stale ? "focus-col stale" : "focus-col" });
     col.append(make("h3", { textContent: title }));
     if (reply === undefined) {
@@ -78,6 +86,16 @@ function column(title: string, reply: Drawn | undefined, stale: boolean): HTMLEl
             figures(reply.markup[i], MARKUP_BUDGET, "markup"),
             figures(reply.work[i], WORK_BUDGET, "work"),
         );
+        if (d !== undefined && icon !== null && saveSvg !== null) {
+            const button = make("button", {
+                type: "button",
+                textContent: "SVG",
+                className: "save-svg",
+            });
+            button.title = "Download this drawing as the SVG file generate writes";
+            button.addEventListener("click", () => saveSvg(icon, d.size));
+            facts.append(button);
+        }
         row.append(facts);
         table.append(row);
     }
@@ -116,11 +134,12 @@ function columnFor(
     title: string,
     reply: Drawn | undefined,
     stale: boolean,
+    saveSvg: SaveSvg | null = null,
 ): Built {
     const built =
         old != null && old.title === title && old.reply === reply
             ? old
-            : { title, reply, el: column(title, reply, stale) };
+            : { title, reply, el: column(title, reply, stale, saveSvg) };
     built.el.classList.toggle("stale", stale);
     return built;
 }
@@ -129,7 +148,12 @@ function columnFor(
  * Shows `view` in `root` (hidden when null); `close` is called by the close button. A column whose drawing did
  * not change is kept, so a new main drawing does not rebuild the compare column's SVGs.
  */
-export function renderFocus(root: HTMLElement, view: FocusView | null, close: () => void): void {
+export function renderFocus(
+    root: HTMLElement,
+    view: FocusView | null,
+    close: () => void,
+    saveSvg: SaveSvg | null = null,
+): void {
     root.hidden = view === null;
     if (view === null) {
         if (shown.has(root)) root.replaceChildren();
@@ -146,12 +170,12 @@ export function renderFocus(root: HTMLElement, view: FocusView | null, close: ()
             key: view.key,
             head,
             cols: make("div", { className: "focus-cols" }),
-            main: columnFor(null, "This style", view.main, view.mainStale),
+            main: columnFor(null, "This style", view.main, view.mainStale, saveSvg),
             compare: null,
         };
         root.replaceChildren(now.head, now.cols);
     }
-    now.main = columnFor(now.main, "This style", view.main, view.mainStale);
+    now.main = columnFor(now.main, "This style", view.main, view.mainStale, saveSvg);
     now.compare =
         view.compare === null
             ? null
