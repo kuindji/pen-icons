@@ -3,35 +3,97 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildWorkers } from "../../configurator/build-worker.js";
+import { type DrawJob, type DrawReply, drawOne } from "../../configurator/src/draw-job.js";
+import { fixtureSvg } from "../../scripts/fixture.js";
 
 const temps: string[] = [];
 afterAll(() => {
     for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-/** The first reply of `code` run as a module worker from an empty folder (nothing beside it to import). */
-async function replyOf(code: string, message: unknown): Promise<unknown> {
+/**
+ * The replies of `code` run as a module worker from an empty folder (nothing beside it to import), up to and
+ * including the first one `last` accepts.
+ */
+async function repliesOf(
+    code: string,
+    message: unknown | { many: unknown[] },
+    last: (reply: unknown) => boolean = () => true,
+): Promise<unknown[]> {
     const dir = mkdtempSync(join(tmpdir(), "pen-icons-worker-"));
     temps.push(dir);
     const file = join(dir, "worker.js");
     writeFileSync(file, code);
     const worker = new Worker(file, { type: "module" });
+    const replies: unknown[] = [];
     try {
         return await new Promise((done, reject) => {
-            worker.addEventListener("message", (e) => done(e.data));
+            worker.addEventListener("message", (e) => {
+                replies.push(e.data);
+                if (last(e.data)) done(replies);
+            });
             worker.addEventListener("error", (e) => reject(new Error(e.message)));
-            worker.postMessage(message);
+            const many =
+                typeof message === "object" && message !== null && "many" in message
+                    ? (message as { many: unknown[] }).many
+                    : [message];
+            for (const m of many) worker.postMessage(m);
         });
     } finally {
         worker.terminate();
     }
 }
 
+const isDone = (r: unknown): boolean => typeof r === "object" && r !== null && "done" in r;
+
 describe("buildWorkers", () => {
     test("both workers run on their own; no pack icons or samples among the inputs", async () => {
         const { files, inputs } = await buildWorkers({ minify: false });
         expect([...files.keys()].sort()).toEqual(["bundle-worker.js", "worker.js"]);
-        for (const code of files.values()) expect(await replyOf(code, {})).toEqual({ ok: true });
+        expect(await repliesOf(files.get("bundle-worker.js") ?? "", {})).toEqual([{ ok: true }]);
+        // the drawing worker draws each icon as drawOne does, then says done
+        const job: DrawJob = {
+            id: 7,
+            channel: "main",
+            style: "pen",
+            settings: {},
+            seed: "fixture",
+            sizes: [16, 24],
+            idPrefix: "pi",
+            overrides: {},
+            icons: ["bell", "calendar"].map((name) => ({
+                pack: "lucide",
+                name,
+                svg: fixtureSvg("lucide", name),
+            })),
+        };
+        const replies = await repliesOf(files.get("worker.js") ?? "", job, isDone);
+        const expected: DrawReply[] = [drawOne(job, 0), drawOne(job, 1)];
+        expect(replies).toEqual([...expected, { id: 7, channel: "main", done: true }]);
+        // a newer job of the channel drops the older one: nothing of job 7 after job 8 starts, and only 8 is done
+        const newer = { ...job, id: 8, seed: "other" };
+        const both = (await repliesOf(
+            files.get("worker.js") ?? "",
+            { many: [{ ...job, icons: [...job.icons, ...job.icons] }, newer] },
+            (r) => isDone(r) && (r as { id: number }).id === 8,
+        )) as DrawReply[];
+        const firstNew = both.findIndex((r) => r.id === 8);
+        expect(both.slice(firstNew).every((r) => r.id === 8)).toBe(true);
+        expect(both.filter((r) => "done" in r).map((r) => r.id)).toEqual([8]);
+        expect(both.slice(firstNew)).toEqual([
+            drawOne(newer, 0),
+            drawOne(newer, 1),
+            { id: 8, channel: "main", done: true },
+        ]);
+        // a cancel drops the job: the compare channel's job then still finishes
+        const compare = { ...job, id: 9, channel: "compare" as const };
+        const afterCancel = (await repliesOf(
+            files.get("worker.js") ?? "",
+            { many: [job, { cancel: "main" }, compare] },
+            isDone,
+        )) as DrawReply[];
+        expect(afterCancel.filter((r) => r.channel === "main")).toEqual([]);
+        expect(afterCancel.at(-1)).toEqual({ id: 9, channel: "compare", done: true });
         expect(inputs.some((p) => p.endsWith("configurator/src/worker.ts"))).toBe(true);
         expect(inputs.some((p) => p.endsWith("configurator/src/bundle-worker.ts"))).toBe(true);
         for (const banned of [
