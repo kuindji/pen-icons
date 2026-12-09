@@ -84,7 +84,7 @@ Text rules: `ts`, `mjs` and `js` are `import { defineConfig } from "pen-icons";`
     interface ConfigTextRequest { payload: TunePayload; custom: string[] | "*"; revision: string }
     interface SaveRequest extends ConfigTextRequest { text: string } // text: the exact new file text the user confirmed
     interface ConfigText { text: string; old: string | null; replaces: boolean }
-    type SaveResult = { ok: true; path: string; backup: string | null; revision: string } | { ok: false; reason: "changed" | "invalid"; message: string };
+    type SaveResult = { ok: true; path: string; backup: string | null; revision: string | null } // revision null: saved, but reading it back failed; the page must reload | { ok: false; reason: "changed" | "invalid"; message: string };
     function validateConfigTextRequest(raw: unknown): ConfigTextRequest; // payload by validateTunePayload, custom "*" or names by ICON_NAME, revision "" or 64 hex; throws ConfigError
     function validateSaveRequest(raw: unknown): SaveRequest;             // the same, plus text a string
     ```
