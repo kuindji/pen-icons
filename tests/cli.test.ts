@@ -15,7 +15,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BRAND_LINE, main } from "../src/cli/main.js";
 import { openerCommand, openUrl } from "../src/cli/open-url.js";
-import { decodeTuneFragment } from "../src/config/url.js";
+import { loadConfig } from "../src/config/load.js";
+import { decodeTuneFragment, tunePayload } from "../src/config/url.js";
+import type { TuneServer } from "../src/tune/server.js";
 
 const repo = resolve(import.meta.dir, "..");
 const temps: string[] = [];
@@ -36,6 +38,7 @@ async function run(
     argv: string[],
     cwd: string,
     open?: (url: string) => Promise<boolean>,
+    onTuneServer?: (s: TuneServer) => void,
 ): Promise<{ code: number; out: string[]; err: string[]; first: string }> {
     const out: string[] = [];
     const err: string[] = [];
@@ -52,9 +55,22 @@ async function run(
                 lines.push(l);
             },
         },
-        open === undefined ? { cwd } : { cwd, open },
+        {
+            cwd,
+            ...(open === undefined ? {} : { open }),
+            ...(onTuneServer === undefined ? {} : { onTuneServer }),
+        },
     );
     return { code, out, err, first: lines[0] ?? "" };
+}
+
+/** Tells a running tune server the page is done, as the page does: POST /api/done with the token. */
+async function postDone(s: TuneServer): Promise<void> {
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/done`, {
+        method: "POST",
+        headers: { "X-Pen-Icons-Token": s.token },
+    });
+    if (r.status !== 204) throw new Error(`done: ${r.status}`);
 }
 
 function snapshot(dir: string): Map<string, { data: string; mtimeMs: number }> {
@@ -251,41 +267,76 @@ describe("main", () => {
         expect(r.out).toContain("0 files changed, 0 removed, 0 skipped");
     });
 
-    test("tune --no-open --url prints a URL the configurator can read back", async () => {
+    test("tune --no-open --port 0 serves on 127.0.0.1 until the page says done", async () => {
         const dir = project({ "pen-icons.config.json": GOOD });
-        const r = await run(["tune", "--no-open", "--url", "http://x/"], dir);
+        let server: TuneServer | undefined;
+        const r = await run(["tune", "--no-open", "--port", "0"], dir, undefined, (s) => {
+            server = s;
+            void postDone(s);
+        });
         expect(r.code).toBe(0);
         expect(r.first).toBe(BRAND_LINE);
-        const url = r.out.find((l) => l.startsWith("http://x/#v=1&c="));
-        expect(url).toBeDefined();
-        const payload = decodeTuneFragment(new URL(url!).hash);
-        expect(payload.icons).toEqual({ lucide: ["calendar"] });
-        expect(payload.seed).toBe("pen-icons");
+        const urls = r.out.filter((l) => l.startsWith("http"));
+        expect(urls).toHaveLength(1);
+        const url = new URL(urls[0]!);
+        expect(url.hostname).toBe("127.0.0.1");
+        expect(url.searchParams.get("t")).toBe(server!.token);
+        const loaded = await loadConfig(dir);
+        expect(decodeTuneFragment(url.hash)).toEqual(tunePayload(loaded.config));
+        expect(new URLSearchParams(url.hash.slice(1)).get("r")).toMatch(/^[0-9a-f]{64}$/);
+        await expect(fetch(`http://127.0.0.1:${server!.port}/`)).rejects.toThrow();
     });
 
-    test("tune opens the URL; an opener that cannot start is exit 1 with the URL printed", async () => {
+    test("tune opens its URL; an opener that cannot start still serves, with a note", async () => {
         const dir = project({ "pen-icons.config.json": GOOD });
         const opened: string[] = [];
-        const ok = await run(["tune", "--url", "http://x/"], dir, async (u) => {
-            opened.push(u);
-            return true;
-        });
+        const ok = await run(
+            ["tune"],
+            dir,
+            async (u) => {
+                opened.push(u);
+                return true;
+            },
+            (s) => void postDone(s),
+        );
         expect(ok.code).toBe(0);
         expect(opened).toHaveLength(1);
         expect(ok.out).toContain(opened[0]!);
-        const failed = await run(["tune", "--url", "http://x/"], dir, async () => false);
-        expect(failed.code).toBe(1);
-        expect(failed.out.some((l) => l.startsWith("http://x/#v=1&c="))).toBe(true);
+        const failed = await run(
+            ["tune"],
+            dir,
+            async () => false,
+            (s) => void postDone(s),
+        );
+        expect(failed.code).toBe(0);
+        expect(failed.err.join("\n")).toContain("open the URL above yourself");
     });
 
-    test("tune with a javascript: URL is a usage error", async () => {
+    test("tune without a config file serves the defaults with an empty revision", async () => {
+        const dir = project({});
+        const r = await run(["tune", "--no-open"], dir, undefined, (s) => void postDone(s));
+        expect(r.code).toBe(0);
+        const url = new URL(r.out.find((l) => l.startsWith("http"))!);
+        expect(decodeTuneFragment(url.hash).style).toBe("pen");
+        expect(url.hash.endsWith("&r=")).toBe(true);
+    });
+
+    test("tune --url is a usage error; --config missing.ts exits 1 without serving", async () => {
         const dir = project({ "pen-icons.config.json": GOOD });
-        const r = await run(["tune", "--no-open", "--url", "javascript:x"], dir);
-        expect(r.code).toBe(2);
-        expect(r.first).toBe(BRAND_LINE);
+        const u = await run(["tune", "--no-open", "--url", "http://x/"], dir);
+        expect(u.code).toBe(2);
+        let served = false;
+        const m = await run(["tune", "--no-open", "--config", "missing.ts"], dir, undefined, () => {
+            served = true;
+        });
+        expect(m.code).toBe(1);
+        expect(m.err.join("\n")).toContain("missing.ts");
+        expect(served).toBe(false);
+        const p = await run(["tune", "--no-open", "--port", "x"], dir);
+        expect(p.code).toBe(2);
     });
 
-    test("generate without out, preview without icons: exit 2 naming the key; tune without icons works", async () => {
+    test("generate without out, preview without icons: exit 2 naming the key", async () => {
         const noOut = project({
             "pen-icons.config.json": JSON.stringify({ icons: { lucide: ["calendar"] } }),
         });
@@ -298,10 +349,6 @@ describe("main", () => {
         expect(p.code).toBe(2);
         expect(p.err.join("\n")).toContain("icons: is required for preview");
         expect(existsSync(join(noIcons, "pen-icons-preview.html"))).toBe(false);
-        const t = await run(["tune", "--no-open", "--url", "http://x/"], noIcons);
-        expect(t.code).toBe(0);
-        const url = t.out.find((l) => l.startsWith("http://x/#v=1&c="));
-        expect(decodeTuneFragment(new URL(url!).hash).icons).toEqual({});
     });
 
     test("preview with icons and no out draws the sheet", async () => {
@@ -355,12 +402,12 @@ describe("main", () => {
         expect(r.err.join("\n")).toContain("pen-icons.config.json");
     });
 
-    test("a .ts config that throws exits 2 and names the file", async () => {
+    test("a .ts config that throws: tune exits 1 without serving and names the file", async () => {
         const dir = project({
             "pen-icons.config.ts": 'throw new Error("boom");\nexport default {};\n',
         });
         const r = await run(["tune", "--no-open"], dir);
-        expect(r.code).toBe(2);
+        expect(r.code).toBe(1);
         expect(r.err.join("\n")).toContain("pen-icons.config.ts");
     }, 30_000);
 

@@ -73,3 +73,7 @@ export {
     type WatchInputs,
 } from "./plugin/server.js";
 export { PACKAGE_VERSION } from "./version.js";
+export { ApiError, type ApiResponse, handleApi, type TuneContext } from "./tune/api.js";
+export { checkRequest, newToken, type RequestFacts } from "./tune/guard.js";
+export { type ProjectHooks, projectContext } from "./tune/project.js";
+export { startTuneServer, type TuneServer, type TuneServerOptions } from "./tune/server.js";

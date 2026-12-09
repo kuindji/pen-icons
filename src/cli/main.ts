@@ -1,15 +1,18 @@
 // The `pen-icons` command line: `generate`, `types`, `notice`, `preview` and `tune` (Node). Importing this module runs nothing.
 
 import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ConfigError } from "../config/errors.js";
-import { inConfigFile, loadConfig } from "../config/load.js";
-import { encodeTuneUrl, TUNE_URL, tunePayload } from "../config/url.js";
+import { encodeTuneUrl } from "../config/url.js";
 import { failureLine, generate } from "../generate/run.js";
 import { writeNotice } from "../generate/notice.js";
 import { writeTypes } from "../generate/types-file.js";
 import { OutputError } from "../generate/write.js";
 import { preview } from "../preview/run.js";
+import type { TuneContext } from "../tune/api.js";
+import { projectContext } from "../tune/project.js";
+import { startTuneServer, type TuneServer } from "../tune/server.js";
 import { PACKAGE_VERSION } from "../version.js";
 import { openUrl } from "./open-url.js";
 
@@ -33,8 +36,9 @@ const USAGE = `Usage:
   pen-icons preview [--config <file>] [--out <file>] [--indices]
       Write an HTML sheet of the configured icons at 16, 20, 24 and 32 px, light and dark
       (default pen-icons-preview.html beside the config). --indices shows each subpath's index.
-  pen-icons tune [--config <file>] [--url <base>] [--no-open]
-      Open the web configurator with this config's style, settings, seed and icons.
+  pen-icons tune [--config <file>] [--port <n>] [--no-open]
+      Serve the configurator on this machine with this config; it offers to save the tuned
+      config back.
   pen-icons --help | --version`;
 
 const OPTIONS = {
@@ -42,7 +46,7 @@ const OPTIONS = {
     check: { type: "boolean" },
     out: { type: "string" },
     indices: { type: "boolean" },
-    url: { type: "string" },
+    port: { type: "string" },
     "no-open": { type: "boolean" },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
@@ -54,7 +58,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     types: ["config", "check"],
     notice: ["config", "out"],
     preview: ["config", "out", "indices"],
-    tune: ["config", "url", "no-open"],
+    tune: ["config", "port", "no-open"],
 };
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -153,22 +157,54 @@ async function runPreview(
     return failed > 0 ? 1 : 0;
 }
 
+// the built page beside the built CLI (dist/cli → dist/configurator); from source, the repository's dist/
+const CONFIGURATOR_DIR = fileURLToPath(
+    new URL(
+        import.meta.url.endsWith(".ts") ? "../../dist/configurator/" : "../configurator/",
+        import.meta.url,
+    ),
+);
+
 async function runTune(
     cwd: string,
     config: string | undefined,
-    base: string | undefined,
+    port: number,
     open: ((url: string) => Promise<boolean>) | undefined,
+    onServer: ((s: TuneServer) => void) | undefined,
     io: Io,
 ) {
-    const loaded = await loadConfig(cwd, config);
-    const payload = inConfigFile(loaded.path, () => tunePayload(loaded.config));
-    const url = encodeTuneUrl(payload, base ?? TUNE_URL);
-    io.out(url);
-    if (open !== undefined && !(await open(url))) {
-        io.err("Could not open a browser; open the URL above yourself.");
+    let ctx: TuneContext;
+    try {
+        ctx = await projectContext(cwd, config);
+    } catch (e) {
+        io.err(e instanceof ConfigError ? `Config error: ${e.message}` : `Error: ${describe(e)}`);
         return 1;
     }
+    const initial = await ctx.initial();
+    const server = await startTuneServer({ ctx, staticDir: CONFIGURATOR_DIR, port });
+    const stop = (): void => void server.close();
+    process.on("SIGINT", stop);
+    try {
+        const url = `${encodeTuneUrl(initial.payload, server.url)}&r=${initial.file?.revision ?? ""}`;
+        io.out(url);
+        io.out("Serving the configurator on this machine; press Ctrl-C to stop.");
+        onServer?.(server);
+        if (open !== undefined && !(await open(url)))
+            io.err("Could not open a browser; open the URL above yourself.");
+        await server.done;
+    } finally {
+        process.off("SIGINT", stop);
+        await server.close();
+    }
     return 0;
+}
+
+/** `--port`: an integer from 0 (a free port) to 65535; undefined when it is not one. */
+function portOf(raw: string | undefined): number | undefined {
+    if (raw === undefined) return 0;
+    if (!/^\d{1,5}$/.test(raw)) return undefined;
+    const n = Number(raw);
+    return n <= 65535 ? n : undefined;
 }
 
 export interface MainOptions {
@@ -176,6 +212,8 @@ export interface MainOptions {
     cwd?: string;
     /** Opens a URL in the browser; default openUrl. */
     open?: (url: string) => Promise<boolean>;
+    /** Called with the `tune` server once it listens (tests use it to stop the server). */
+    onTuneServer?: (s: TuneServer) => void;
 }
 
 /** Runs the CLI on `argv` (without node and the script); resolves to the exit code. */
@@ -224,8 +262,14 @@ export async function main(argv: string[], io: Io, opts: MainOptions = {}): Prom
         if (command === "notice") return await runNotice(cwd, values.config, values.out, io);
         if (command === "preview")
             return await runPreview(cwd, values.config, values.out, values.indices === true, io);
+        const port = portOf(values.port);
+        if (port === undefined) {
+            io.err(`--port must be a port number (0 to 65535), not "${values.port}".`);
+            io.err(USAGE);
+            return 2;
+        }
         const open = values["no-open"] === true ? undefined : (opts.open ?? openUrl);
-        return await runTune(cwd, values.config, values.url, open, io);
+        return await runTune(cwd, values.config, port, open, opts.onTuneServer, io);
     } catch (e) {
         if (e instanceof ConfigError) {
             io.err(`Config error: ${e.message}`);
