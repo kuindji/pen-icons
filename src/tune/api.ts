@@ -21,7 +21,11 @@ export interface TuneContext {
     initial(): Promise<TuneInitial>;
     packs(): Promise<PackInfo[]>;
     sets(): Promise<IconSet[]>;
-    svg(pack: PackId, name: string): Promise<string>;
+    /**
+     * The icon's SVG. `revision` (the page's, under `tune`): rejects with ApiError 409 when the context's packs were
+     * loaded for another revision (another tab reloaded after the config changed).
+     */
+    svg(pack: PackId, name: string, revision?: string): Promise<string>;
     /** Rejects with an ApiError (409 when the config changed, 400 for a request it cannot serve). */
     configText(req: ConfigTextRequest): Promise<ConfigText>;
     save(req: SaveRequest): Promise<SaveResult>;
@@ -91,6 +95,7 @@ async function route(
     method: string,
     segments: string[],
     body: string,
+    query: URLSearchParams,
 ): Promise<ApiResponse | null> {
     const [head, ...rest] = segments;
     const only = (wanted: string): ApiResponse | undefined =>
@@ -135,8 +140,11 @@ async function route(
         }
         const id = PACK_IDS.find((p) => p === pack);
         if (id === undefined || !ICON_NAME.test(name)) return text(404, "no such icon");
+        const revision = query.get("r") ?? undefined;
+        if (revision !== undefined && revision !== "" && !/^[0-9a-f]{64}$/.test(revision))
+            return text(400, 'r must be "" or 64 lowercase hex digits');
         try {
-            return { status: 200, type: "image/svg+xml", body: await ctx.svg(id, name) };
+            return { status: 200, type: "image/svg+xml", body: await ctx.svg(id, name, revision) };
         } catch (e) {
             if (e instanceof PackError && e.code === "missing-icon") return text(404, e.message);
             throw e;
@@ -155,11 +163,13 @@ export async function handleApi(
     path: string,
     body: string,
 ): Promise<ApiResponse> {
-    const bare = path.split("?")[0] ?? "";
+    const at = path.indexOf("?");
+    const bare = at < 0 ? path : path.slice(0, at);
+    const query = new URLSearchParams(at < 0 ? "" : path.slice(at + 1));
     if (!bare.startsWith("/api/")) return text(404, "not found");
     try {
         return (
-            (await route(ctx, method, bare.slice("/api/".length).split("/"), body)) ??
+            (await route(ctx, method, bare.slice("/api/".length).split("/"), body, query)) ??
             text(404, "not found")
         );
     } catch (e) {

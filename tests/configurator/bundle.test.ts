@@ -32,6 +32,7 @@ import {
     type TuneInitial,
 } from "../../src/index.js";
 import { configHash, loadConfig } from "../../src/config/load.js";
+import { openConfiguredPacks } from "../../src/node.js";
 import { stubPenIcons } from "../stub-package.js";
 import { readZip } from "./read-zip.js";
 
@@ -87,6 +88,36 @@ describe("bundleFiles", () => {
         expect([...files.keys()]).toEqual([...want.keys()]);
         for (const [path, content] of want) expect(files.get(path)).toBe(content);
         expect(files.get("pen-icons.manifest.json")).toContain(configHash(config));
+    });
+});
+
+describe("bundleFiles: the packs NOTICE.md and the manifest name", () => {
+    test("every configured pack that opened, as generate names them, even one with no icon drawn", async () => {
+        const c = resolveConfig({
+            seed: "fixture",
+            icons: { lucide: ["calendar"], tabler: [] },
+            out: { dir: "out", targets: ["svg"] },
+        });
+        const icons = [
+            drawIcon(drawRequestFor(c, "lucide", "calendar", fixtureSvg("lucide", "calendar"))),
+        ];
+        // what generate opens for this config
+        const opened = await openConfiguredPacks(c, c.icons ?? {}, repo);
+        const want = buildOutputs(icons, {
+            targets: ["svg"],
+            packs: Object.fromEntries(
+                [...opened.packs].map(([id, p]) => [
+                    id,
+                    { version: p.version, license: p.license },
+                ]),
+            ),
+            configHash: configHash(c),
+            generator: "g",
+        });
+        const files = await bundleFiles(icons, c, packs, "g");
+        expect(files.get("NOTICE.md")).toBe(want.get("NOTICE.md"));
+        expect(files.get("pen-icons.manifest.json")).toBe(want.get("pen-icons.manifest.json"));
+        expect(want.get("NOTICE.md")).toContain("## tabler");
     });
 });
 

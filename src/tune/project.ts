@@ -437,8 +437,15 @@ export async function projectContext(
             return [{ id: "config", label: "This config", icons }];
         },
 
-        async svg(id: PackId, name: string): Promise<string> {
-            return (await pack(view, id)).read(name);
+        async svg(id: PackId, name: string, revision?: string): Promise<string> {
+            const v = view;
+            // the packs (and custom folder) are the last load's: a page from before it must reload
+            if (revision !== undefined && revision !== v.state.revision)
+                throw new ApiError(
+                    409,
+                    "the project's config was loaded again (it changed, or another tab reloaded): reload this page",
+                );
+            return (await pack(v, id)).read(name);
         },
 
         async configText(req: ConfigTextRequest): Promise<ConfigText> {

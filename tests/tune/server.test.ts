@@ -22,12 +22,18 @@ const temp = (): string => {
 
 const fail = (): Promise<never> => Promise.reject(new Error("not in this test"));
 
-/** A context whose initial() answers a marker; nothing else is used. */
+/** The revisions svg() was asked with. */
+const svgRevisions: (string | undefined)[] = [];
+
+/** A context whose initial() answers a marker and svg() records its revision; nothing else is used. */
 const ctx: TuneContext = {
     initial: async () => JSON.parse('{"marker":1}'),
     packs: fail,
     sets: fail,
-    svg: fail,
+    svg: async (_pack, _name, revision) => {
+        svgRevisions.push(revision);
+        return "<svg/>";
+    },
     configText: fail,
     save: fail,
 };
@@ -115,6 +121,10 @@ describe("startTuneServer", () => {
         expect((await raw(server.port, "/linked.txt")).status).toBe(404);
         expect((await raw(server.port, "/missing.js")).status).toBe(404);
         expect((await raw(server.port, "/app.js")).status).toBe(200);
+        // an icon's revision travels in the query
+        const r = "c".repeat(64);
+        expect((await raw(server.port, `/api/svg/lucide/bell?r=${r}`, token)).status).toBe(200);
+        expect(svgRevisions).toEqual([r]);
         expect(dir).toBeTruthy();
     });
 

@@ -96,7 +96,7 @@ async function api(req: Request): Promise<Response> {
     const denied = refused(req);
     if (denied !== undefined) return denied;
     const url = new URL(req.url);
-    const r = await handleApi(ctx, req.method, url.pathname, await req.text());
+    const r = await handleApi(ctx, req.method, `${url.pathname}${url.search}`, await req.text());
     return new Response(r.status === 204 ? null : r.body, {
         status: r.status,
         headers: { ...NO_STORE, "Content-Type": r.type },

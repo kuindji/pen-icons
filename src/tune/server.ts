@@ -132,7 +132,7 @@ export async function startTuneServer(o: TuneServerOptions): Promise<TuneServer>
         initial: () => ctx.initial(),
         packs: () => ctx.packs(),
         sets: () => ctx.sets(),
-        svg: (pack, name) => ctx.svg(pack, name),
+        svg: (pack, name, revision) => ctx.svg(pack, name, revision),
         configText: (req) => ctx.configText(req),
         save: (req) => ctx.save(req),
         done: () => {

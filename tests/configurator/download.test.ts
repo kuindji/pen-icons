@@ -61,6 +61,8 @@ interface Harness {
 function harness(
     o: {
         fail?: string[];
+        /** Keys whose fetch answers 409: the project's view moved on. */
+        stale?: string[];
         hold?: Promise<void>;
         workerHold?: Promise<void>;
         workerError?: string;
@@ -79,6 +81,8 @@ function harness(
             if (o.hold !== undefined) await o.hold;
             if (signal.aborted) throw new Error("aborted");
             if (o.fail?.includes(`${pack}/${name}`)) throw new Error("404 no such icon");
+            if (o.stale?.includes(`${pack}/${name}`))
+                throw Object.assign(new Error("loaded again: reload this page"), { status: 409 });
             return fixtureSvg(pack, name);
         },
         startWorker() {
@@ -148,6 +152,18 @@ describe("downloadAll", () => {
         ]);
         expect(progress.length).toBeGreaterThan(0);
         expect(h.terminated).toBe(1);
+    });
+
+    test("a fetch the server refuses as stale (409) ends the download: no worker, nothing saved", async () => {
+        const h = harness({ stale: ["lucide/calendar"] });
+        const result = await downloadAll(SEL, config, packs, "g", h.deps, () => {}).done;
+        expect(result).toEqual({
+            saved: false,
+            failed: [],
+            error: "loaded again: reload this page",
+        });
+        expect(h.posted).toEqual([]);
+        expect(h.saved).toEqual([]);
     });
 
     test("cancel during the fetches: nothing posted, nothing saved", async () => {

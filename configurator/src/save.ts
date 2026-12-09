@@ -3,6 +3,7 @@
 
 import type { ConfigText, ConfigTextRequest, SaveRequest, SaveResult } from "../../src/index.js";
 import { type DiffLine, lineDiff } from "./diff.js";
+import { message, statusOf } from "./errors.js";
 
 export const CHANGED_MESSAGE =
     "The config file, or a file it imports, changed since this page loaded.";
@@ -33,14 +34,6 @@ export type Saved =
     | { kind: "saved"; path: string; backup: string | null; revision: string | null }
     | { kind: "changed"; message: string }
     | { kind: "error"; message: string };
-
-const statusOf = (e: unknown): number | undefined => {
-    const s: unknown =
-        typeof e === "object" && e !== null ? (e as { status?: unknown }).status : undefined;
-    return typeof s === "number" ? s : undefined;
-};
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export async function previewSave(req: ConfigTextRequest, deps: SaveDeps): Promise<Preview> {
     const request = structuredClone(req);
@@ -74,4 +67,18 @@ export async function confirmSave(
         if (statusOf(e) === 409) return { kind: "changed", message: CHANGED_MESSAGE };
         return { kind: "error", message: message(e) };
     }
+}
+
+/**
+ * After a save: the file's revision now (`current`), the draft's base, and whether Save must wait for a reload. The
+ * draft's base moves to the new revision only when it is still the draft that saved (`sameDraft`: no link or reload
+ * replaced it while the request ran); a saved file whose revision could not be read back needs a reload.
+ */
+export function afterSave(
+    r: Saved,
+    at: { base: string | null; sameDraft: boolean; current: string },
+): { current: string; base: string | null; mustReload: boolean } {
+    if (r.kind !== "saved") return { current: at.current, base: at.base, mustReload: false };
+    if (r.revision === null) return { current: at.current, base: at.base, mustReload: true };
+    return { current: r.revision, base: at.sameDraft ? r.revision : at.base, mustReload: false };
 }

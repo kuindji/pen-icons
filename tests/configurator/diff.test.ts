@@ -50,4 +50,38 @@ describe("lineDiff", () => {
             { kind: "same", text: "b" },
         ]);
     });
+
+    /** The two texts' lines back from a diff. */
+    const sides = (d: { kind: string; text: string }[]) => ({
+        a: d.filter((l) => l.kind !== "add").map((l) => l.text),
+        b: d.filter((l) => l.kind !== "del").map((l) => l.text),
+    });
+
+    test("thousands of lines with one change: the change alone, quickly", () => {
+        const lines = Array.from({ length: 6000 }, (_, i) => `"icon-${i}",`);
+        const a = `${lines.join("\n")}\n`;
+        const b = a.replace('"icon-3000",', '"icon-3000-x",');
+        const started = performance.now();
+        const d = lineDiff(a, b);
+        expect(performance.now() - started).toBeLessThan(500);
+        expect(d.filter((l) => l.kind !== "same")).toEqual([
+            { kind: "del", text: '"icon-3000",' },
+            { kind: "add", text: '"icon-3000-x",' },
+        ]);
+        expect(sides(d)).toEqual({ a: lines, b: b.replace(/\n$/, "").split("\n") });
+    });
+
+    test("a huge middle that differs throughout stays correct without a quadratic table", () => {
+        const a = Array.from({ length: 5000 }, (_, i) => `a${i}`).join("\n");
+        const b = Array.from({ length: 5000 }, (_, i) => `b${i}`).join("\n");
+        const started = performance.now();
+        const d = lineDiff(`head\n${a}\ntail\n`, `head\n${b}\ntail\n`);
+        expect(performance.now() - started).toBeLessThan(500);
+        expect(d[0]).toEqual({ kind: "same", text: "head" });
+        expect(d.at(-1)).toEqual({ kind: "same", text: "tail" });
+        expect(sides(d)).toEqual({
+            a: ["head", ...a.split("\n"), "tail"],
+            b: ["head", ...b.split("\n"), "tail"],
+        });
+    });
 });

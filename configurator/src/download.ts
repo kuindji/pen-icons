@@ -13,6 +13,7 @@ import {
     rawConfig,
 } from "./bundle.js";
 import type { selectedIcons } from "./selection.js";
+import { message, statusOf } from "./errors.js";
 
 export interface DownloadWorker {
     post(r: BundleRequest): void;
@@ -37,8 +38,6 @@ export interface DownloadResult {
 
 /** At most this many SVG fetches at a time. */
 const FETCHES = 8;
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function downloadAll(
     sel: ReturnType<typeof selectedIcons>,
@@ -84,6 +83,11 @@ export function downloadAll(
                 try {
                     svgs[at] = await deps.fetchSvg(icon.pack, icon.name, controller.signal);
                 } catch (e) {
+                    // the project's packs were loaded again for another revision: no icon here can be trusted
+                    if (statusOf(e) === 409) {
+                        controller.abort();
+                        return fail(message(e));
+                    }
                     if (!settled)
                         failed.push({ key: `${icon.pack}/${icon.name}`, error: message(e) });
                 }

@@ -3,8 +3,7 @@
 
 import type { DrawJob, Drawn } from "./draw-job.js";
 import type { IconRef } from "./sets.js";
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { message } from "./errors.js";
 
 export async function jobIcons(
     id: number,

@@ -11,6 +11,7 @@ import {
     type Target,
 } from "../../src/index.js";
 import { type Compare, type PageState, THEMES, type View } from "./state.js";
+import { message } from "./errors.js";
 
 const REVISION = /^[0-9a-f]{64}$/;
 
@@ -48,8 +49,6 @@ export function encodeFragment(s: PageState): string {
     if (s.base !== null) out += `&r=${s.base}`;
     return out;
 }
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
     typeof v === "object" && v !== null && !Array.isArray(v);

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { CHANGED_MESSAGE, confirmSave, previewSave } from "../../configurator/src/save.js";
+import {
+    afterSave,
+    CHANGED_MESSAGE,
+    confirmSave,
+    previewSave,
+} from "../../configurator/src/save.js";
 import type { ConfigText, ConfigTextRequest, SaveRequest, SaveResult } from "../../src/index.js";
 
 const REV = "a".repeat(64);
@@ -124,6 +129,52 @@ describe("previewSave / confirmSave", () => {
             path: "/p/x",
             backup: null,
             revision: null,
+        });
+    });
+});
+
+describe("afterSave", () => {
+    const NEW = "b".repeat(64);
+    const saved = { kind: "saved", path: "/p/x", backup: null, revision: NEW } as const;
+
+    test("the draft that saved is bound to the new revision", () => {
+        expect(afterSave(saved, { base: REV, sameDraft: true, current: REV })).toEqual({
+            current: NEW,
+            base: NEW,
+            mustReload: false,
+        });
+    });
+
+    test("a draft that replaced it meanwhile (a pasted link) keeps its base; the file moved on regardless", () => {
+        expect(afterSave(saved, { base: null, sameDraft: false, current: REV })).toEqual({
+            current: NEW,
+            base: null,
+            mustReload: false,
+        });
+        expect(afterSave(saved, { base: REV, sameDraft: false, current: REV })).toEqual({
+            current: NEW,
+            base: REV,
+            mustReload: false,
+        });
+    });
+
+    test("saved, but the new revision is unknown: Save waits for a reload", () => {
+        expect(
+            afterSave({ ...saved, revision: null }, { base: REV, sameDraft: true, current: REV }),
+        ).toEqual({ current: REV, base: REV, mustReload: true });
+    });
+
+    test("changed or an error changes nothing", () => {
+        const at = { base: REV, sameDraft: true, current: REV };
+        expect(afterSave({ kind: "changed", message: "m" }, at)).toEqual({
+            current: REV,
+            base: REV,
+            mustReload: false,
+        });
+        expect(afterSave({ kind: "error", message: "m" }, at)).toEqual({
+            current: REV,
+            base: REV,
+            mustReload: false,
         });
     });
 });

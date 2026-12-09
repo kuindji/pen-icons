@@ -513,6 +513,28 @@ export default defineConfig({ seed });
         expect(JSON.parse(s.body)).toMatchObject({ ok: false, reason: "invalid" });
     });
 
+    test("svg with the page's revision: 409 once another load moved the project's view on", async () => {
+        const dir = project({ "pen-icons.config.json": JSON_CONFIG });
+        const ctx = await projectContext(dir);
+        const first = revisionOf(await getInitial(ctx));
+        const at = (r: string) => call(ctx, "GET", `/api/svg/lucide/calendar?r=${r}`);
+        expect((await at(first)).status).toBe(200);
+        // another tab loads after the file changed: the server's view is now the new config's
+        writeFileSync(
+            join(dir, "pen-icons.config.json"),
+            `${JSON.stringify({ seed: "s2", icons: { lucide: ["calendar"] } })}\n`,
+        );
+        const second = revisionOf(await getInitial(ctx));
+        expect(second).not.toBe(first);
+        const stale = await at(first);
+        expect(stale.status).toBe(409);
+        expect(stale.body).toContain("reload");
+        expect((await at(second)).status).toBe(200);
+        // without r (the dev bench, older pages) the icon is served as before
+        expect((await call(ctx, "GET", "/api/svg/lucide/calendar")).status).toBe(200);
+        expect((await call(ctx, "GET", "/api/svg/lucide/calendar?r=XYZ")).status).toBe(400);
+    });
+
     test("custom icons are listed, read and part of the config's set", async () => {
         const dir = project({
             "pen-icons.config.json": JSON.stringify({

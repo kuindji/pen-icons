@@ -10,7 +10,7 @@ import { decodeFragment, encodeFragment } from "./fragment.js";
 import { renderGrid } from "./grid.js";
 import { jobIcons } from "./job-icons.js";
 import { createOutputsPanel } from "./outputs-panel.js";
-import { confirmSave, previewSave, type SaveDeps } from "./save.js";
+import { afterSave, confirmSave, previewSave, type SaveDeps } from "./save.js";
 import { createSaveUi, type SaveOutcome } from "./save-ui.js";
 import { createPanel } from "./panel.js";
 import { createCompareTrack } from "./compare-track.js";
@@ -36,14 +36,13 @@ import {
 } from "./state.js";
 import { compareJob } from "./stats.js";
 import { createUrlWriter } from "./url-writer.js";
+import { message, statusOf } from "./errors.js";
 
 const el = <T extends HTMLElement>(id: string): T => {
     const found = document.getElementById(id);
     if (found === null) throw new Error(`the page has no #${id}`);
     return found as T;
 };
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 function notify(text: string | null): void {
     const box = el("notice");
@@ -59,6 +58,8 @@ async function start(): Promise<void> {
     ]);
     const fromFile = stateFromInitial(initial);
     let state: PageState = fromFile;
+    /** Bumped whenever a link replaces the draft, so a save that finishes later binds only its own draft. */
+    let draftId = 0;
 
     // ---- the fragment
     const urlWriter = createUrlWriter(
@@ -179,16 +180,31 @@ async function start(): Promise<void> {
         notify(`The drawing worker failed: ${e.message || "it could not be loaded"}.`);
     });
 
+    /**
+     * An icon's SVG URL. Under `tune` it names the revision the server loaded this page's packs for, so a page left
+     * behind by another tab's reload (another custom folder, say) gets a 409 instead of the other config's icons.
+     */
+    const svgUrl = (pack: string, name: string): string =>
+        `api/svg/${encodeURIComponent(pack)}/${encodeURIComponent(name)}` +
+        (initial.canSave ? `?r=${initial.file?.revision ?? ""}` : "");
+    const staleView = (e: unknown): void => {
+        if (statusOf(e) === 409)
+            notify(
+                "The project's config was loaded again (in another tab, or it changed): reload this page.",
+            );
+    };
+
     const svgOf = (icon: IconRef): Promise<string> => {
         const key = `${icon.pack}/${icon.name}`;
         let p = svgs.get(key);
         if (p === undefined) {
-            p = getText(
-                `api/svg/${encodeURIComponent(icon.pack)}/${encodeURIComponent(icon.name)}`,
-            );
+            p = getText(svgUrl(icon.pack, icon.name));
             svgs.set(key, p);
             // a failure is tried again next time
-            p.catch(() => svgs.delete(key));
+            p.catch((e: unknown) => {
+                svgs.delete(key);
+                staleView(e);
+            });
         }
         return p;
     };
@@ -366,11 +382,14 @@ async function start(): Promise<void> {
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10_000);
     };
-    const packMeta: PackMeta[] = packs.map(({ id, version, license }) => ({
-        id,
-        version,
-        license,
-    }));
+    // the packs that opened: generate names each one the config lists, whatever was drawn
+    const packMeta: PackMeta[] = packs
+        .filter((p) => p.error === null)
+        .map(({ id, version, license }) => ({
+            id,
+            version,
+            license,
+        }));
     let running: { cancel(): void } | null = null;
     let progressText = "";
     let lastResult: DownloadResult | null = null;
@@ -396,11 +415,7 @@ async function start(): Promise<void> {
                 packMeta,
                 initial.generator,
                 {
-                    fetchSvg: (pack, name, signal) =>
-                        getText(
-                            `api/svg/${encodeURIComponent(pack)}/${encodeURIComponent(name)}`,
-                            signal,
-                        ),
+                    fetchSvg: (pack, name, signal) => getText(svgUrl(pack, name), signal),
                     startWorker() {
                         const w = new Worker("bundle-worker.js", { type: "module" });
                         return {
@@ -470,6 +485,8 @@ async function start(): Promise<void> {
     saveBox.hidden = !initial.canSave;
     let fileName = initial.file?.name ?? null;
     let saveOutcome: SaveOutcome = { kind: "none" };
+    /** Set when a save's new revision is unknown: only a reload can bind the draft again. */
+    let mustReload = false;
     const saveDeps: SaveDeps = {
         configText: (req) => postJson("api/config-text", req),
         save: (req) => postJson("api/save", req),
@@ -512,17 +529,24 @@ async function start(): Promise<void> {
         confirm(p) {
             saveOutcome = { kind: "busy", text: "Saving…" };
             showSave();
+            const draft = draftId;
             void confirmSave(p, saveDeps).then((r) => {
+                const next = afterSave(r, {
+                    base: state.base,
+                    sameDraft: draftId === draft,
+                    current,
+                });
+                current = next.current;
+                mustReload ||= next.mustReload;
+                state = { ...state, base: next.base };
                 if (r.kind !== "saved") saveOutcome = r;
-                else if (r.revision === null) saveOutcome = { kind: "saved-unread", path: r.path };
                 else {
-                    saveOutcome = { kind: "saved", path: r.path, backup: r.backup };
-                    // the file is now what this draft saved: the next save starts from it
-                    current = r.revision;
+                    saveOutcome = next.mustReload
+                        ? { kind: "saved-unread", path: r.path, backup: r.backup }
+                        : { kind: "saved", path: r.path, backup: r.backup };
                     fileName ??= r.path.slice(r.path.lastIndexOf("/") + 1);
-                    state = { ...state, base: r.revision };
-                    checkBase();
                 }
+                checkBase();
                 update(false);
             });
         },
@@ -543,6 +567,8 @@ async function start(): Promise<void> {
     });
     /** Why Save cannot run now; null when it can. */
     const saveBlocked = (): string | null => {
+        if (mustReload)
+            return "The file was saved but could not be read back: reload from file first.";
         if (state.base === null || state.base !== current)
             return "Choose “Load from file” or “Keep my draft” above first.";
         if (strays().length > 0)
@@ -627,8 +653,10 @@ async function start(): Promise<void> {
     /** Takes the state in `hash` over the file's; says what could not be used. */
     const applyFragment = (hash: string): void => {
         urlWriter.known(hash.startsWith("#") ? hash.slice(1) : hash);
-        const decoded = decodeFragment(hash, fromFile);
+        // the custom selection never travels in a link: the one picked here stays
+        const decoded = decodeFragment(hash, { ...fromFile, custom: state.custom });
         state = decoded.state;
+        draftId++;
         const problems = decoded.error === null ? [] : [decoded.error];
         // a set this context does not have (an edited link, a pack not installed here) shows the selection
         const set = state.view.set;

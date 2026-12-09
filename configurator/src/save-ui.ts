@@ -17,7 +17,7 @@ export type SaveOutcome =
     | { kind: "none" }
     | { kind: "busy"; text: string }
     | { kind: "saved"; path: string; backup: string | null }
-    | { kind: "saved-unread"; path: string }
+    | { kind: "saved-unread"; path: string; backup: string | null }
     | { kind: "changed"; message: string }
     | { kind: "error"; message: string }
     | { kind: "done" };
@@ -120,7 +120,13 @@ export function createSaveUi(
                     );
                     break;
                 case "saved-unread":
-                    outcome.append(line(`Saved ${o.path}; reload to keep editing.`), reload());
+                    outcome.append(
+                        line(`Saved ${o.path}; reload to keep editing.`),
+                        ...(o.backup === null
+                            ? []
+                            : [line(`The previous file is kept as ${o.backup}.`)]),
+                        reload(),
+                    );
                     break;
                 case "changed":
                     outcome.append(line(o.message, "error"), reload());

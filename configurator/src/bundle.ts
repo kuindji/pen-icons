@@ -19,6 +19,7 @@ import {
 } from "../../src/index.js";
 import { type DrawJob, drawOne } from "./draw-job.js";
 import type { PageState } from "./state.js";
+import { message } from "./errors.js";
 
 export type PackMeta = Pick<PackInfo, "id" | "version" | "license">;
 
@@ -104,18 +105,21 @@ export function bundleFileCount(icons: number, config: ResolvedConfig): number {
     return one - per + per * icons;
 }
 
-/** generate's files for `icons`: configHash of the config, the generator, each used pack's version and licence. */
+/**
+ * generate's files for `icons`: configHash of the config, the generator, and the version and licence of each pack the
+ * config lists that opened (`packs` holds those), as generate names them, drawn icons or not.
+ */
 export async function bundleFiles(
     icons: DrawnIcon[],
     config: ResolvedConfig,
     packs: PackMeta[],
     generator: string,
 ): Promise<Map<string, string>> {
-    const used = new Set(icons.map((i) => i.pack));
     const meta: Partial<Record<PackId, { version: string | null; license: PackMeta["license"] }>> =
         {};
     for (const p of packs)
-        if (used.has(p.id)) meta[p.id] = { version: p.version, license: p.license };
+        if (config.icons?.[p.id] !== undefined)
+            meta[p.id] = { version: p.version, license: p.license };
     return buildOutputs(icons, {
         targets: config.out.targets ?? [],
         packs: meta,
@@ -165,8 +169,6 @@ export type BundleReply =
     | { id: number; progress: number; total: number }
     | { id: number; error: string }
     | { id: number; zip: Uint8Array; failed: { key: string; error: string }[] };
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * Checks names and the file count again, draws each icon (progress after each), and zips generate's files of those
