@@ -46,7 +46,7 @@ export default defineConfig({
 ```
 
 Every key is optional, but some commands need some keys: `generate` needs `icons` and `out`;
-`preview`, `tune`, `types`, the barrel import and the plugins' `generate` option need `icons`. Each
+`preview`, `types`, the barrel import and the plugins' `generate` option need `icons`. Each
 names the missing key when it fails.
 
 | Key | What it does |
@@ -72,7 +72,7 @@ silently ignored.
 npx pen-icons generate          # draw everything into out.dir
 npx pen-icons generate --check  # write nothing; exit 1 if anything would change
 npx pen-icons preview           # write pen-icons-preview.html beside the config
-npx pen-icons tune              # open the web configurator with this config
+npx pen-icons tune              # tune the style in your browser and save the config
 npx pen-icons types             # write only the barrel's declaration file
 npx pen-icons types --check     # write nothing; exit 1 if it would change
 npx pen-icons notice            # write pen-icons-NOTICE.md beside the config
@@ -105,10 +105,46 @@ itself: Metro, and Next under Turbopack.
 32 px, on light and dark. Open it in a browser to judge your settings. `--out <file>` picks the
 path, and `--indices` numbers each shape for `overrides`.
 
-**`tune`** prints and opens a URL of the web configurator at `https://pen-icons.bearingkind.com`
-with your style, settings, seed and icon list (never your own SVGs or their names). There you can
-try settings live and copy the config back. `--no-open` prints the URL without opening it, and
-`--url <base>` points at another configurator. The configurator is not live yet.
+**`tune`** serves the configurator on this machine and opens it with your config: see
+[Tuning in the browser](#tuning-in-the-browser).
+
+### Tuning in the browser
+
+```sh
+npx pen-icons tune                # serve, open the page, wait for Done or Ctrl-C
+npx pen-icons tune --no-open      # print the URL and open it yourself
+npx pen-icons tune --port 4400    # a fixed port (default: a free one)
+```
+
+`tune` loads your config (with no config file it starts from the defaults; with no `icons` the
+selection starts empty), serves the configurator on `127.0.0.1` and opens it in your browser. The
+page draws your icons from the packs installed in your project, and your `custom.dir` SVGs, on
+light and dark at 16, 24 and 48 px. Drag a setting and the icons redraw. You can compare against
+the style's defaults, another style or a pinned set of settings, enlarge an icon, pick which icons
+the config lists, and download the outputs as a zip or one SVG at a time.
+
+**Save** shows the new config file and its diff against the current one, and writes only after
+you confirm. The saved file holds every setting of the style, not only the ones you changed, so
+a later package version that retunes the defaults never changes your icons. It keeps the file's
+format (`.ts`, `.mjs` and `.js` as a `defineConfig` literal, `.json` as JSON) and the parts the page
+does not edit (`out`, `custom`, `overrides`). Comments, imports other than `defineConfig` and
+computed values are lost, and the dialog says so before you confirm. The previous file is kept
+beside it as `<name>.bak`, then `<name>.bak-2` and so on: a backup is never overwritten. With no
+config file, Save creates `pen-icons.config.ts`.
+
+The server refuses to save when the config file, or a file it imports, changed on disk since the
+page loaded it (an edit, a `git checkout`, another tab's save), and the page offers to reload from
+the file. One gap remains: an editor that writes the file in the very moment of a save can still
+be overwritten (its version is then in the `.bak`).
+
+The URL `tune` opens carries a random token made for this run. Every request but the page's own
+files must send it back, so other pages open in your browser cannot read your project's icons or
+write your config. **Done** on the page stops `tune`.
+
+Working on Pen Icons itself: `bun run configurator` serves the page from source with hot reload on
+`http://127.0.0.1:5317/`, drawing from this repository's packs and fixtures (nothing is saved).
+`bun run configurator -- --project <dir>` serves a project's config as `tune` would, with its
+token and saving.
 
 ## Bundler plugins
 
@@ -838,8 +874,8 @@ The `pen-icons/node` entry holds the Node-only parts the CLI is built on: `loadC
 `/rspack`, `/rollup`, `/esbuild`, `/bun`, `/metro`, `/next` and `/jest`; each loads with `import` and
 with `require()` from a CommonJS config.
 
-Pen Icons makes no network calls and sends no telemetry. `tune` only asks your browser to open a
-URL.
+Pen Icons makes no network calls and sends no telemetry. `tune` serves the page on `127.0.0.1` and
+asks your browser to open it; the page loads nothing from elsewhere.
 
 ## Made by BearingKind
 

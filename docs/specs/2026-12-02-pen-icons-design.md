@@ -75,8 +75,9 @@ Failure even if it technically works:
 - Icons that do not read at 16 px.
 - Output that changes between runs, machines or Node versions for the same
   config and pack version.
-- Network access or telemetry from the package. `tune` opens a URL in the
-  browser; the package itself never calls out.
+- Network access or telemetry from the package. `tune` serves the page on
+  `127.0.0.1` and opens it in the browser; the package itself never calls
+  out.
 - BearingKind branding inside the rendered icons. Branding goes in the CLI
   output, generated file headers, the README and the website.
 - Shipping third-party pack icons inside the npm package. The user's own
@@ -371,12 +372,14 @@ Icon names, from a list or from a pack's files, must match
   icons at 16, 20, 24 and 32 px, light and dark, with subpath indices on
   demand. Needed to tune the importer, and useful to users. It reports the
   same icon failures as `generate` and exits 1 on any.
-- `pen-icons tune`: opens the web configurator with the current style,
-  settings, seed and icon list encoded in the URL. The page offers the
-  config back for copying. Default base URL `https://pen-icons.bearingkind.com`
-  (overridable by a flag). Changed 2026-12-09: `tune` serves the configurator
-  from the package on localhost and offers to overwrite the config file
+- `pen-icons tune [--port <n>] [--no-open]`: serves the configurator, built
+  into the package (`dist/configurator/`), on `127.0.0.1` (a free port unless
+  `--port`), with a per-run token, and opens it with the config's style,
+  settings, seed and icon list in the URL. The page saves the tuned config
+  back after showing its diff (the old file kept as `<name>.bak`,
+  `<name>.bak-2`, …) and stops `tune` with Done
   ([the configurator spec](2026-12-09-pen-icons-configurator-design.md)).
+  Changed 2026-12-09: it used to open the hosted page; `--url` is gone.
 - Every command prints one line naming Pen Icons and its website.
 
 ### Outputs
@@ -446,10 +449,10 @@ Each is its own plan:
    [the styles spec](2026-12-07-pen-icons-styles-design.md): eleven styles
    beside Pen (`brush`, `dry-brush`, `pencil`, `rough`, `spatter`, `neon`,
    `constellation`, `cut-paper`, `stamp`, `pixelate`, `wind`), all shipped.
-4. **Web configurator** (plan 4, brought forward 2026-12-09): in this repo,
+4. **Web configurator** (plan 4, brought forward 2026-12-09): done in plan 4,
    designed in [the configurator spec](2026-12-09-pen-icons-configurator-design.md);
-   hosted on the subdomain later. `tune` serves it locally, so it ships before
-   release.
+   `tune` serves it from the package. Hosting it on the subdomain is still to
+   come.
 5. **Filled pack adapters:** Material Symbols, Phosphor, Font Awesome Free,
    Heroicons. Moved to very late (owner, 2026-12-09).
 6. **BearingKind adopts the package** for its own icons, in BearingKind's

@@ -1,6 +1,8 @@
 # Pen Icons configurator: design
 
-Date: 2026-12-09. Status: draft for the owner's approval.
+Date: 2026-12-09. Status: built in plan 4 (last code commit `79ec4ed`);
+the page's design awaits the owner's review, and hosting on the subdomain is
+still to come.
 
 Roadmap item 5 of [the main spec](2026-12-02-pen-icons-design.md), brought
 forward: it comes next, before the filled pack adapters (item 4), which move
@@ -230,3 +232,17 @@ changed on disk, binds only to `127.0.0.1`.
 - `tune`'s flags (`--port`, `--no-open`; whether `--url` stays).
 - Keeping `<name>.bak` on save.
 - How the hosted site's pack files are produced (at deploy time).
+
+Builder's calls made in plan 4:
+
+- Dev server and build: Bun's HTML bundling (`bun run configurator` with
+  `--project <dir>` for a real project; `scripts/build-configurator.ts` for
+  `dist/configurator/`). The workers are separate bundles (`worker.js`,
+  `bundle-worker.js`) beside the page. The background tile is inlined into
+  the CSS, so `dist/configurator/` has no `assets/` folder.
+- The zip writer is this repo's own (`src/zip.ts`, stored entries).
+- `tune` takes `--port` and `--no-open`; `--url` is gone.
+- Save keeps every previous file: `<name>.bak`, then `<name>.bak-2` and so
+  on.
+- Colours: BearingKind's site has dark app palettes only, so the page uses
+  Journal's light and dark palettes, with a system/light/dark toggle.
