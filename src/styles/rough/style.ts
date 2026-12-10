@@ -75,6 +75,7 @@ export function roughForSize(s: RoughSettings, size: number | undefined): Rough 
 
 export const roughStyle: Style<RoughSettings> = {
     name: "rough",
+    animation: "boil",
     defaults: ROUGH_DEFAULTS,
     ranges: ROUGH_RANGES,
     integers: INTEGERS,

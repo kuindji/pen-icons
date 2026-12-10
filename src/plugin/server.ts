@@ -12,6 +12,7 @@ import {
     type PluginConfig,
 } from "../config/load.js";
 import { type IconLists, requireIcons } from "../config/schema.js";
+import { animationWarnings } from "../animate/warnings.js";
 import { type DrawnIcon, drawIcon } from "../draw.js";
 import { noticeText, type OutputContext } from "../generate/outputs.js";
 import { drawRequestFor } from "../generate/request.js";
@@ -323,6 +324,7 @@ export function createIconServer(opts: IconServerOptions): IconServer {
         let icon: DrawnIcon;
         try {
             icon = drawIcon(drawRequestFor(c.config, id, name, svg));
+            for (const warning of animationWarnings(icon)) log(`Pen Icons: warning: ${warning}`);
         } catch (e) {
             throw new Unservable(inSource(pack, name, c.baseDir, describe(e)), watch);
         }

@@ -61,6 +61,7 @@ export function cutPaperForSize(s: CutPaperSettings, size: number | undefined): 
 
 export const cutPaperStyle: Style<CutPaperSettings> = {
     name: "cut-paper",
+    animation: "boil",
     defaults: CUT_PAPER_DEFAULTS,
     ranges: CUT_PAPER_RANGES,
     integers: INTEGERS,

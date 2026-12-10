@@ -51,6 +51,7 @@ export function neonForSize(s: NeonSettings, size: number | undefined): Neon {
 
 export const neonStyle: Style<NeonSettings> = {
     name: "neon",
+    animation: null,
     defaults: NEON_DEFAULTS,
     ranges: NEON_RANGES,
     integers: INTEGERS,

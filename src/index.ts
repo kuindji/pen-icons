@@ -8,6 +8,9 @@ export {
     normalizeAnimate,
     validateAnimate,
 } from "./animate/settings.js";
+export { animationCss, animationKey, BASE_CYCLE_MS } from "./animate/css.js";
+export { BOIL_MAX_PX } from "./animate/draw.js";
+export { animationWarnings } from "./animate/warnings.js";
 export { ConfigError } from "./config/errors.js";
 export { configHashInput, sha256Hex } from "./config/hash.js";
 export {

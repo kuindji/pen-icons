@@ -75,6 +75,7 @@ export function pencilForSize(s: PencilSettings, size: number | undefined): Penc
 
 export const pencilStyle: Style<PencilSettings> = {
     name: "pencil",
+    animation: "boil",
     defaults: PENCIL_DEFAULTS,
     ranges: PENCIL_RANGES,
     integers: INTEGERS,

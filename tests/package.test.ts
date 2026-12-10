@@ -18,8 +18,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installPacked, must, packedPackage } from "./packed.js";
 import { buildConfigurator } from "../scripts/build-configurator.js";
-import { STYLE_NAMES } from "../src/styles/index.js";
-import { GOLDEN_CASES } from "./styles/cases.js";
+import { drawIcon } from "../src/draw.js";
+import { bindStyle, STYLE_NAMES, type StyleName } from "../src/styles/index.js";
+import { GOLDEN_CASES, type StyleCase, TABLER_FILLED_HEART } from "./styles/cases.js";
 import { casePrefix, readCase, styleGoldenEntries } from "./styles/helpers.js";
 
 const repo = resolve(import.meta.dir, "..");
@@ -77,6 +78,60 @@ const DRAW_ENTRIES = `(entries, { bindStyle, drawIcon }) => {
     }
     return out;
 }`;
+
+/** One animated case per animation kind (Tasks 4 and 5 add flicker, twinkle and flow). */
+const ANIM_CASES: readonly { style: StyleName; c: StyleCase }[] = [
+    { style: "pen", c: GOLDEN_CASES.find((g) => g.name === "ring") as StyleCase },
+    { style: "stamp", c: TABLER_FILLED_HEART },
+];
+const ANIM_ENTRIES = ANIM_CASES.map(({ style, c }) => ({
+    key: `${style}/${c.pack}/${c.name}`,
+    style,
+    pack: c.pack,
+    name: c.name,
+    svg: readCase(c),
+    idPrefix: casePrefix(c),
+}));
+const ANIM_SETTINGS = { strength: 0.4, speed: 1.5 };
+
+/** Draws each animated entry with the package's `drawIcon`: key → its CSS and its drawings' animated bodies. */
+const DRAW_ANIM = `(entries, { bindStyle, drawIcon }) => {
+    const out = {};
+    for (const e of entries) {
+        const icon = drawIcon({
+            svg: e.svg,
+            pack: e.pack,
+            name: e.name,
+            style: bindStyle(e.style, {}),
+            seed: "golden",
+            idPrefix: e.idPrefix,
+            sizes: [16, 24],
+            animate: ${JSON.stringify(ANIM_SETTINGS)},
+        });
+        out[e.key] = { css: icon.animation.css, animated: icon.drawings.map((d) => d.animated) };
+    }
+    return out;
+}`;
+
+/** The same, drawn here under Bun from the source: what Node and the sandbox must reproduce byte for byte. */
+const ANIM_EXPECTED = Object.fromEntries(
+    ANIM_ENTRIES.map((e) => {
+        const icon = drawIcon({
+            svg: e.svg,
+            pack: e.pack,
+            name: e.name,
+            style: bindStyle(e.style, {}),
+            seed: "golden",
+            idPrefix: e.idPrefix,
+            sizes: [16, 24],
+            animate: ANIM_SETTINGS,
+        });
+        return [
+            e.key,
+            { css: icon.animation?.css, animated: icon.drawings.map((d) => d.animated) },
+        ];
+    }),
+);
 
 beforeAll(() => {
     installPacked(projectDir);
@@ -166,6 +221,25 @@ process.stdout.write(JSON.stringify(out));
         const r = runNode(["style-golden.mjs"]);
         expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
         expect(JSON.parse(r.stdout)).toEqual(STYLE_TABLE);
+    }, 120_000);
+
+    test("animated drawings, drawn by the packed package, match Bun's byte for byte", () => {
+        for (const v of Object.values(ANIM_EXPECTED)) {
+            expect(v.css?.length ?? 0).toBeGreaterThan(0);
+            for (const a of v.animated) expect(a?.length ?? 0).toBeGreaterThan(0);
+        }
+        writeFileSync(join(projectDir, "anim-entries.json"), JSON.stringify(ANIM_ENTRIES));
+        writeFileSync(
+            join(projectDir, "anim.mjs"),
+            `import { readFileSync } from "node:fs";
+import * as core from "pen-icons";
+const draw = ${DRAW_ANIM};
+process.stdout.write(JSON.stringify(draw(JSON.parse(readFileSync("anim-entries.json", "utf8")), core)));
+`,
+        );
+        const r = runNode(["anim.mjs"]);
+        expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
+        expect(JSON.parse(r.stdout)).toEqual(ANIM_EXPECTED);
     }, 120_000);
 
     test("a user NOTICE.md in out.dir: exit 1, named, nothing changed", () => {
@@ -401,6 +475,7 @@ process.stdout.write(JSON.stringify(out));
             crossing: read("tests/fixtures/custom/crossing.svg"),
             crossingGolden: read("tests/fixtures/golden/custom-crossing.svg"),
             styleEntries: STYLE_ENTRIES,
+            animEntries: ANIM_ENTRIES,
             // every Pen golden, so each branch of Pen's renderer runs under the Math traps
             penGoldens: GOLDEN.map((g) => ({
                 pack: g.pack,
@@ -446,6 +521,7 @@ try {
     probe = e.message;
 }
 const drawEntries = ${DRAW_ENTRIES};
+const drawAnim = ${DRAW_ANIM};
 const draw = (pack, name, svg, sizes) =>
     drawIcon({ svg, pack, name, style: bindStyle("pen", {}), seed: "golden", idPrefix: "pi-" + pack + "-" + name, sizes });
 const doc = (icon) => svgDocument(icon.drawings[0].body) + "\\n";
@@ -456,6 +532,7 @@ const url = encodeTuneUrl(payload, "https://pen-icons.bearingkind.com/");
 globalThis.result = {
     probe,
     styleBodies: drawEntries(inputs.styleEntries, { bindStyle, drawIcon }),
+    animated: drawAnim(inputs.animEntries, { bindStyle, drawIcon }),
     penGoldensDiffering: inputs.penGoldens
         .filter((g) => doc(draw(g.pack, g.name, g.svg)) !== g.golden)
         .map((g) => g.pack + "/" + g.name),
@@ -571,6 +648,7 @@ process.stdout.write(JSON.stringify(result));
         expect(JSON.parse(r.stdout)).toEqual({
             probe: "Math.sin is not portable",
             styleBodies: STYLE_TABLE,
+            animated: ANIM_EXPECTED,
             penGoldensDiffering: [],
             calendar: true,
             crossing: true,

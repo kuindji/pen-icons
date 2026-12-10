@@ -72,6 +72,7 @@ function bind(
     return {
         name,
         settings,
+        animation: style.animation,
         lineWidth: style.lineWidth(settings),
         draw: (art, ctx) => style.draw(art, settings, ctx),
         work: (art, size) => style.work(art, settings, size),

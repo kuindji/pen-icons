@@ -52,6 +52,7 @@ export function brushForSize(s: BrushSettings, size: number | undefined): Brush 
 
 export const brushStyle: Style<BrushSettings> = {
     name: "brush",
+    animation: "boil",
     defaults: BRUSH_DEFAULTS,
     ranges: BRUSH_RANGES,
     integers: [],

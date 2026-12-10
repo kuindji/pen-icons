@@ -67,6 +67,7 @@ export function spatterForSize(s: SpatterSettings, size: number | undefined): Sp
 
 export const spatterStyle: Style<SpatterSettings> = {
     name: "spatter",
+    animation: "boil",
     defaults: SPATTER_DEFAULTS,
     ranges: SPATTER_RANGES,
     integers: INTEGERS,

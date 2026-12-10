@@ -195,6 +195,7 @@ describe("the markup budget", () => {
     const sized = (k: number): BoundStyle => ({
         name: "pen",
         settings: {},
+        animation: null,
         lineWidth: 1.75,
         draw: () => "x".repeat(k),
         work: () => 1,

@@ -56,6 +56,7 @@ export function dryBrushForSize(s: DryBrushSettings, size: number | undefined): 
 
 export const dryBrushStyle: Style<DryBrushSettings> = {
     name: "dry-brush",
+    animation: "boil",
     defaults: DRY_BRUSH_DEFAULTS,
     ranges: DRY_BRUSH_RANGES,
     integers: INTEGERS,

@@ -78,6 +78,7 @@ export function windForSize(s: WindSettings, size: number | undefined): Wind {
 
 export const windStyle: Style<WindSettings> = {
     name: "wind",
+    animation: null,
     defaults: WIND_DEFAULTS,
     ranges: WIND_RANGES,
     integers: INTEGERS,

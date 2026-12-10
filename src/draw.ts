@@ -1,5 +1,8 @@
 // One icon from SVG text to styled markup: import once, check the work, draw once per size.
 
+import { animationCss, animationKey } from "./animate/css.js";
+import { boilAmplitude, boilBody } from "./animate/draw.js";
+import { type AnimateSettings, type AnimationKind, normalizeAnimate } from "./animate/settings.js";
 import { ConfigError } from "./config/errors.js";
 import { SvgError } from "./svg/errors.js";
 import {
@@ -24,18 +27,28 @@ export interface DrawRequest {
     thresholds?: ImportThresholds;
     /** Called once per drawing, in `drawings` order, with the work the style estimates, before the budget check. */
     onWork?: (size: number | undefined, work: number) => void;
+    /** The config's `animate`: with it, each drawing of a style that animates also gets its animated body. */
+    animate?: AnimateSettings;
 }
 
 export interface Drawing {
     size: number | undefined;
     idPrefix: string;
+    /** The drawing at rest, exactly as without `animate`. */
     body: string;
+    /** The animated inner markup (frames or tagged parts); absent without `animate`, for a style that doesn't
+     * animate, or when it went over the markup budget. */
+    animated?: string;
+    /** Why this drawing's animated body was dropped (over the markup budget). */
+    animationDropped?: string;
 }
 
 export interface DrawnIcon {
     pack: string;
     name: string;
     drawings: Drawing[];
+    /** Present exactly when the request had `animate` and the style animates: the kind, its key and its CSS. */
+    animation?: { kind: AnimationKind; key: string; css: string };
 }
 
 /** Points one drawing may take, as the style estimates them. */
@@ -75,6 +88,13 @@ export function importOptionsFor(req: DrawRequest): ImportOptions {
 }
 
 export function drawIcon(req: DrawRequest): DrawnIcon {
+    return drawIconWith(req, { markupBudget: MARKUP_BUDGET });
+}
+
+/** drawIcon with the markup budget for animated bodies as a parameter (tests force the fallback with it). */
+export function drawIconWith(req: DrawRequest, limits: { markupBudget: number }): DrawnIcon {
+    const animate = req.animate === undefined ? undefined : normalizeAnimate(req.animate);
+    const kind = animate === undefined ? null : req.style.animation;
     const sizes = validateSizes(req.sizes);
     const { art } = importSvg(req.svg, importOptionsFor(req));
     const list: (number | undefined)[] = sizes ?? [undefined];
@@ -88,7 +108,7 @@ export function drawIcon(req: DrawRequest): DrawnIcon {
             );
     }
     const seed = `${req.seed}/${req.pack}/${req.name}`;
-    return {
+    const icon: DrawnIcon = {
         pack: req.pack,
         name: req.name,
         drawings: list.map((size) => {
@@ -99,9 +119,26 @@ export function drawIcon(req: DrawRequest): DrawnIcon {
                     "too-complex",
                     `its drawing takes ${body.length} characters${size === undefined ? "" : ` at ${size} px`}, over the budget of ${MARKUP_BUDGET}`,
                 );
-            return { size, idPrefix, body };
+            const d: Drawing = { size, idPrefix, body };
+            if (kind !== null && animate !== undefined) {
+                const animated =
+                    kind === "boil"
+                        ? boilBody(body, seed, idPrefix, boilAmplitude(animate.strength, size))
+                        : req.style.draw(art, { seed, size, idPrefix, animated: true });
+                if (animated.length > limits.markupBudget)
+                    d.animationDropped = `animation dropped (${animated.length} characters, over the budget of ${limits.markupBudget})`;
+                else d.animated = animated;
+            }
+            return d;
         }),
     };
+    if (kind !== null && animate !== undefined)
+        icon.animation = {
+            kind,
+            key: animationKey(kind, animate),
+            css: animationCss(kind, animate),
+        };
+    return icon;
 }
 
 /**

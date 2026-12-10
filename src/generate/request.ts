@@ -19,6 +19,7 @@ export function drawRequestFor(
         idPrefix: `${c.out.idPrefix}-${pack}-${name}`,
     };
     if (c.sizes !== undefined) req.sizes = c.sizes;
+    if (c.animate !== undefined) req.animate = c.animate;
     const override = Object.hasOwn(c.overrides, `${pack}/${name}`)
         ? c.overrides[`${pack}/${name}`]
         : undefined;

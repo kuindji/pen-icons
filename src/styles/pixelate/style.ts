@@ -34,6 +34,7 @@ export function pixelateForSize(s: PixelateSettings, _size: number | undefined):
 
 export const pixelateStyle: Style<PixelateSettings> = {
     name: "pixelate",
+    animation: null,
     defaults: PIXELATE_DEFAULTS,
     ranges: PIXELATE_RANGES,
     integers: INTEGERS,

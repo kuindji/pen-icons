@@ -69,6 +69,7 @@ export function constellationForSize(
 
 export const constellationStyle: Style<ConstellationSettings> = {
     name: "constellation",
+    animation: null,
     defaults: CONSTELLATION_DEFAULTS,
     ranges: CONSTELLATION_RANGES,
     integers: INTEGERS,

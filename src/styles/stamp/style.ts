@@ -53,6 +53,7 @@ export function stampForSize(s: StampSettings, size: number | undefined): Stamp 
 
 export const stampStyle: Style<StampSettings> = {
     name: "stamp",
+    animation: "boil",
     defaults: STAMP_DEFAULTS,
     ranges: STAMP_RANGES,
     integers: INTEGERS,

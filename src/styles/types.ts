@@ -1,5 +1,6 @@
 // The contract every drawing style meets, and a style bound to validated settings.
 
+import type { AnimationKind } from "../animate/settings.js";
 import type { Art } from "../geom/types.js";
 import type { StyleName } from "./index.js";
 import type { RangeTree } from "./validate.js";
@@ -11,6 +12,8 @@ export interface DrawContext {
     size: number | undefined;
     /** Prefix for every id in the drawing. */
     idPrefix: string;
+    /** Set only when drawing the animated body of a flicker, twinkle or flow style: tag the parts that move. */
+    animated?: true;
 }
 
 export interface Style<S> {
@@ -22,6 +25,8 @@ export interface Style<S> {
     integers: readonly string[];
     /** `raw` merged over the defaults; a `ConfigError` naming the key path (under `path`) when it is wrong. */
     validate(raw: unknown, path: string): S;
+    /** The style's hover animation; null for none. */
+    animation: AnimationKind | null;
     /** The width the importer gives a source stroke of 2. */
     lineWidth(settings: S): number;
     /** The icon's inner SVG markup. */
@@ -34,6 +39,7 @@ export interface Style<S> {
 export interface BoundStyle {
     name: StyleName;
     settings: unknown;
+    animation: AnimationKind | null;
     lineWidth: number;
     draw(art: Art, ctx: DrawContext): string;
     work(art: Art, size: number | undefined): number;

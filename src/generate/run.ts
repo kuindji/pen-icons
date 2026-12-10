@@ -1,5 +1,6 @@
 // `pen-icons generate`: load the config, draw every listed icon, write the outputs all or nothing (Node).
 
+import { animationWarnings } from "../animate/warnings.js";
 import { relative, resolve, sep } from "node:path";
 import { declarationPath, inConfigFile, loadConfig } from "../config/load.js";
 import {
@@ -40,6 +41,8 @@ export interface GenerateReport {
     configPath: string;
     /** One-line notes about the config, to print once (see LoadedConfig). */
     notes: string[];
+    /** One line per drawing whose animation was dropped for the markup budget (see animationWarnings). */
+    warnings: string[];
     /** The barrel's declaration file (absolute) and whether it was written (with `check`, differs); undefined when
      * none is configured or `declaration` is "skip". */
     declaration: { path: string; changed: boolean } | undefined;
@@ -235,6 +238,7 @@ export async function generate(opts: GenerateOptions): Promise<GenerateReport> {
         outDir,
         configPath: loaded.path,
         notes: loaded.notes,
+        warnings: icons.flatMap(animationWarnings),
         declaration: undefined,
         inputs: mergeWatch(fromConfig, {
             files: read,

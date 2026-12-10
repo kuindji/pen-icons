@@ -92,6 +92,7 @@ export function penForSize(s: PenSettings, size: number | undefined): Pen {
 
 export const penStyle: Style<PenSettings> = {
     name: "pen",
+    animation: "boil",
     defaults: PEN_DEFAULTS,
     ranges: PEN_RANGES,
     integers: [],
