@@ -237,6 +237,8 @@
         "configurator": "bun --hot configurator/dev.ts",
         "typecheck": "tsc -p tsconfig.json",
         "build": "tsc -p tsconfig.build.json && bun scripts/build-static.ts && bun scripts/build-configurator.ts",
+        "site": "bun scripts/build-site.ts",
+        "site:deploy": "bun run site && bunx wrangler@4.172.1 deploy",
         "pack:local": "rm -rf dist && bun run build && rm -rf dist-pack && mkdir dist-pack && npm pack --pack-destination dist-pack && mv dist-pack/pen-icons-*.tgz dist-pack/pen-icons.tgz"
     },
     "devDependencies": {

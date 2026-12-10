@@ -1,4 +1,5 @@
-// The dev bench's TuneContext: this repository's packs, the fixture and the samples; saving is off.
+// The dev bench's TuneContext: this repository's packs, the fixture and the samples; saving is off. With `hosted`, the
+// same context for the public site (scripts/build-site.ts): the config's defaults, no custom icons.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,22 +47,36 @@ function namesIn(file: string): string[] {
     return raw;
 }
 
-/** The bench in `repo`: Pen at its defaults over the fixture; packs from the repo's node_modules. */
-export function devContext(repo: string): TuneContext {
+/**
+ * The bench in `repo`: Pen over the fixture; packs from the repo's node_modules. The bench uses the fixture's seed and
+ * sizes and this repo's custom test icons; `hosted` uses the config's defaults and no custom pack.
+ */
+export function devContext(repo: string, opts: { hosted?: boolean } = {}): TuneContext {
+    const hosted = opts.hosted === true;
+    const fixture = hosted ? FIXTURE.filter((i) => i.pack !== "custom") : FIXTURE;
     const lists: Record<string, string[]> = {};
-    for (const { pack, name } of FIXTURE) (lists[pack] ??= []).push(name);
+    for (const { pack, name } of fixture) (lists[pack] ??= []).push(name);
     // the bench's config: what initial() reports and what config-text writes over
-    const base = resolveConfig({
-        seed: FIXTURE_SEED,
-        sizes: FIXTURE_SIZES,
-        icons: lists,
-        custom: { dir: CUSTOM_DIR },
-    });
+    const base = resolveConfig(
+        hosted
+            ? { icons: lists }
+            : {
+                  seed: FIXTURE_SEED,
+                  sizes: FIXTURE_SIZES,
+                  icons: lists,
+                  custom: { dir: CUSTOM_DIR },
+              },
+    );
+    const customDir = hosted ? undefined : CUSTOM_DIR;
+    const packIds = PACK_IDS.filter((id) => !(hosted && id === "custom"));
     const opened = new Map<PackId, Promise<Pack>>();
     const pack = (id: PackId): Promise<Pack> => {
         let p = opened.get(id);
         if (p === undefined) {
-            p = openPack(id, { baseDir: repo, customDir: CUSTOM_DIR });
+            p = openPack(
+                id,
+                customDir === undefined ? { baseDir: repo } : { baseDir: repo, customDir },
+            );
             opened.set(id, p);
         }
         return p;
@@ -71,7 +86,7 @@ export function devContext(repo: string): TuneContext {
             return {
                 payload: tunePayload(base),
                 custom: base.icons?.custom ?? [],
-                customDir: CUSTOM_DIR,
+                customDir: customDir ?? null,
                 overrides: {},
                 idPrefix: base.out.idPrefix,
                 targets: ["svg"],
@@ -82,7 +97,7 @@ export function devContext(repo: string): TuneContext {
         },
         async packs() {
             const out: PackInfo[] = [];
-            for (const id of PACK_IDS) {
+            for (const id of packIds) {
                 const p = await pack(id);
                 out.push({
                     id,
@@ -96,7 +111,7 @@ export function devContext(repo: string): TuneContext {
         },
         async sets() {
             return [
-                { id: "fixture", label: "Fixture", icons: FIXTURE },
+                { id: "fixture", label: "Fixture", icons: fixture },
                 ...SAMPLES.map((s) => ({
                     id: s.id,
                     label: s.label,

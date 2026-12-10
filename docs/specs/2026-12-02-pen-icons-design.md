@@ -451,8 +451,9 @@ Each is its own plan:
    `constellation`, `cut-paper`, `stamp`, `pixelate`, `wind`), all shipped.
 4. **Web configurator** (plan 4, brought forward 2026-12-09): done in plan 4,
    designed in [the configurator spec](2026-12-09-pen-icons-configurator-design.md);
-   `tune` serves it from the package. Hosting it on the subdomain is still to
-   come.
+   `tune` serves it from the package. Hosted at
+   `https://pen-icons.bearingkind.com` since 2026-12-10 (Cloudflare Workers
+   static assets; `bun run site:deploy`).
 5. **Filled pack adapters:** Material Symbols, Phosphor, Font Awesome Free,
    Heroicons. Moved to very late (owner, 2026-12-09).
 6. **BearingKind adopts the package** for its own icons, in BearingKind's

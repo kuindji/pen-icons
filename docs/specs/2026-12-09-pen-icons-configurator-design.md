@@ -1,7 +1,8 @@
 # Pen Icons configurator: design
 
 Date: 2026-12-09. Status: built in plan 4 (last code commit `50955d8`);
-design approved by the owner; hosting on the subdomain is still to come.
+design approved by the owner; hosted at `pen-icons.bearingkind.com` since
+2026-12-10.
 
 Roadmap item 4 of [the main spec](2026-12-02-pen-icons-design.md), brought
 forward: it comes next, before the filled pack adapters (item 5), which move
@@ -119,8 +120,14 @@ interface IconSource {
   user's project: its installed packs (resolved as `generate` resolves them)
   and its custom icons (they never leave the machine; they are not in the
   URL).
-- **Hosted:** static files deployed beside the page (later, not in the npm
-  package).
+- **Hosted:** static files deployed beside the page (not in the npm
+  package). `scripts/build-site.ts` writes them from the dev context in
+  hosted mode: the config's defaults over the fixture's pack icons, the
+  fixture and sample sets, this repo's installed packs, no custom pack, no
+  saving. Served by Cloudflare Workers static assets (free; `_headers` types
+  the extensionless answers), chosen over S3 and CloudFront because the
+  domain's DNS is already on Cloudflare (owner, 2026-12-10: the cheaper
+  host).
 
 ### State
 

@@ -144,7 +144,9 @@ write your config. **Done** on the page stops `tune`.
 Working on Pen Icons itself: `bun run configurator` serves the page from source with hot reload on
 `http://127.0.0.1:5317/`, drawing from this repository's packs and fixtures (nothing is saved).
 `bun run configurator -- --project <dir>` serves a project's config as `tune` would, with its
-token and saving.
+token and saving. `bun run site` builds the hosted page into `dist-site/` (the page plus its `api/`
+answers as static files, from this repository's packs); `bun run site:deploy` builds and deploys it
+to Cloudflare (`wrangler.jsonc`).
 
 ## Bundler plugins
 

@@ -1,0 +1,9 @@
+// The hosted configurator: static files only (built by `bun run site`), served by Cloudflare at the subdomain.
+{
+    "name": "pen-icons",
+    "compatibility_date": "2026-12-10",
+    "assets": { "directory": "./dist-site" },
+    "routes": [{ "pattern": "pen-icons.bearingkind.com", "custom_domain": true }],
+    "workers_dev": false,
+    "preview_urls": false,
+}
