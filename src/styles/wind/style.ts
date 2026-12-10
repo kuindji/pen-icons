@@ -78,13 +78,18 @@ export function windForSize(s: WindSettings, size: number | undefined): Wind {
 
 export const windStyle: Style<WindSettings> = {
     name: "wind",
-    animation: null,
+    animation: "flow",
     defaults: WIND_DEFAULTS,
     ranges: WIND_RANGES,
     integers: INTEGERS,
     validate: settingsValidator(WIND_DEFAULTS, WIND_RANGES, INTEGERS),
     lineWidth: (s) => s.width,
     draw: (art, s, ctx) =>
-        windBody(art, { seed: ctx.seed, idPrefix: ctx.idPrefix, p: windForSize(s, ctx.size) }),
+        windBody(art, {
+            seed: ctx.seed,
+            idPrefix: ctx.idPrefix,
+            p: windForSize(s, ctx.size),
+            animated: ctx.animated === true,
+        }),
     work: (art, s, size) => windWork(art, windForSize(s, size)),
 };

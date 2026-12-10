@@ -112,3 +112,60 @@ describe("Constellation twinkle", () => {
         expect(layers).toBe(2);
     });
 });
+
+describe("Wind flow", () => {
+    test("each streak path keeps its merged path, tagged, with its streaks split into hidden groups", () => {
+        let tagged = 0;
+        for (const { rest, anim, what } of drawings("wind")) {
+            const restStreaks = all(rest).filter(
+                (n) =>
+                    n.name === "path" &&
+                    n.attrs["stroke-width"] !== undefined &&
+                    /[hvl]/.test(n.attrs.d ?? ""),
+            );
+            const nodes = all(anim);
+            const merged = nodes.filter((n) => n.attrs["data-pi-anim"] === "streaks");
+            merged.forEach((m, i) => {
+                tagged++;
+                expect(m.attrs.d).toBe(restStreaks[i]?.attrs.d);
+                const at = nodes.indexOf(m);
+                const groups: SvgNode[] = [];
+                for (
+                    let j = at + 1;
+                    j < nodes.length && /^flow\d$/.test(nodes[j]?.attrs["data-pi-anim"] ?? "");
+                    j++
+                )
+                    groups.push(nodes[j] as SvgNode);
+                expect(groups.length).toBeGreaterThan(0);
+                for (const g of groups) {
+                    expect(g.attrs.opacity).toBe("0");
+                    expect(g.attrs["stroke-width"]).toBe(m.attrs["stroke-width"]);
+                    expect(g.attrs["stroke-opacity"]).toBe(m.attrs["stroke-opacity"]);
+                }
+                expect(sorted(groups.flatMap((g) => subpaths(g.attrs.d ?? "")))).toEqual(
+                    sorted(subpaths(m.attrs.d ?? "")),
+                );
+            });
+            // the streaks sit in the butt-capped group, so a dash never paints past a streak's own ends
+            const root = parseSvg(`<svg>${anim}</svg>`);
+            const capped = (n: SvgNode, butt: boolean): void => {
+                const here =
+                    n.attrs["stroke-linecap"] === undefined
+                        ? butt
+                        : n.attrs["stroke-linecap"] === "butt";
+                if (/^flow\d$/.test(n.attrs["data-pi-anim"] ?? ""))
+                    expect({ what, butt: here }).toEqual({ what, butt: true });
+                for (const k of n.children) capped(k, here);
+            };
+            capped(root, false);
+            const stripped = anim
+                .replaceAll(' data-pi-anim="streaks"', "")
+                .replace(
+                    /<path d="[^"]*" stroke-width="[^"]*"( stroke-opacity="[^"]*")? opacity="0" data-pi-anim="flow\d"\/>/g,
+                    "",
+                );
+            expect({ what, body: stripped }).toEqual({ what, body: rest });
+        }
+        expect(tagged).toBeGreaterThan(0);
+    });
+});

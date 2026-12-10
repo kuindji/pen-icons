@@ -1,5 +1,6 @@
 // Draws an Art in a gust: the icon drawn plainly, scaled down a little and moved upwind, with streaks trailing
 // downwind off every edge where the ink ends. Ink is currentColor; deterministic.
+import { mulberry32, seedOf } from "../../random.js";
 import type { Art, P } from "../../geom/types.js";
 import { cos, hypot, PI, sin } from "../../math.js";
 import { type Canvas, finish, newCanvas } from "../shared/canvas.js";
@@ -163,10 +164,19 @@ function inkAhead(
  * Streaks of one width and opacity share one path. Draws, per trailing edge: the chance, then when it passes the
  * length (two), the width and the opacity.
  */
-function streaks(c: Canvas, art: Art, width: number, p: Wind): string {
+/** Flow's phase groups; each streak's group comes from its own PRNG, never the canvas's. */
+const FLOW_GROUPS = 3;
+
+function streaks(
+    c: Canvas,
+    art: Art,
+    width: number,
+    p: Wind,
+    phase: (() => number) | null,
+): string {
     const { u, v } = axes(p.direction);
     const ink = inkCoverage(art, width);
-    const paths = new Map<string, { w: number; o: number; d: string }>();
+    const paths = new Map<string, { w: number; o: number; d: string; parts: string[] }>();
     for (const row of scanRows(p)) {
         const inked: boolean[] = [];
         for (let m = row.m0; m <= row.m1; m++) inked.push(ink(at(u, v, row.s, m)));
@@ -212,24 +222,45 @@ function streaks(c: Canvas, art: Art, width: number, p: Wind): string {
             const [x, y] = from;
             const step =
                 dy === 0 ? `h${nums([dx])}` : dx === 0 ? `v${nums([dy])}` : `l${nums([dx, dy])}`;
-            const entry = paths.get(key) ?? { w, o, d: "" };
-            entry.d += `M${nums([x, y])}${step}`;
+            const entry = paths.get(key) ?? { w, o, d: "", parts: [] };
+            const part = `M${nums([x, y])}${step}`;
+            entry.d += part;
+            entry.parts.push(part);
             paths.set(key, entry);
         }
     }
     let out = "";
-    for (const { w, o, d } of paths.values())
-        out += `<path d="${d}" stroke-width="${f(w)}"${o < 1 ? ` stroke-opacity="${o}"` : ""}/>`;
+    for (const { w, o, d, parts } of paths.values()) {
+        const paint = `stroke-width="${f(w)}"${o < 1 ? ` stroke-opacity="${o}"` : ""}`;
+        if (phase === null) {
+            out += `<path d="${d}" ${paint}/>`;
+            continue;
+        }
+        // at rest only the merged path paints (translucent overlaps as without animation); playing, the groups do
+        out += `<path d="${d}" ${paint} data-pi-anim="streaks"/>`;
+        const groups: string[] = new Array<string>(FLOW_GROUPS).fill("");
+        for (const part of parts) groups[Math.floor(phase() * FLOW_GROUPS)] += part;
+        groups.forEach((g, k) => {
+            if (g !== "") out += `<path d="${g}" ${paint} opacity="0" data-pi-anim="flow${k}"/>`;
+        });
+    }
     return out === ""
         ? ""
         : `<g fill="none" stroke="currentColor" stroke-linecap="butt">${out}</g>`;
 }
 
-/** The icon's inner markup: the streaks under the plain icon, seeded from `seed`. */
-export function windBody(art: Art, opts: { seed: string; idPrefix: string; p: Wind }): string {
+/**
+ * The icon's inner markup: the streaks under the plain icon, seeded from `seed`. `animated`: each streak path is
+ * tagged and also split into flow groups, from a PRNG of their own.
+ */
+export function windBody(
+    art: Art,
+    opts: { seed: string; idPrefix: string; p: Wind; animated?: boolean },
+): string {
     const c = newCanvas(opts.seed, opts.idPrefix);
     const { art: a, width } = placed(art, opts.p);
-    const s = streaks(c, a, width, opts.p);
+    const phase = opts.animated === true ? mulberry32(seedOf(`${opts.seed}/flow`)) : null;
+    const s = streaks(c, a, width, opts.p, phase);
     return finish(c, s + plainBody(c, a, width));
 }
 
