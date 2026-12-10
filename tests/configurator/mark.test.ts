@@ -23,9 +23,9 @@ describe("the configurator's mark", () => {
         }
     });
 
-    test("the source is the nib over the cradle: two filled bodies and the slit", () => {
+    test("the source is the upright nib with collar over the cradle: three filled shapes and the slit", () => {
         const src = markSource();
-        expect(src.match(/fill="currentColor"/g)?.length).toBe(2);
-        expect(src.match(/<path /g)?.length).toBe(3);
+        expect(src.match(/fill="currentColor"/g)?.length).toBe(3);
+        expect(src.match(/<path /g)?.length).toBe(4);
     });
 });

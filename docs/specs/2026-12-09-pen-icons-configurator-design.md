@@ -207,7 +207,8 @@ BearingKind's drawings and never pack icons.
 
 The mark (header and favicon, 2026-12-10, owner: "integrate the pen into the
 common icon style"): BearingKind's icon system, a held glyph over the cradle.
-The glyph is the page's former pen nib; the cradle is rebuilt from the numbers
+The glyph is an upright fountain pen nib (flared shoulders, breather hole, slit,
+and solid collar base); the cradle is rebuilt from the numbers
 of BearingKind's drawn app icons' cradle (one cubic in their 120-unit square,
 stroked 7 wide), so it lands where theirs does. Both are drawn by this
 package's Pen with BearingKind's finer icon pen settings
