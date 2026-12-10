@@ -95,6 +95,27 @@
             <aside id="focus" aria-label="Icon inspector" hidden></aside>
         </div>
         <dialog id="save-dialog" aria-label="Save config file"></dialog>
+        <dialog id="intro-dialog" aria-labelledby="intro-title">
+            <form method="dialog">
+                <h2 id="intro-title">Pen Icons</h2>
+                <p>
+                    Pen Icons redraws icon packs you already use, and your own SVGs, in a hand-drawn style you
+                    tune. On this page you pick icons, tune the style, and download them as SVG files or React
+                    and React Native components.
+                </p>
+                <h3>Licence</h3>
+                <p>Pen Icons is free software under the MIT licence.</p>
+                <p>
+                    An icon redrawn from a third-party pack keeps that pack's licence: ISC for Lucide, MIT for
+                    Tabler. Each download includes a NOTICE.md with those licences; keep it with the icons.
+                </p>
+                <p>The software and the icons it draws are provided as is, without warranty of any kind.</p>
+                <p class="intro-agree">By clicking OK you agree to these terms.</p>
+                <div class="dialog-actions">
+                    <button type="submit" class="primary" autofocus>OK</button>
+                </div>
+            </form>
+        </dialog>
         <script type="module" src="./src/main.ts"></script>
     </body>
 </html>

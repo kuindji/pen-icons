@@ -1602,8 +1602,9 @@ label {
     background: var(--danger);
 }
 
-/* ---- save diff dialog */
-#save-dialog {
+/* ---- dialogs: the save diff, the first-visit intro */
+#save-dialog,
+#intro-dialog {
     width: min(740px, 92vw);
     max-height: 85vh;
     border: none;
@@ -1614,10 +1615,12 @@ label {
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.36);
 }
 /* literal backdrop: older browsers do not pass root custom properties to ::backdrop */
-#save-dialog::backdrop {
+#save-dialog::backdrop,
+#intro-dialog::backdrop {
     background: rgba(15, 11, 18, 0.6);
 }
-#save-dialog h2 {
+#save-dialog h2,
+#intro-dialog h2 {
     font-size: 18px;
     line-height: 24px;
     font-weight: 600;
@@ -1653,6 +1656,24 @@ label {
 }
 .diff .del {
     background: var(--diff-del);
+}
+#intro-dialog {
+    width: min(520px, 92vw);
+    overflow: auto;
+}
+#intro-dialog h3 {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    margin: var(--space-4) 0 var(--space-2);
+}
+#intro-dialog p {
+    font-size: var(--fs-sm);
+    line-height: 1.5;
+    margin-bottom: var(--space-2);
+}
+#intro-dialog .intro-agree {
+    margin-top: var(--space-4);
+    color: var(--text-muted);
 }
 .dialog-actions {
     display: flex;

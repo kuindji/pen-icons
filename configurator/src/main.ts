@@ -2,7 +2,7 @@
 
 import type { IconSet, PackInfo, TuneInitial } from "../../src/index.js";
 import { clearToken, getJson, getText, postEmpty, postJson } from "./api.js";
-import { type BundleReply, configDownload, iconFile, type PackMeta, pageConfig } from "./bundle.js";
+import { type BundleReply, iconFile, type PackMeta, pageConfig } from "./bundle.js";
 import { type DownloadResult, downloadAll } from "./download.js";
 import type { DrawJob, Drawn } from "./draw-job.js";
 import { type BandId, renderFocus } from "./focus.js";
@@ -42,6 +42,7 @@ import { message, statusOf } from "./errors.js";
 import { applyScheme, SCHEMES, type Scheme, schemeLabel, storedScheme } from "./scheme.js";
 import { make } from "./dom.js";
 import { createDropdown, type DropdownOption } from "./dropdown.js";
+import { showIntro } from "./intro.js";
 
 const el = <T extends HTMLElement>(id: string): T => {
     const found = document.getElementById(id);
@@ -150,7 +151,20 @@ async function loadContext(): Promise<{
 
 async function start(): Promise<void> {
     const { initial, packs, sets } = await loadContext();
-    const fromFile = stateFromInitial(initial);
+    /** The first set with icons, else the first pack that lists some; null when there is none. */
+    const firstBrowsableSet = (): string | null => {
+        const set = sets.find((s) => s.icons.length > 0);
+        if (set !== undefined) return set.id;
+        const openPack = packs.find((p) => p.error === null && p.names.length > 0);
+        return openPack === undefined ? null : `pack:${openPack.id}`;
+    };
+    // nothing selected: open on something to pick from instead of an empty grid
+    const picked = selectedIcons({ icons: initial.payload.icons, custom: initial.custom }, packs);
+    const startSet =
+        picked.icons.length === 0 && picked.unavailable.length === 0 ? firstBrowsableSet() : null;
+    const loaded = stateFromInitial(initial);
+    const fromFile: PageState =
+        startSet === null ? loaded : { ...loaded, view: { ...loaded.view, set: startSet } };
     let state: PageState = fromFile;
     /** Bumped whenever a link replaces the draft, so a save that finishes later binds only its own draft. */
     let draftId = 0;
@@ -260,12 +274,6 @@ async function start(): Promise<void> {
     const closeFocus = (): void => {
         returnTo = state.view.focus;
         setView({ focus: null }, false);
-    };
-
-    const firstBrowsableSet = (): string | null => {
-        if (sets.length > 0) return sets[0]!.id;
-        const openPack = packs.find((p) => p.error === null && p.names.length > 0);
-        return openPack === undefined ? null : `pack:${openPack.id}`;
     };
 
     const emptyState = (): GridEmpty => {
@@ -661,14 +669,6 @@ async function start(): Promise<void> {
         cancel() {
             running?.cancel();
         },
-        downloadConfig() {
-            try {
-                const file = configDownload(pageConfig(state, initial));
-                saveFile(file.name, file.text, "text/plain");
-            } catch (e) {
-                notify(`Cannot write config: ${message(e)}`);
-            }
-        },
     });
     const blockedReason = (): string | null => {
         if (state.view.targets.length === 0) return "Pick at least one format.";
@@ -954,4 +954,5 @@ async function start(): Promise<void> {
 
 startScheme();
 trackTop();
+showIntro(el<HTMLDialogElement>("intro-dialog"));
 void start().catch((e: unknown) => notify(message(e)));

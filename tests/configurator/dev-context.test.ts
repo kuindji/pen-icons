@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { devContext } from "../../configurator/dev-context.js";
-import { FIXTURE_ICONS } from "../../scripts/fixture.js";
 import { raw } from "../raw-http.js";
 
 const repo = resolve(import.meta.dir, "../..");
@@ -17,17 +16,13 @@ afterAll(() => {
 describe("devContext", () => {
     const ctx = devContext(repo);
 
-    test("initial: Pen at its defaults, the fixture seed, sizes 16 and 24, the fixture's icons", async () => {
+    test("initial: Pen at its defaults, the fixture seed, sizes 16 and 24, nothing selected", async () => {
         const i = await ctx.initial();
         expect(i.payload.style).toBe("pen");
         expect(i.payload.seed).toBe("fixture");
         expect(i.payload.sizes).toEqual([16, 24]);
-        expect(i.payload.icons).toEqual({
-            lucide: ["bell", "bot", "calendar", "ellipsis", "settings", "shopping-cart"],
-            tabler: ["calendar"],
-            "tabler-filled": ["heart", "keyboard", "star"],
-        });
-        expect(i.custom).toEqual(["crossing", "ring"]);
+        expect(i.payload.icons).toEqual({});
+        expect(i.custom).toEqual([]);
         expect(i.customDir).toBe("tests/fixtures/custom");
         expect(i.targets).toEqual(["svg"]);
         expect(i.file).toBeNull();
@@ -35,19 +30,16 @@ describe("devContext", () => {
         expect(i.generator).toMatch(/^pen-icons@/);
     });
 
-    test("sets: the fixture in order, then the three samples", async () => {
+    test("sets: the three samples, Lucide first", async () => {
         const sets = await ctx.sets();
         expect(sets.map((s) => s.id)).toEqual([
-            "fixture",
             "sample-lucide",
             "sample-tabler",
             "sample-tabler-filled",
         ]);
-        const fixture: { pack: string; name: string }[] = sets[0]?.icons ?? [];
-        expect(fixture).toEqual(FIXTURE_ICONS);
         const lucide = JSON.parse(readFileSync(join(repo, "samples/lucide.json"), "utf8"));
-        expect(sets[1]?.icons).toHaveLength(lucide.length);
-        expect(sets[1]?.icons[0]).toEqual({ pack: "lucide", name: lucide[0] });
+        expect(sets[0]?.icons).toHaveLength(lucide.length);
+        expect(sets[0]?.icons[0]).toEqual({ pack: "lucide", name: lucide[0] });
     });
 
     test("packs and svg come from this repo; saving is refused", async () => {

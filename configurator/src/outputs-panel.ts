@@ -1,5 +1,5 @@
-// The export section: target format chips, "Download zip" with progress and Cancel, skipped icons report,
-// and config file download. Reports clicks; the page runs them.
+// The export section: target format chips, "Download zip" with progress and Cancel, and the skipped icons report.
+// Reports clicks; the page runs them.
 
 import { TARGETS, type Target } from "../../src/index.js";
 import { make } from "./dom.js";
@@ -15,7 +15,6 @@ export interface OutputsHooks {
     targets(t: Target[]): void;
     downloadAll(): void;
     cancel(): void;
-    downloadConfig(): void;
 }
 
 export interface OutputsView {
@@ -64,22 +63,15 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
     all.append(glyph("download", 14), allLabel);
 
     const cancel = make("button", { type: "button", textContent: "Cancel", hidden: true });
-    const config = make("button", {
-        type: "button",
-        className: "ghost-btn",
-        textContent: "Config",
-    });
-    config.title = "Download pen-icons.config.ts";
     const why = make("p", { className: "why", hidden: true });
     const progress = make("p", { className: "progress", hidden: true });
     const result = make("div", { className: "result", hidden: true });
 
     all.addEventListener("click", () => hooks.downloadAll());
     cancel.addEventListener("click", () => hooks.cancel());
-    config.addEventListener("click", () => hooks.downloadConfig());
 
     const row = make("div", { className: "action-row" });
-    row.append(all, cancel, config);
+    row.append(all, cancel);
     root.replaceChildren(
         make("h3", { className: "section-title", textContent: "Export" }),
         targets,
