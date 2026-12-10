@@ -162,9 +162,21 @@ export function pickDrawing(icon: DrawnIcon, size: number): Drawing {
     return picked;
 }
 
-/** A standalone 24 × 24 SVG document around a drawing's body. */
-export function svgDocument(body: string): string {
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${body}</svg>`;
+/**
+ * A standalone 24 × 24 SVG document around a drawing's body. With `animation`, the root carries its key
+ * (`data-pi-a`) and the CSS comes first; setting `data-pi-animate` on the inlined `<svg>` plays it.
+ */
+export function svgDocument(body: string, animation?: { key: string; css: string }): string {
+    if (animation === undefined)
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${body}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" data-pi-a="${animation.key}"><style>${animation.css}</style>${body}</svg>`;
+}
+
+/** A drawing's SVG document: animated when it has an animated body, else exactly as without animation. */
+export function drawingDocument(icon: DrawnIcon, d: Drawing): string {
+    return d.animated !== undefined && icon.animation !== undefined
+        ? svgDocument(d.animated, icon.animation)
+        : svgDocument(d.body);
 }
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

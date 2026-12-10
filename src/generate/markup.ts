@@ -25,6 +25,8 @@ const ELEMENTS: ReadonlyMap<string, string> = new Map([
 ]);
 
 const ATTR_NAME = /^[a-z][A-Za-z]*(-[a-z]+)*$/;
+/** The one data attribute styles emit: an animated part's tag. */
+const ANIM_TAG = "data-pi-anim";
 
 const camel = (name: string): string =>
     name.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
@@ -176,7 +178,17 @@ export function markupTree(body: string, opts: JsxOptions): MarkupTree {
         used.add(tag);
         const props: JsxProp[] = [];
         for (const [name, value] of Object.entries(n.attrs)) {
-            if (!ATTR_NAME.test(name) || name === "style" || name === "class")
+            // the animation's part tag: kebab case in React (a data attribute), nothing in React Native
+            if (name === ANIM_TAG) {
+                if (opts.mode === "react") props.push({ name, value: { kind: "string", value } });
+                continue;
+            }
+            if (
+                !ATTR_NAME.test(name) ||
+                name === "style" ||
+                name === "class" ||
+                name.startsWith("data-")
+            )
                 throw new Error(`markupToJsx: unexpected attribute "${name}" on <${n.name}>`);
             let v: JsxValue | undefined;
             if (name === "id" && (value === prefix || value.startsWith(`${prefix}-`)))

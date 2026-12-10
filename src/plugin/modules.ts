@@ -1,6 +1,6 @@
 // The JavaScript modules the bundler plugins serve for an import: a component, an svg string or URL, a barrel (core).
 
-import { type DrawnIcon, pickDrawing, svgDocument } from "../draw.js";
+import { type DrawnIcon, drawingDocument, pickDrawing } from "../draw.js";
 import { printJs, type RuntimeUse } from "../generate/markup.js";
 import { NOTICE_ASSET } from "../generate/outputs.js";
 import { barrelOrder, describeComponent, drawingsNode } from "../generate/targets.js";
@@ -97,7 +97,7 @@ ${exportDefault(c.name, format)}`;
 /** The markup of the drawing `pickDrawing` picks for `size`, or of the largest drawing (as `svg/<pack>/<name>.svg`). */
 export function markupFor(icon: DrawnIcon, size: number | undefined): string {
     // no drawing is made for an infinite size, so pickDrawing falls back to the largest
-    return svgDocument(pickDrawing(icon, size ?? Number.POSITIVE_INFINITY).body);
+    return drawingDocument(icon, pickDrawing(icon, size ?? Number.POSITIVE_INFINITY));
 }
 
 /** A module whose default export is the markup string. */

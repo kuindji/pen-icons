@@ -1,6 +1,6 @@
 // The output targets: standalone SVG files, React components, React Native components (core).
 
-import { type Drawing, type DrawnIcon, svgDocument } from "../draw.js";
+import { type Drawing, type DrawnIcon, drawingDocument } from "../draw.js";
 import {
     type JsxMode,
     type JsxNode,
@@ -33,7 +33,7 @@ export function svgFiles(icon: DrawnIcon): OutputFile[] {
             d === largest || d.size === undefined
                 ? `svg/${icon.pack}/${icon.name}.svg`
                 : `svg/${icon.pack}/${icon.name}.${d.size}.svg`,
-        content: `<!-- ${HEADER_TEXT} -->\n${svgDocument(d.body)}\n`,
+        content: `<!-- ${HEADER_TEXT} -->\n${drawingDocument(icon, d)}\n`,
     }));
 }
 

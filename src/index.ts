@@ -57,6 +57,7 @@ export {
     MARKUP_BUDGET,
     pickDrawing,
     reprefixIds,
+    drawingDocument,
     svgDocument,
     validateSizes,
     WORK_BUDGET,
