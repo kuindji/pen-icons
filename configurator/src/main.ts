@@ -934,6 +934,16 @@ async function start(): Promise<void> {
             else if (sideOpen && narrow.matches) setSideOpen(false);
         }
     });
+    // A click outside the sheet closes it. Another cell switches it (the grid's handler above); the settings panel,
+    // menus and dialogs keep it open, so tuning while watching the enlarged icon still works. A target the click
+    // itself re-rendered away (a button inside the sheet) is no longer in the page and is ignored.
+    document.addEventListener("click", (e) => {
+        if (state.view.focus === null) return;
+        const t = e.target;
+        if (!(t instanceof Element) || !t.isConnected) return;
+        if (t.closest("#focus, #side, .dd-menu, dialog, .cell") !== null) return;
+        closeFocus();
+    });
 
     window.addEventListener("hashchange", () => {
         if (location.hash.slice(1) === encodeFragment(state)) return;

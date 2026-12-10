@@ -606,7 +606,7 @@ const pathData = (file: string): string[] =>
     [...readFileSync(file, "utf8").matchAll(/\sd="([^"]+)"/g)].map((m) => m[1] ?? "");
 
 describe("the configurator in the package", () => {
-    test("dist/configurator holds the page, its two workers and the fonts with their licence, nothing else", () => {
+    test("dist/configurator holds the page, its favicon, its two workers and the fonts with their licence, nothing else", () => {
         const files = filesUnder(join(packedPackage(), "dist/configurator"));
         const named = files
             .map((f) =>
@@ -616,6 +616,7 @@ describe("the configurator in the package", () => {
             )
             .sort();
         expect(named).toEqual([
+            "assets/favicon.svg",
             "bundle-worker.js",
             "chunk-*.css",
             "chunk-*.js",

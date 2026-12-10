@@ -205,6 +205,16 @@ scribbles, short wobbly strokes, ink dots) drawn by this package's Pen
 renderer at build time from shapes written in this repository. Never
 BearingKind's drawings and never pack icons.
 
+The mark (header and favicon, 2026-12-10, owner: "integrate the pen into the
+common icon style"): BearingKind's icon system, a held glyph over the cradle.
+The glyph is the page's former pen nib; the cradle is rebuilt from the numbers
+of BearingKind's drawn app icons' cradle (one cubic in their 120-unit square,
+stroked 7 wide), so it lands where theirs does. Both are drawn by this
+package's Pen with BearingKind's finer icon pen settings
+(`scripts/configurator-mark.ts` writes `configurator/assets/mark.svg` and
+`favicon.svg`; cream `#F4E7CE` on the page's primary `#873355`). No code or
+drawing comes from BearingKind's repository.
+
 ### Determinism and checks
 
 The page draws with the same core as the CLI, so outputs match by

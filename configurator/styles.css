@@ -498,15 +498,23 @@ label {
     align-items: center;
     gap: 9px;
 }
+/* The mark (assets/mark.svg, scripts/configurator-mark.ts): the on-primary ink masked by the drawing. */
 .brand-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
+    display: inline-block;
+    flex: none;
+    width: 32px;
+    height: 32px;
     border-radius: 8px;
     background: var(--primary);
-    color: var(--on-primary);
+}
+.brand-mark::before {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--on-primary);
+    -webkit-mask: url("./assets/mark.svg") center / contain no-repeat;
+    mask: url("./assets/mark.svg") center / contain no-repeat;
 }
 #top > header h1 {
     font-size: var(--fs-lg);
