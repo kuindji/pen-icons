@@ -2,6 +2,7 @@
 // with the CLI's config hash), one icon's SVG file, the config file, and the download worker's whole job.
 
 import {
+    animationWarnings,
     buildOutputs,
     configHashInput,
     configSource,
@@ -47,6 +48,7 @@ export function pageConfigInput(s: PageState, i: TuneInitial): Record<string, un
         out,
     };
     if (s.payload.sizes !== undefined) raw.sizes = s.payload.sizes;
+    if (s.payload.animate !== undefined) raw.animate = s.payload.animate;
     if (custom) raw.custom = { dir: i.customDir };
     return raw;
 }
@@ -68,6 +70,7 @@ export function rawConfig(c: ResolvedConfig): Record<string, unknown> {
         out,
     };
     if (c.sizes !== undefined) raw.sizes = c.sizes;
+    if (c.animate !== undefined) raw.animate = c.animate;
     if (c.icons !== undefined) raw.icons = c.icons;
     if (c.customDir !== undefined) raw.custom = { dir: c.customDir };
     return raw;
@@ -168,7 +171,13 @@ export interface BundleRequest {
 export type BundleReply =
     | { id: number; progress: number; total: number }
     | { id: number; error: string }
-    | { id: number; zip: Uint8Array; failed: { key: string; error: string }[] };
+    | {
+          id: number;
+          zip: Uint8Array;
+          failed: { key: string; error: string }[];
+          /** Drawings whose animation was dropped for the markup budget (animationWarnings). */
+          warnings: string[];
+      };
 
 /**
  * Checks names and the file count again, draws each icon (progress after each), and zips generate's files of those
@@ -197,6 +206,7 @@ export async function runBundle(
             icons: req.icons,
         };
         if (config.sizes !== undefined) job.sizes = config.sizes;
+        if (config.animate !== undefined) job.animate = config.animate;
         const drawn: DrawnIcon[] = [];
         const failed: { key: string; error: string }[] = [];
         for (let i = 0; i < req.icons.length; i++) {
@@ -206,7 +216,12 @@ export async function runBundle(
             progress(i + 1, req.icons.length);
         }
         const files = await bundleFiles(drawn, config, req.packs, req.generator);
-        return { id: req.id, zip: zipFiles(files), failed };
+        return {
+            id: req.id,
+            zip: zipFiles(files),
+            failed,
+            warnings: drawn.flatMap(animationWarnings),
+        };
     } catch (e) {
         return { id: req.id, error: message(e) };
     }

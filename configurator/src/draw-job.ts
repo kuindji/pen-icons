@@ -1,6 +1,7 @@
 // What the page asks the drawing worker for, what it answers, and the one pure step between them.
 
 import {
+    type AnimateSettings,
     type DrawnIcon,
     drawIcon,
     drawRequestFor,
@@ -26,6 +27,8 @@ export interface DrawJob {
     /** The config's `out.idPrefix`; each icon and size extends it as `generate` does. */
     idPrefix: string;
     overrides: Record<string, IconOverride>;
+    /** The config's `animate`: both channels draw with the page's. */
+    animate?: AnimateSettings;
     icons: { pack: PackId; name: string; svg: string }[];
 }
 
@@ -37,7 +40,7 @@ export type DrawReply =
           key: string;
           icon: DrawnIcon | null;
           error: string | null;
-          /** Each drawing's body length. */
+          /** Each drawing's markup checked against the budget: the animated body when there is one, else the body. */
           markup: number[];
           /** Each drawing's work, as the style estimates it. */
           work: number[];
@@ -59,6 +62,7 @@ export function jobConfigInput(job: Omit<DrawJob, "id">): Record<string, unknown
         out: { idPrefix: job.idPrefix },
     };
     if (job.sizes !== undefined) raw.sizes = job.sizes;
+    if (job.animate !== undefined) raw.animate = job.animate;
     return raw;
 }
 
@@ -90,7 +94,7 @@ export function drawOne(job: DrawJob, index: number): Drawn {
             key,
             icon: drawn,
             error: null,
-            markup: drawn.drawings.map((d) => d.body.length),
+            markup: drawn.drawings.map((d) => (d.animated ?? d.body).length),
             work,
         };
     } catch (e) {

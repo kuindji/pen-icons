@@ -2,7 +2,7 @@
 // with the compare drawing beside it when compare is on. Cells are kept by key and redrawn only when their
 // drawings changed, so a reply costs one cell, not the grid.
 
-import { type Drawing, pickDrawing, reprefixIds } from "../../src/index.js";
+import { type Drawing, type DrawnIcon, pickDrawing, reprefixIds } from "../../src/index.js";
 import type { Drawn } from "./draw-job.js";
 import type { IconRef } from "./sets.js";
 import type { Theme } from "./state.js";
@@ -20,8 +20,15 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /** Every copy of a drawing on the page gets its own id prefix from here. */
 let serial = 0;
 
-/** `d` as an SVG element `px` wide, with ids no other copy on the page has. */
-export function drawingSvg(d: Drawing | null, px: number): SVGSVGElement {
+/**
+ * `d` as an SVG element `px` wide, with ids no other copy on the page has. With the icon's `animation` and an
+ * animated body, the element carries the animation's key and CSS, and plays while it has `data-pi-animate`.
+ */
+export function drawingSvg(
+    d: Drawing | null,
+    px: number,
+    animation?: DrawnIcon["animation"],
+): SVGSVGElement {
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("width", String(px));
     svg.setAttribute("height", String(px));
@@ -30,7 +37,12 @@ export function drawingSvg(d: Drawing | null, px: number): SVGSVGElement {
     if (d !== null) {
         serial += 1;
         // the core's own markup (numbers and validated ids), each copy re-prefixed
-        svg.innerHTML = reprefixIds(d.body, d.idPrefix, `g${serial}`);
+        const animated = animation !== undefined && d.animated !== undefined;
+        const body = reprefixIds(animated ? (d.animated ?? "") : d.body, d.idPrefix, `g${serial}`);
+        if (animated) {
+            svg.setAttribute("data-pi-a", animation.key);
+            svg.innerHTML = `<style>${animation.css}</style>${body}`;
+        } else svg.innerHTML = body;
     }
     return svg;
 }
@@ -79,7 +91,9 @@ function art(reply: Drawn | undefined, compare: boolean): HTMLElement {
     }
     const icon = reply?.icon ?? null;
     for (const size of SHOWN_SIZES)
-        box.append(drawingSvg(icon === null ? null : pickDrawing(icon, size), size));
+        box.append(
+            drawingSvg(icon === null ? null : pickDrawing(icon, size), size, icon?.animation),
+        );
     return box;
 }
 

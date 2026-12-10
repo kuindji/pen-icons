@@ -1,6 +1,12 @@
 // The numbers beside a drawing (markup and work against the budgets) and the compare column's job.
 
-import { MARKUP_BUDGET, STYLE_SETTINGS, WORK_BUDGET } from "../../src/index.js";
+import {
+    canonicalJson,
+    MARKUP_BUDGET,
+    STYLE_SETTINGS,
+    type TunePayload,
+    WORK_BUDGET,
+} from "../../src/index.js";
 import type { DrawJob } from "./draw-job.js";
 import type { Compare } from "./state.js";
 
@@ -46,4 +52,23 @@ export function compareJob(
         case "pinned":
             return { ...main, channel: "compare", settings: compare.settings };
     }
+}
+
+/**
+ * What the compare column's drawings depend on besides its own choice: style, seed, sizes, animation and the icons.
+ * A change to any redraws the column.
+ */
+export function compareSignature(
+    payload: TunePayload,
+    compare: Compare,
+    keys: Iterable<string>,
+): string {
+    return canonicalJson({
+        compare,
+        style: payload.style,
+        seed: payload.seed,
+        sizes: payload.sizes ?? null,
+        animate: payload.animate ?? null,
+        keys: [...keys],
+    });
 }

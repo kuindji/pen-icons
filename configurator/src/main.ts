@@ -1,6 +1,6 @@
 // The page: loads the context, keeps its state in the fragment, and draws the viewed icons through the worker.
 
-import { canonicalJson, type IconSet, type PackInfo, type TuneInitial } from "../../src/index.js";
+import type { IconSet, PackInfo, TuneInitial } from "../../src/index.js";
 import { clearToken, getJson, getText, postEmpty, postJson } from "./api.js";
 import { type BundleReply, configDownload, iconFile, type PackMeta, pageConfig } from "./bundle.js";
 import { type DownloadResult, downloadAll } from "./download.js";
@@ -36,7 +36,7 @@ import {
     type View,
     withPayload,
 } from "./state.js";
-import { compareJob } from "./stats.js";
+import { compareJob, compareSignature } from "./stats.js";
 import { createUrlWriter } from "./url-writer.js";
 import { message, statusOf } from "./errors.js";
 import { applyScheme, SCHEMES, type Scheme, schemeLabel, storedScheme } from "./scheme.js";
@@ -450,13 +450,7 @@ async function start(): Promise<void> {
             track.off();
         } else {
             comparing = true;
-            sig = canonicalJson({
-                compare,
-                style: state.payload.style,
-                seed: state.payload.seed,
-                sizes: state.payload.sizes ?? null,
-                keys: [...keys],
-            });
+            sig = compareSignature(state.payload, compare, keys);
             if (track.needs(sig)) {
                 cid = scheduler.begin("compare");
                 track.begun(cid);
@@ -482,6 +476,7 @@ async function start(): Promise<void> {
             icons,
         };
         if (state.payload.sizes !== undefined) job.sizes = state.payload.sizes;
+        if (state.payload.animate !== undefined) job.animate = state.payload.animate;
         if (id !== null && id === latest && scheduler.send(id, job))
             for (const f of failed) drawings.set(f.key, { ...f, id });
         const other = compareJob(job, compare);
@@ -547,8 +542,7 @@ async function start(): Promise<void> {
         const visible = viewSelectable();
         const n = visible.length;
         let pickedInView = 0;
-        for (const icon of visible)
-            if (isSelected(sel, icon.pack, icon.name)) pickedInView++;
+        for (const icon of visible) if (isSelected(sel, icon.pack, icon.name)) pickedInView++;
 
         const filtered = state.view.filter.trim() !== "";
         selectView.textContent = filtered ? `Select ${n}` : "Select all";
@@ -617,7 +611,7 @@ async function start(): Promise<void> {
             try {
                 config = pageConfig(state, initial);
             } catch (e) {
-                lastResult = { saved: false, failed: [], error: message(e) };
+                lastResult = { saved: false, failed: [], warnings: [], error: message(e) };
                 showOutputs();
                 return;
             }
@@ -676,7 +670,8 @@ async function start(): Promise<void> {
         if (state.view.targets.length === 0) return "Pick at least one format.";
         if (strays().length > 0) return "Resolve the unselected overrides above first.";
         const sel = selectedIcons(selection(), packs);
-        if (sel.icons.length === 0 && sel.unavailable.length === 0) return "Select icons to export.";
+        if (sel.icons.length === 0 && sel.unavailable.length === 0)
+            return "Select icons to export.";
         return null;
     };
     function showOutputs(): void {

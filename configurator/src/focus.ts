@@ -91,7 +91,7 @@ function column(
     const band = BANDS.find((b) => b.id === stageBand) ?? BANDS[0];
     if (icon !== null) {
         const big = largest(icon);
-        const stage = swatch(band, drawingSvg(big, BIG), `stage-swatch ${band.id}`);
+        const stage = swatch(band, drawingSvg(big, BIG, icon.animation), `stage-swatch ${band.id}`);
         col.append(stage);
         if (big !== null) {
             const bar = make("div", { className: "stage-actions" });
@@ -118,7 +118,9 @@ function column(
                 bar.append(dlBtn);
             }
             if (bar.childElementCount === 0)
-                bar.append(make("span", { className: "muted stage-note", textContent: "Reference" }));
+                bar.append(
+                    make("span", { className: "muted stage-note", textContent: "Reference" }),
+                );
             col.append(bar);
         }
     } else col.append(make("p", { className: "error", textContent: reply.error ?? "" }));
@@ -132,7 +134,13 @@ function column(
         if (d !== undefined) {
             const pair = make("div", { className: "swatch-pair" });
             for (const b of BANDS)
-                pair.append(swatch(b, drawingSvg(d, Math.max(SCALED, d.size ?? 0)), `mini-swatch ${b.id}`));
+                pair.append(
+                    swatch(
+                        b,
+                        drawingSvg(d, Math.max(SCALED, d.size ?? 0), icon?.animation),
+                        `mini-swatch ${b.id}`,
+                    ),
+                );
             row.append(pair);
         }
         const facts = make("div", { className: "facts" });
@@ -308,7 +316,8 @@ export function renderFocus(
         const { pack, name } = splitKey(view.key);
         const head = make("header", { className: "focus-head" });
         const titleWrap = make("div", { className: "focus-title" });
-        if (pack !== "") titleWrap.append(make("span", { className: "focus-pack", textContent: pack }));
+        if (pack !== "")
+            titleWrap.append(make("span", { className: "focus-pack", textContent: pack }));
         titleWrap.append(make("h2", { textContent: name }));
 
         const headControls = make("div", { className: "focus-head-actions" });
@@ -362,7 +371,9 @@ export function renderFocus(
         now.pickBtn.classList.toggle("active", picked);
         now.pickBtn.setAttribute("aria-pressed", String(picked));
         now.pickBtn.replaceChildren(
-            ...(picked ? [glyph("check", 13), document.createTextNode("Selected")] : [document.createTextNode("Select")]),
+            ...(picked
+                ? [glyph("check", 13), document.createTextNode("Selected")]
+                : [document.createTextNode("Select")]),
         );
     }
     for (const [id, btn] of now.bandButtons) {

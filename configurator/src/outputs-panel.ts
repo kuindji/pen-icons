@@ -30,6 +30,7 @@ export interface OutputsView {
     result: {
         error: string | null;
         failed: { key: string; error: string }[];
+        warnings: string[];
         saved: boolean;
     } | null;
 }
@@ -63,7 +64,11 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
     all.append(glyph("download", 14), allLabel);
 
     const cancel = make("button", { type: "button", textContent: "Cancel", hidden: true });
-    const config = make("button", { type: "button", className: "ghost-btn", textContent: "Config" });
+    const config = make("button", {
+        type: "button",
+        className: "ghost-btn",
+        textContent: "Config",
+    });
     config.title = "Download pen-icons.config.ts";
     const why = make("p", { className: "why", hidden: true });
     const progress = make("p", { className: "progress", hidden: true });
@@ -106,7 +111,9 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
             if (v.result.error !== null)
                 result.append(make("p", { className: "error", textContent: v.result.error }));
             else if (v.result.saved)
-                result.append(make("p", { className: "saved-note", textContent: "Saved pen-icons.zip." }));
+                result.append(
+                    make("p", { className: "saved-note", textContent: "Saved pen-icons.zip." }),
+                );
             if (v.result.failed.length > 0) {
                 const details = make("details");
                 details.append(
@@ -117,6 +124,18 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
                 const list = make("ul");
                 for (const f of v.result.failed)
                     list.append(make("li", { textContent: `${f.key}: ${f.error}` }));
+                details.append(list);
+                result.append(details);
+            }
+            if (v.result.warnings.length > 0) {
+                const details = make("details");
+                details.append(
+                    make("summary", {
+                        textContent: `${v.result.warnings.length} without animation`,
+                    }),
+                );
+                const list = make("ul");
+                for (const w of v.result.warnings) list.append(make("li", { textContent: w }));
                 details.append(list);
                 result.append(details);
             }

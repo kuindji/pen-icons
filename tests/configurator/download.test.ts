@@ -160,6 +160,7 @@ describe("downloadAll", () => {
         expect(result).toEqual({
             saved: false,
             failed: [],
+            warnings: [],
             error: "loaded again: reload this page",
         });
         expect(h.posted).toEqual([]);
@@ -252,6 +253,7 @@ describe("downloadAll", () => {
         expect(result).toEqual({
             saved: false,
             failed: [],
+            warnings: [],
             error: "worker.js could not be loaded",
         });
         expect(h.saved).toEqual([]);

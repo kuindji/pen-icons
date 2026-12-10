@@ -33,6 +33,8 @@ export interface DownloadResult {
     saved: boolean;
     /** Icons (or whole packs, `<pack>/*`) left out, each with why. */
     failed: { key: string; error: string }[];
+    /** Drawings saved without their animation (over the markup budget). */
+    warnings: string[];
     error: string | null;
 }
 
@@ -61,7 +63,7 @@ export function downloadAll(
             resolve(r);
         };
     });
-    const fail = (error: string): void => settle({ saved: false, failed: [], error });
+    const fail = (error: string): void => settle({ saved: false, failed: [], warnings: [], error });
 
     const run = async (): Promise<void> => {
         const clashes = bundleCheck(sel.icons, config);
@@ -117,6 +119,7 @@ export function downloadAll(
                 settle({
                     saved: true,
                     failed: [...failed, ...r.failed, ...unavailable],
+                    warnings: r.warnings,
                     error: null,
                 });
             }
@@ -128,7 +131,7 @@ export function downloadAll(
         done,
         cancel() {
             controller.abort();
-            settle({ saved: false, failed: [], error: null });
+            settle({ saved: false, failed: [], warnings: [], error: null });
         },
     };
 }
