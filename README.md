@@ -2,8 +2,6 @@
 
 Turn the icon packs you already use into a hand-drawn set of your own.
 
-> **Unreleased.** Pen Icons is not on npm yet. This README describes the package as it will ship.
-
 Pen Icons redraws Lucide, Tabler (outline and filled) and your own SVGs in a hand-drawn style. The
 default, Pen, has a slight seeded wobble, outlines inked twice, and hatching on the shaded side of
 each closed shape; eleven more [styles](#styles) go from brush and pencil to neon tubes, torn paper
@@ -121,7 +119,7 @@ selection starts empty), serves the configurator on `127.0.0.1` and opens it in 
 page draws your icons from the packs installed in your project, and your `custom.dir` SVGs, on
 light and dark at 16, 24 and 48 px. Drag a setting and the icons redraw. You can compare against
 the style's defaults, another style or a pinned set of settings, enlarge an icon, pick which icons
-the config lists, and download the outputs as a zip or one SVG at a time.
+the config lists, and download the outputs as a zip, one SVG at a time, or `pen-icons.config.ts`.
 
 **Save** shows the new config file and its diff against the current one, and writes only after
 you confirm. The saved file holds every setting of the style, not only the ones you changed, so
@@ -931,6 +929,12 @@ const svg = svgDocument(icon.drawings[0]!.body);
 its counts), which is what the configurator builds its controls from. Each style also exports its
 own `<STYLE>_DEFAULTS`, `<STYLE>_RANGES` and settings type (`PEN_DEFAULTS`, `CUT_PAPER_RANGES`,
 `WindSettings`, ...).
+
+For hand-built `Art` geometry (polygons, polylines and dots without an input SVG), the core also
+exports `penBody(art, { seed, idPrefix, pen })`, `ICON_PEN` and the `Pen` type. It is the same
+deterministic Pen renderer `drawIcon` runs, without the SVG importer or slider range limits. Set
+`hatch.frac: 0` to disable hatching (`hatch.sp` must be a finite positive number whenever hatching
+is active).
 
 The `pen-icons/node` entry holds the Node-only parts the CLI is built on: `loadConfig`, `openPack`,
 `generate`, `applyOutputs` and `preview`. The bundler plugins are `pen-icons/vite`, `/webpack`,

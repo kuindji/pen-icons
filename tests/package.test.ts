@@ -499,7 +499,9 @@ process.stdout.write(JSON.stringify(out));
     decodeTuneFragment,
     drawIcon,
     encodeTuneUrl,
+    ICON_PEN,
     outputClashes,
+    penBody,
     pickDrawing,
     resolveConfig,
     sha256Hex,
@@ -563,6 +565,10 @@ globalThis.result = {
         { targets: ["react"], sizes: undefined, components: false },
     ).size,
     zipLength: zipFiles(new Map([["a.txt", "hello"]])).length,
+    penBodyOk: penBody(
+        { lines: [{ pts: [[4, 4], [20, 20]], w: 2 }] },
+        { seed: "s/pen", idPrefix: "p-s", pen: { ...ICON_PEN, lineScale: 0.5 } },
+    ).includes('stroke-width="1"'),
     hashInput: configHashInput(resolveConfig({})),
 };
 globalThis.pending = sha256Hex(globalThis.result.hashInput).then((h) => {
@@ -666,6 +672,7 @@ process.stdout.write(JSON.stringify(result));
             textCustom: "*",
             clashes: 2,
             zipLength: 113,
+            penBodyOk: true,
             hashMatches: true,
         });
     }, 120_000);

@@ -1,7 +1,7 @@
 // The package's files tsc does not emit: the stubs and type files under dist/virtual, and dist/types/<target>.d.ts
 // (the exact text `generate` writes to <target>/types.ts, plus the PenIcon type). Run by `bun run build` after tsc.
 
-import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { supportFiles } from "../src/generate/targets.js";
 
@@ -32,3 +32,4 @@ for (const target of ["react", "react-native"] as const) {
     writeFileSync(join(types, `${target}.d.ts`), text);
     writeFileSync(join(types, `${target}.d.cts`), text);
 }
+chmodSync(join(repo, "dist/cli/bin.js"), 0o755);

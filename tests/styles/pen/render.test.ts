@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Art, P } from "../../../src/geom/types.js";
-import { ICON_PEN, type Pen, penBody } from "../../../src/styles/pen/render.js";
+import { ICON_PEN, type Art, type P, type Pen, penBody } from "../../../src/index.js";
 
 const circle: P[] = Array.from({ length: 40 }, (_, i): P => {
     const a = (i / 40) * 2 * Math.PI;
@@ -68,5 +67,16 @@ describe("penBody", () => {
         });
         const d = /d="([^"]*)"/.exec(out)?.[1] ?? "";
         expect(d.match(/C/g)?.length).toBe(2);
+    });
+
+    test("non-positive or non-finite hatch spacing throws when hatching is active, not when frac is 0", () => {
+        for (const sp of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+            expect(() => draw(BODY, { ...ICON_PEN, hatch: { ...ICON_PEN.hatch, sp } })).toThrow(
+                RangeError,
+            );
+            expect(() =>
+                draw(BODY, { ...ICON_PEN, hatch: { ...ICON_PEN.hatch, sp, frac: 0 } }),
+            ).not.toThrow();
+        }
     });
 });

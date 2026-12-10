@@ -116,6 +116,7 @@ export {
     type StyleSettingsMap,
 } from "./styles/index.js";
 export { type RangeTree, settingsValidator } from "./styles/validate.js";
+export { ICON_PEN, type Pen, penBody } from "./styles/pen/render.js";
 export { PEN_DEFAULTS, PEN_RANGES, type PenSettings } from "./styles/pen/style.js";
 export { BRUSH_DEFAULTS, BRUSH_RANGES, type BrushSettings } from "./styles/brush/style.js";
 export {

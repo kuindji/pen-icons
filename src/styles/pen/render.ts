@@ -46,6 +46,8 @@ function lineD(c: Ctx, l: Line, amp: number): string {
 /** Hatching clipped to the body, on the right-hand (shaded) `frac` of its width. */
 function hatchFor(c: Ctx, s: Shape, clipD: string, frac: number): string {
     const h = c.pen.hatch;
+    if (!Number.isFinite(h.sp) || h.sp <= 0)
+        throw new RangeError("pen.hatch.sp must be a finite positive number");
     const all = rings(s).flat();
     const xs = all.map((p) => p[0]),
         ys = all.map((p) => p[1]);

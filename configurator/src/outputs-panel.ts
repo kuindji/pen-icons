@@ -1,5 +1,5 @@
-// The export section: target format chips, "Download zip" with progress and Cancel, and the skipped icons report.
-// Reports clicks; the page runs them.
+// The export section: target format chips, "Download zip" with progress and Cancel, "Config", and the skipped icons
+// report. Reports clicks; the page runs them.
 
 import { TARGETS, type Target } from "../../src/index.js";
 import { make } from "./dom.js";
@@ -15,6 +15,7 @@ export interface OutputsHooks {
     targets(t: Target[]): void;
     downloadAll(): void;
     cancel(): void;
+    downloadConfig(): void;
 }
 
 export interface OutputsView {
@@ -23,6 +24,8 @@ export interface OutputsView {
     count: number;
     /** Why download is off (no target, stray overrides, nothing selected); null when it can run. */
     blocked: string | null;
+    /** Why config download is off (stray overrides); null when it can run. */
+    configBlocked: string | null;
     /** A download is running: its progress text. */
     running: string | null;
     /** The last download's outcome: an error, or what it left out. */
@@ -63,15 +66,22 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
     all.append(glyph("download", 14), allLabel);
 
     const cancel = make("button", { type: "button", textContent: "Cancel", hidden: true });
+    const config = make("button", {
+        type: "button",
+        className: "ghost-btn",
+        textContent: "Config",
+    });
+    config.title = "Download pen-icons.config.ts";
     const why = make("p", { className: "why", hidden: true });
     const progress = make("p", { className: "progress", hidden: true });
     const result = make("div", { className: "result", hidden: true });
 
     all.addEventListener("click", () => hooks.downloadAll());
     cancel.addEventListener("click", () => hooks.cancel());
+    config.addEventListener("click", () => hooks.downloadConfig());
 
     const row = make("div", { className: "action-row" });
-    row.append(all, cancel);
+    row.append(all, cancel, config);
     root.replaceChildren(
         make("h3", { className: "section-title", textContent: "Export" }),
         targets,
@@ -91,6 +101,8 @@ export function createOutputsPanel(root: HTMLElement, hooks: OutputsHooks): Outp
             const running = v.running !== null;
             allLabel.textContent = v.count > 0 ? `Download zip (${v.count})` : "Download zip";
             all.disabled = running || v.blocked !== null;
+            config.disabled = v.configBlocked !== null;
+            config.title = v.configBlocked ?? "Download pen-icons.config.ts";
             cancel.hidden = !running;
             for (const { input } of boxes.values()) input.disabled = running;
             progress.hidden = !running;

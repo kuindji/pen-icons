@@ -1,8 +1,8 @@
 // The page: loads the context, keeps its state in the fragment, and draws the viewed icons through the worker.
 
-import type { IconSet, PackInfo, TuneInitial } from "../../src/index.js";
+import type { ConfigText, IconSet, PackInfo, TuneInitial } from "../../src/index.js";
 import { clearToken, getJson, getText, postEmpty, postJson } from "./api.js";
-import { type BundleReply, iconFile, type PackMeta, pageConfig } from "./bundle.js";
+import { type BundleReply, configDownload, iconFile, type PackMeta, pageConfig } from "./bundle.js";
 import { type DownloadResult, downloadAll } from "./download.js";
 import type { DrawJob, Drawn } from "./draw-job.js";
 import { type BandId, renderFocus } from "./focus.js";
@@ -134,8 +134,13 @@ async function loadContext(): Promise<{
     packs: PackInfo[];
     sets: IconSet[];
 }> {
+    let introChecked = false;
     for (let attempt = 1; ; attempt++) {
         const initial = await getJson<TuneInitial>("api/initial");
+        if (!introChecked) {
+            introChecked = true;
+            if (!initial.canSave) showIntro(el<HTMLDialogElement>("intro-dialog"));
+        }
         const q = revisionQuery(initial);
         try {
             const [packs, sets] = await Promise.all([
@@ -669,6 +674,27 @@ async function start(): Promise<void> {
         cancel() {
             running?.cancel();
         },
+        downloadConfig() {
+            if (strays().length > 0) return;
+            if (initial.canSave) {
+                void postJson<ConfigText>("api/config-text", {
+                    payload: state.payload,
+                    custom: state.custom,
+                    revision: current,
+                })
+                    .then((res) =>
+                        saveFile(fileName ?? "pen-icons.config.ts", res.text, "text/plain"),
+                    )
+                    .catch((e: unknown) => notify(`Cannot write config: ${message(e)}`));
+                return;
+            }
+            try {
+                const file = configDownload(pageConfig(state, initial));
+                saveFile(file.name, file.text, "text/plain");
+            } catch (e) {
+                notify(`Cannot write config: ${message(e)}`);
+            }
+        },
     });
     const blockedReason = (): string | null => {
         if (state.view.targets.length === 0) return "Pick at least one format.";
@@ -683,6 +709,8 @@ async function start(): Promise<void> {
             targets: state.view.targets,
             count: selectedIcons(selection(), packs).icons.length,
             blocked: blockedReason(),
+            configBlocked:
+                strays().length > 0 ? "Resolve the unselected overrides above first." : null,
             running: running === null ? null : progressText,
             result: lastResult,
         });
@@ -954,5 +982,4 @@ async function start(): Promise<void> {
 
 startScheme();
 trackTop();
-showIntro(el<HTMLDialogElement>("intro-dialog"));
 void start().catch((e: unknown) => notify(message(e)));

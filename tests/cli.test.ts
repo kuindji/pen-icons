@@ -456,6 +456,9 @@ describe("main", () => {
         expect(help.out.join("\n")).toContain("pen-icons generate");
         const version = await run(["--version"], dir);
         expect(version.code).toBe(0);
-        expect(version.out).toEqual([BRAND_LINE, "0.0.0"]);
+        const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as {
+            version: string;
+        };
+        expect(version.out).toEqual([BRAND_LINE, pkg.version]);
     });
 });

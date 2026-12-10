@@ -1,7 +1,6 @@
 {
     "name": "pen-icons",
-    "version": "0.0.0",
-    "private": true,
+    "version": "0.1.0",
     "description": "Redraw the icon packs you already use, and your own SVGs, in a hand-drawn style you tune.",
     "type": "module",
     "license": "MIT",
@@ -11,6 +10,23 @@
         "url": "https://github.com/kuindji/pen-icons"
     },
     "homepage": "https://pen-icons.bearingkind.com",
+    "bugs": {
+        "url": "https://github.com/kuindji/pen-icons/issues"
+    },
+    "keywords": [
+        "icons",
+        "svg",
+        "hand-drawn",
+        "sketch",
+        "lucide",
+        "tabler",
+        "react",
+        "react-native",
+        "vite",
+        "webpack",
+        "next",
+        "metro"
+    ],
     "engines": {
         "node": "^20.19.0 || >=22.12.0"
     },
@@ -237,6 +253,7 @@
         "configurator": "bun --hot configurator/dev.ts",
         "typecheck": "tsc -p tsconfig.json",
         "build": "tsc -p tsconfig.build.json && bun scripts/build-static.ts && bun scripts/build-configurator.ts",
+        "prepublishOnly": "rm -rf dist && bun run build",
         "site": "bun scripts/build-site.ts",
         "site:deploy": "bun run site && bunx wrangler@4.172.1 deploy",
         "pack:local": "rm -rf dist && bun run build && rm -rf dist-pack && mkdir dist-pack && npm pack --pack-destination dist-pack && mv dist-pack/pen-icons-*.tgz dist-pack/pen-icons.tgz"
