@@ -51,13 +51,18 @@ export function neonForSize(s: NeonSettings, size: number | undefined): Neon {
 
 export const neonStyle: Style<NeonSettings> = {
     name: "neon",
-    animation: null,
+    animation: "flicker",
     defaults: NEON_DEFAULTS,
     ranges: NEON_RANGES,
     integers: INTEGERS,
     validate: settingsValidator(NEON_DEFAULTS, NEON_RANGES, INTEGERS),
     lineWidth: (s) => s.width,
     draw: (art, s, ctx) =>
-        neonBody(art, { seed: ctx.seed, idPrefix: ctx.idPrefix, p: neonForSize(s, ctx.size) }),
+        neonBody(art, {
+            seed: ctx.seed,
+            idPrefix: ctx.idPrefix,
+            p: neonForSize(s, ctx.size),
+            animated: ctx.animated === true,
+        }),
     work: (art, s, size) => neonWork(art, neonForSize(s, size)),
 };

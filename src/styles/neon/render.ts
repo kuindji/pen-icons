@@ -466,7 +466,7 @@ interface Tubes {
     tube: string[];
 }
 
-function inkArt(c: Canvas, a: Art, p: Neon): string {
+function inkArt(c: Canvas, a: Art, p: Neon, animated: boolean): string {
     const wk = a.wk ?? 1;
     const groups = new Map<string, Tubes>();
     const regions: string[] = [],
@@ -531,7 +531,7 @@ function inkArt(c: Canvas, a: Art, p: Neon): string {
     for (const g of groups.values()) {
         if (p.glow.opacity > 0 && g.glow.length)
             glows.push(
-                `<path stroke-width="${f(p.glow.width * g.w)}" stroke-opacity="${f(p.glow.opacity)}" d="${g.glow.join("")}"/>`,
+                `<path stroke-width="${f(p.glow.width * g.w)}" stroke-opacity="${f(p.glow.opacity)}" d="${g.glow.join("")}"${animated ? ' data-pi-anim="glow"' : ""}/>`,
             );
         if (g.tube.length)
             outlines.push(
@@ -539,14 +539,20 @@ function inkArt(c: Canvas, a: Art, p: Neon): string {
             );
     }
     return layered(c, a, [...regions, ...glows, ...outlines, ...circles].join(""), (over) =>
-        inkArt(c, over, p),
+        inkArt(c, over, p, animated),
     );
 }
 
-/** The icon's inner markup: defs (ids prefixed `idPrefix`) and the tubes, seeded from `seed`. */
-export function neonBody(art: Art, opts: { seed: string; idPrefix: string; p: Neon }): string {
+/**
+ * The icon's inner markup: defs (ids prefixed `idPrefix`) and the tubes, seeded from `seed`. `animated` tags each
+ * glow path `data-pi-anim="glow"` (flicker) and changes nothing else.
+ */
+export function neonBody(
+    art: Art,
+    opts: { seed: string; idPrefix: string; p: Neon; animated?: boolean },
+): string {
     const c = newCanvas(opts.seed, opts.idPrefix);
-    const g = inkArt(c, art, opts.p);
+    const g = inkArt(c, art, opts.p, opts.animated === true);
     return finish(
         c,
         `<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${g}</g>`,

@@ -69,7 +69,7 @@ export function constellationForSize(
 
 export const constellationStyle: Style<ConstellationSettings> = {
     name: "constellation",
-    animation: null,
+    animation: "twinkle",
     defaults: CONSTELLATION_DEFAULTS,
     ranges: CONSTELLATION_RANGES,
     integers: INTEGERS,
@@ -80,6 +80,7 @@ export const constellationStyle: Style<ConstellationSettings> = {
             seed: ctx.seed,
             idPrefix: ctx.idPrefix,
             p: constellationForSize(s, ctx.size),
+            animated: ctx.animated === true,
         }),
     work: (art, s, size) => constellationWork(art, constellationForSize(s, size)),
 };

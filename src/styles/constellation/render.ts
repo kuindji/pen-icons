@@ -3,6 +3,7 @@
 // currentColor; deterministic.
 import { type Art, type P, rings, type Shape } from "../../geom/types.js";
 import { hypot } from "../../math.js";
+import { mulberry32, seedOf } from "../../random.js";
 import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
 import { bbox, f, nums } from "../shared/path.js";
 import { simplify, simplifyCap, simplifyRing, simplifyRingCap } from "../shared/simplify.js";
@@ -121,7 +122,10 @@ function constellate(
     for (const k of kept) m.stars.push(star(k.x, k.y, k.r));
 }
 
-function inkArt(c: Canvas, a: Art, p: Constellation): string {
+/** Twinkle's star groups; each star's group comes from its own PRNG, never the canvas's. */
+const TWINKLE_GROUPS = 4;
+
+function inkArt(c: Canvas, a: Art, p: Constellation, phase: (() => number) | null): string {
     const wk = a.wk ?? 1,
         w = p.width * wk;
     const m: Marks = { tints: [], links: new Map(), stars: [] };
@@ -147,18 +151,30 @@ function inkArt(c: Canvas, a: Art, p: Constellation): string {
     let out = m.tints.join("");
     for (const [sw, ds] of m.links)
         out += `<path d="${ds.join("")}" stroke-width="${sw}" stroke-opacity="${f(p.link.opacity)}"/>`;
-    if (m.stars.length > 0)
+    if (m.stars.length > 0 && phase === null)
         out += `<path d="${m.stars.join("")}" fill="currentColor" stroke="none"/>`;
-    return layered(c, a, out, (over) => inkArt(c, over, p));
+    else if (m.stars.length > 0 && phase !== null) {
+        // at rest only the merged path paints (translucent overlaps as without animation); playing, the groups do
+        out += `<path d="${m.stars.join("")}" fill="currentColor" stroke="none" data-pi-anim="stars"/>`;
+        const groups: string[][] = Array.from({ length: TWINKLE_GROUPS }, () => []);
+        for (const s of m.stars) groups[Math.floor(phase() * TWINKLE_GROUPS)]?.push(s);
+        groups.forEach((g, k) => {
+            if (g.length > 0)
+                out += `<path d="${g.join("")}" fill="currentColor" stroke="none" opacity="0" data-pi-anim="tw${k}"/>`;
+        });
+    }
+    return layered(c, a, out, (over) => inkArt(c, over, p, phase));
 }
 
 /** The icon's inner markup: defs (ids prefixed `idPrefix`) and the drawn group, seeded from `seed`. */
 export function constellationBody(
     art: Art,
-    opts: { seed: string; idPrefix: string; p: Constellation },
+    opts: { seed: string; idPrefix: string; p: Constellation; animated?: boolean },
 ): string {
     const c = newCanvas(opts.seed, opts.idPrefix);
-    const g = inkArt(c, art, opts.p);
+    // `animated`: each level's stars also as twinkle groups, from a PRNG of their own
+    const phase = opts.animated === true ? mulberry32(seedOf(`${opts.seed}/twinkle`)) : null;
+    const g = inkArt(c, art, opts.p, phase);
     return finish(
         c,
         `<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${g}</g>`,

@@ -79,10 +79,12 @@ const DRAW_ENTRIES = `(entries, { bindStyle, drawIcon }) => {
     return out;
 }`;
 
-/** One animated case per animation kind (Tasks 4 and 5 add flicker, twinkle and flow). */
+/** One animated case per animation kind (Task 5 adds flow). */
 const ANIM_CASES: readonly { style: StyleName; c: StyleCase }[] = [
     { style: "pen", c: GOLDEN_CASES.find((g) => g.name === "ring") as StyleCase },
     { style: "stamp", c: TABLER_FILLED_HEART },
+    { style: "neon", c: TABLER_FILLED_HEART },
+    { style: "constellation", c: GOLDEN_CASES.find((g) => g.name === "crossing") as StyleCase },
 ];
 const ANIM_ENTRIES = ANIM_CASES.map(({ style, c }) => ({
     key: `${style}/${c.pack}/${c.name}`,

@@ -1,0 +1,114 @@
+// Flicker, twinkle and flow: the parts a style tags when it draws its animated body (Tasks 4 and 5).
+import { describe, expect, test } from "bun:test";
+import type { Art } from "../../src/geom/types.js";
+import { bindStyle, type StyleName } from "../../src/index.js";
+import { importSvg } from "../../src/svg/import.js";
+import { parseSvg, type SvgNode } from "../../src/svg/xml.js";
+import { LAYERED_ART, STYLE_GOLDEN_CASES } from "../styles/cases.js";
+import { readCase } from "../styles/helpers.js";
+
+/** Every drawing a tagged style is checked on: the golden cases and the layered art, unsized and at 16 px. */
+function drawings(style: StyleName): { rest: string; anim: string; what: string }[] {
+    const s = bindStyle(style, {});
+    const arts: { art: Art; what: string }[] = [
+        ...STYLE_GOLDEN_CASES.map((c) => ({
+            art: importSvg(readCase(c), { lineWidth: s.lineWidth }).art,
+            what: `${c.pack}/${c.name}`,
+        })),
+        { art: LAYERED_ART, what: "layered" },
+    ];
+    return arts.flatMap(({ art, what }) =>
+        [undefined, 16].map((size) => {
+            const ctx = { seed: `tags/${what}`, size, idPrefix: "pi-t" };
+            return {
+                rest: s.draw(art, ctx),
+                anim: s.draw(art, { ...ctx, animated: true }),
+                what: `${what} at ${size ?? "no size"}`,
+            };
+        }),
+    );
+}
+
+const all = (body: string): SvgNode[] => {
+    const out: SvgNode[] = [];
+    const walk = (n: SvgNode): void => {
+        for (const c of n.children) {
+            out.push(c);
+            walk(c);
+        }
+    };
+    walk(parseSvg(`<svg>${body}</svg>`));
+    return out;
+};
+const subpaths = (d: string): string[] => d.split(/(?=M)/).filter((s) => s !== "");
+const sorted = (xs: string[]): string[] => [...xs].sort();
+
+describe("Neon flicker", () => {
+    test("only the glow paths are tagged; nothing else changes", () => {
+        for (const { rest, anim, what } of drawings("neon")) {
+            expect({ what, body: anim.replaceAll(' data-pi-anim="glow"', "") }).toEqual({
+                what,
+                body: rest,
+            });
+            const paths = all(anim).filter((n) => n.name === "path" || n.name === "circle");
+            for (const n of paths) {
+                const glow = n.name === "path" && n.attrs["stroke-opacity"] !== undefined;
+                expect({ what, tagged: n.attrs["data-pi-anim"] ?? null }).toEqual({
+                    what,
+                    tagged: glow ? "glow" : null,
+                });
+            }
+            expect(rest.includes("stroke-opacity") === anim.includes('data-pi-anim="glow"')).toBe(
+                true,
+            );
+        }
+    });
+});
+
+describe("Constellation twinkle", () => {
+    test("each level keeps its merged star path, tagged, with its stars split into hidden groups", () => {
+        let layers = 0;
+        for (const { rest, anim, what } of drawings("constellation")) {
+            const restStars = all(rest).filter(
+                (n) =>
+                    n.attrs.fill === "currentColor" &&
+                    n.attrs["fill-opacity"] === undefined &&
+                    n.name === "path",
+            );
+            const nodes = all(anim);
+            const merged = nodes.filter((n) => n.attrs["data-pi-anim"] === "stars");
+            expect({ what, n: merged.length }).toEqual({ what, n: restStars.length });
+            merged.forEach((m, i) => {
+                expect(m.attrs.d).toBe(restStars[i]?.attrs.d);
+                // the groups right after it, in the same parent
+                const at = nodes.indexOf(m);
+                const groups: SvgNode[] = [];
+                for (
+                    let j = at + 1;
+                    j < nodes.length && /^tw\d$/.test(nodes[j]?.attrs["data-pi-anim"] ?? "");
+                    j++
+                )
+                    groups.push(nodes[j] as SvgNode);
+                expect(groups.length).toBeGreaterThan(0);
+                for (const g of groups) {
+                    expect(g.attrs.opacity).toBe("0");
+                    expect(g.attrs.fill).toBe("currentColor");
+                }
+                expect(sorted(groups.flatMap((g) => subpaths(g.attrs.d ?? "")))).toEqual(
+                    sorted(subpaths(m.attrs.d ?? "")),
+                );
+            });
+            if (what.startsWith("layered")) layers = Math.max(layers, merged.length);
+            // without the tags and the groups, the animated body is the rest body
+            const stripped = anim
+                .replaceAll(' data-pi-anim="stars"', "")
+                .replace(
+                    /<path d="[^"]*" fill="currentColor" stroke="none" opacity="0" data-pi-anim="tw\d"\/>/g,
+                    "",
+                );
+            expect({ what, body: stripped }).toEqual({ what, body: rest });
+        }
+        // the layered art draws stars on two levels (its `over` dot)
+        expect(layers).toBe(2);
+    });
+});
