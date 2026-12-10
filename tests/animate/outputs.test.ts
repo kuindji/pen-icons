@@ -230,15 +230,37 @@ describe("components", () => {
         const on = renderToStaticMarkup(createElement(C, { animate: true }));
         const off = renderToStaticMarkup(createElement(C, { animate: false }));
         const plain = renderToStaticMarkup(createElement(C));
+        const css = heart.animation?.css ?? "missing";
+        const root = (html: string): string => /^<svg[^>]*>/.exec(html)?.[0] ?? "";
+        const styleText = (html: string): string =>
+            (/<style>(.*?)<\/style>/s.exec(html)?.[1] ?? "").replaceAll("&quot;", '"');
+        /** The tags of real elements (not the stylesheet's selectors) and their ids, in order. */
+        const parts = (html: string): string[] =>
+            [
+                ...html
+                    .replace(/<style>.*?<\/style>/s, "")
+                    .matchAll(/<[a-z]+ [^>]*data-pi-anim="([^"]+)"/g),
+            ].map((m) => m[1] ?? "");
         for (const html of [on, off, plain]) {
-            expect(html).toContain('data-pi-a="boil-250-1000"');
-            expect(html).toContain("<style>");
-            expect(html).toContain('data-pi-anim="f2"');
+            expect(root(html)).toContain('data-pi-a="boil-250-1000"');
+            expect(styleText(html)).toBe(css);
             expect(html).not.toMatch(/ animate=/);
         }
-        expect(on).toContain('data-pi-animate=""');
-        expect(off).not.toContain('data-pi-animate=""');
-        expect(plain).not.toContain('data-pi-animate=""');
+        // the markers on the root: present while playing, absent (not "false") otherwise
+        expect(root(on)).toContain('data-pi-animate=""');
+        expect(root(off)).not.toContain("data-pi-animate");
+        expect(root(plain)).not.toContain("data-pi-animate");
+        // each size draws its own animated body: the three frames as elements, frame ids local to this copy
+        for (const size of [16, 24]) {
+            const html = renderToStaticMarkup(createElement(C, { animate: true, size }));
+            expect(parts(html)).toEqual(["f0", "f1", "f2"]);
+            const d = heart.drawings.find((x) => x.size === size);
+            const bodyIds = [...(d?.animated ?? "").matchAll(/ id="([^"]*)"/g)].length;
+            const ids = [...html.matchAll(/ id="([^"]*)"/g)].map((m) => m[1] ?? "");
+            expect(ids.length).toBe(bodyIds);
+            for (const m of html.matchAll(/url\(#([^)]*)\)/g)) expect(ids).toContain(m[1] ?? "");
+            if (bodyIds > 0) expect(ids.some((id) => id.endsWith("-f2"))).toBe(true);
+        }
         // a caller's props can't replace the markers
         const forced = renderToStaticMarkup(
             createElement(C, { "data-pi-a": "x", "data-pi-animate": "" }),

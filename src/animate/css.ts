@@ -18,8 +18,9 @@ export const BASE_CYCLE_MS: Readonly<Record<AnimationKind, number>> = {
     flow: 1200,
 };
 
-const TWINKLE_GROUPS = 4;
-const FLOW_GROUPS = 3;
+/** Twinkle's and flow's phase groups: Constellation and Wind deal their parts into this many. */
+export const TWINKLE_GROUPS = 4;
+export const FLOW_GROUPS = 3;
 /** Flow's dash length in units; its gap is `FLOW_GAP × strength`. */
 const FLOW_DASH = 4;
 const FLOW_GAP = 1.6;
@@ -32,23 +33,56 @@ type Frames = readonly (readonly [percent: string, decls: string])[];
 const keyframes = (name: string, frames: Frames): string =>
     `@keyframes ${name}{${frames.map(([p, d]) => `${p}{${d}}`).join("")}}`;
 
+/** Every part tag any animation uses: each has its custom property `--pi-<tag>`. */
+export const ANIMATION_TAGS: readonly string[] = [
+    "f0",
+    "f1",
+    "f2",
+    "glow",
+    "stars",
+    ...Array.from({ length: TWINKLE_GROUPS }, (_, k) => `tw${k}`),
+    "streaks",
+    ...Array.from({ length: FLOW_GROUPS }, (_, k) => `flow${k}`),
+];
+
 /**
- * The CSS for one animation kind at these settings: `""` at strength 0 (no motion). Every selector starts
- * `svg[data-pi-a="<key>"][data-pi-animate] `, every rule and keyframes block sits in
- * `@media (prefers-reduced-motion: no-preference)`.
+ * Every icon root sets every part's `--pi-<tag>` to `none`, and every part plays `var(--pi-<tag>)`: custom
+ * properties inherit, so a part follows its nearest icon root only (an icon nested in another plays, or stays
+ * still, by its own markers and settings). The same text in every animation's CSS.
+ */
+const SHARED =
+    `svg[data-pi-a]{${ANIMATION_TAGS.map((t) => `--pi-${t}:none`).join(";")}}` +
+    ANIMATION_TAGS.map(
+        (t) => `svg[data-pi-a] [data-pi-anim="${t}"]{animation:var(--pi-${t})}`,
+    ).join("");
+
+/**
+ * The CSS for one animation kind at these settings: `""` at strength 0 (no motion). All of it sits in
+ * `@media (prefers-reduced-motion: no-preference)`: the shared reset and part rules, this kind's keyframes, and
+ * one rule on `svg[data-pi-a="<key>"][data-pi-animate]` that sets the parts' `--pi-<tag>` animations. Everything a
+ * playing part shows (opacity, dashes) comes from its keyframes, so an idle part keeps its own attributes.
  */
 export function animationCss(kind: AnimationKind, settings: AnimateSettings): string {
     const a = normalizeAnimate(settings);
     if (a.strength === 0) return "";
     const key = animationKey(kind, a);
-    const root = `svg[data-pi-a="${key}"][data-pi-animate]`;
-    // never a part of another icon nested inside this one that isn't playing
-    const part = (tag: string): string =>
-        `${root} [data-pi-anim="${tag}"]:not(svg[data-pi-a]:not([data-pi-animate]) *)`;
     const name = (s: string): string => `pi-${key}-${s}`;
     const dur = BASE_CYCLE_MS[kind] / a.speed;
     const s = a.strength;
-    const rules: string[] = [];
+    const blocks: string[] = [];
+    const vars: string[] = [];
+    const play = (tag: string, animation: string): void => {
+        vars.push(`--pi-${tag}:${animation}`);
+    };
+    const hide = (): string => {
+        blocks.push(
+            keyframes(name("hide"), [
+                ["0%", "opacity:0"],
+                ["100%", "opacity:0"],
+            ]),
+        );
+        return `${name("hide")} ${ms(dur)} linear infinite`;
+    };
     switch (kind) {
         case "boil": {
             // one track per frame on one timeline, same breakpoints: exactly one frame at opacity 1 at any instant
@@ -71,13 +105,13 @@ export function animationCss(kind: AnimationKind, settings: AnimateSettings): st
                 ],
             };
             for (const [tag, frames] of Object.entries(tracks)) {
-                rules.push(keyframes(name(tag), frames));
-                rules.push(`${part(tag)}{animation:${name(tag)} ${ms(dur)} step-end infinite}`);
+                blocks.push(keyframes(name(tag), frames));
+                play(tag, `${name(tag)} ${ms(dur)} step-end infinite`);
             }
             break;
         }
         case "flicker":
-            rules.push(
+            blocks.push(
                 keyframes(name("glow"), [
                     ["0%", "opacity:1"],
                     ["8%", "opacity:1"],
@@ -90,37 +124,41 @@ export function animationCss(kind: AnimationKind, settings: AnimateSettings): st
                     ["100%", "opacity:1"],
                 ]),
             );
-            rules.push(`${part("glow")}{animation:${name("glow")} ${ms(dur)} linear infinite}`);
+            play("glow", `${name("glow")} ${ms(dur)} linear infinite`);
             break;
         case "twinkle":
-            rules.push(
+            blocks.push(
                 keyframes(name("tw"), [
                     ["0%", "opacity:1"],
                     ["50%", `opacity:${num(1 - 0.8 * s)}`],
                     ["100%", "opacity:1"],
                 ]),
             );
-            rules.push(`${part("stars")}{opacity:0}`);
+            play("stars", hide());
             for (let k = 0; k < TWINKLE_GROUPS; k++)
-                rules.push(
-                    `${part(`tw${k}`)}{opacity:1;animation:${name("tw")} ${ms(dur)} ease-in-out ${ms((-k * dur) / TWINKLE_GROUPS)} infinite}`,
+                play(
+                    `tw${k}`,
+                    `${name("tw")} ${ms(dur)} ease-in-out ${ms((-k * dur) / TWINKLE_GROUPS)} infinite`,
                 );
             break;
         case "flow": {
             const gap = FLOW_GAP * s;
-            rules.push(
+            const dashes = `opacity:1;stroke-dasharray:${num(FLOW_DASH)} ${num(gap)}`;
+            blocks.push(
                 keyframes(name("flow"), [
-                    ["0%", `stroke-dashoffset:${num(FLOW_DASH + gap)}`],
-                    ["100%", "stroke-dashoffset:0"],
+                    ["0%", `${dashes};stroke-dashoffset:${num(FLOW_DASH + gap)}`],
+                    ["100%", `${dashes};stroke-dashoffset:0`],
                 ]),
             );
-            rules.push(`${part("streaks")}{opacity:0}`);
+            play("streaks", hide());
             for (let k = 0; k < FLOW_GROUPS; k++)
-                rules.push(
-                    `${part(`flow${k}`)}{opacity:1;stroke-dasharray:${num(FLOW_DASH)} ${num(gap)};animation:${name("flow")} ${ms(dur)} linear ${ms((-k * dur) / FLOW_GROUPS)} infinite}`,
+                play(
+                    `flow${k}`,
+                    `${name("flow")} ${ms(dur)} linear ${ms((-k * dur) / FLOW_GROUPS)} infinite`,
                 );
             break;
         }
     }
-    return `@media (prefers-reduced-motion: no-preference){${rules.join("")}}`;
+    const root = `svg[data-pi-a="${key}"][data-pi-animate]{${vars.join(";")}}`;
+    return `@media (prefers-reduced-motion: no-preference){${SHARED}${blocks.join("")}${root}}`;
 }

@@ -105,7 +105,17 @@ export async function expectedAsset(size?: number, seed?: string): Promise<strin
     if (parsed === undefined) throw new Error("unreachable");
     const served = await server(sharedProject(seed)).load(spec, parsed, "esm");
     if (!("asset" in served)) throw new Error(`${spec} is not an asset`);
-    return served.asset.source;
+    // checked here too: the shared config animates, so the asset is the animated document (frames and CSS)
+    const svg = served.asset.source;
+    const root = /<svg[^>]*>/.exec(svg)?.[0] ?? "";
+    if (
+        !root.includes("data-pi-a=") ||
+        root.includes("data-pi-animate") ||
+        !/<style>@media \(prefers-reduced-motion: no-preference\)\{.+\}<\/style>/.test(svg) ||
+        !["f0", "f1", "f2"].every((f) => new RegExp(`<g [^>]*data-pi-anim="${f}"`).test(svg))
+    )
+        throw new Error(`${spec} is not the animated document`);
+    return svg;
 }
 
 /** The calendar component's first path value, under the shared config. */

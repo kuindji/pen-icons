@@ -7,6 +7,7 @@ import { type Canvas, finish, newCanvas } from "../shared/canvas.js";
 import { type BoxTests, inkCoverage, inkCoverageWork } from "../shared/coverage.js";
 import { f, nums } from "../shared/path.js";
 import { plainBody, plainWork, scaleArt } from "../shared/plain.js";
+import { FLOW_GROUPS } from "../../animate/css.js";
 
 /** The gust in the art's units, as `windForSize` makes it for one size. */
 export interface Wind {
@@ -162,11 +163,8 @@ function inkAhead(
  * levels) and opaque (the mean ± 0.25, to a tenth), stopped short of the next ink on its row (part of the way, or
  * not drawn when small), `GAP` short of ink along either edge, and where its end would leave the box.
  * Streaks of one width and opacity share one path. Draws, per trailing edge: the chance, then when it passes the
- * length (two), the width and the opacity.
+ * length (two), the width and the opacity. Each streak's flow group comes from its own PRNG, never the canvas's.
  */
-/** Flow's phase groups; each streak's group comes from its own PRNG, never the canvas's. */
-const FLOW_GROUPS = 3;
-
 function streaks(
     c: Canvas,
     art: Art,

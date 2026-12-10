@@ -5,6 +5,7 @@ import {
     animationCss,
     animationKey,
 } from "../../src/index.js";
+import { ANIMATION_TAGS } from "../../src/animate/css.js";
 
 const KINDS: readonly AnimationKind[] = ["boil", "flicker", "twinkle", "flow"];
 
@@ -54,9 +55,24 @@ describe("animationKey", () => {
     });
 });
 
+/** What a playing root sets: tag → its `animation` value. */
+function played(css: string, key: string): Map<string, string> {
+    const root = rules(css).filter(
+        (r) => r.selector === `svg[data-pi-a="${key}"][data-pi-animate]`,
+    );
+    expect(root.length).toBe(1);
+    return new Map(
+        (root[0]?.block ?? "").split(";").map((d) => {
+            const m = /^--pi-([a-z0-9]+):(.+)$/.exec(d);
+            if (m === null) throw new Error(`not a part's animation: ${d}`);
+            return [m[1] ?? "", m[2] ?? ""];
+        }),
+    );
+}
+
 describe("animationCss", () => {
     for (const kind of KINDS)
-        test(`${kind}: one reduced-motion block, scoped selectors, no < > &`, () => {
+        test(`${kind}: one reduced-motion block; parts follow their nearest icon root; no < > &`, () => {
             const css = animationCss(kind, ANIMATE_DEFAULTS);
             const key = animationKey(kind, ANIMATE_DEFAULTS);
             expect(css).not.toMatch(/[<>&]/);
@@ -64,18 +80,43 @@ describe("animationCss", () => {
             expect(css.endsWith("}")).toBe(true);
             expect(css.match(/@media/g)?.length).toBe(1);
             const rs = rules(css);
-            expect(rs.length).toBeGreaterThan(0);
-            for (const r of rs) {
-                expect(r.selector.startsWith(`svg[data-pi-a="${key}"][data-pi-animate] `)).toBe(
-                    true,
-                );
-                // a nested icon that isn't playing is left alone
-                expect(r.selector.endsWith(":not(svg[data-pi-a]:not([data-pi-animate]) *)")).toBe(
-                    true,
-                );
+            // every icon root resets every part's animation (so an outer icon's never reaches a nested one) ...
+            expect(rs[0]).toEqual({
+                selector: "svg[data-pi-a]",
+                block: ANIMATION_TAGS.map((t) => `--pi-${t}:none`).join(";"),
+            });
+            // ... every part plays only what its nearest root sets ...
+            for (const t of ANIMATION_TAGS)
+                expect(rs).toContainEqual({
+                    selector: `svg[data-pi-a] [data-pi-anim="${t}"]`,
+                    block: `animation:var(--pi-${t})`,
+                });
+            // ... and the playing root sets nothing else
+            const others = rs.filter(
+                (r) =>
+                    r.selector !== "svg[data-pi-a]" &&
+                    !r.selector.startsWith("svg[data-pi-a] [data-pi-anim="),
+            );
+            expect(others.map((r) => r.selector)).toEqual([
+                `svg[data-pi-a="${key}"][data-pi-animate]`,
+            ]);
+            for (const tag of played(css, key).keys()) expect(ANIMATION_TAGS).toContain(tag);
+            // every animation it names exists here, with this key
+            for (const v of played(css, key).values()) {
+                const n = v.split(" ")[0] ?? "";
+                expect(n.startsWith(`pi-${key}-`)).toBe(true);
+                expect(css).toContain(`@keyframes ${n}{`);
             }
-            expect(css).not.toContain("animation-delay:-0");
+            // nothing a playing part shows sits outside its keyframes
+            for (const r of rs) expect(r.block).not.toMatch(/opacity|stroke-dash/);
         });
+
+    test("the shared rules are the same text in every animation's CSS", () => {
+        const shared = (css: string): string => css.slice(0, css.indexOf("@keyframes"));
+        const all = KINDS.map((k) => shared(animationCss(k, ANIMATE_DEFAULTS)));
+        expect(new Set(all).size).toBe(1);
+        expect(shared(animationCss("boil", { strength: 0.9, speed: 3 }))).toBe(all[0] ?? "");
+    });
 
     test("two settings never match each other's root", () => {
         const a = animationCss("boil", ANIMATE_DEFAULTS);
@@ -83,9 +124,8 @@ describe("animationCss", () => {
         const ka = animationKey("boil", ANIMATE_DEFAULTS),
             kb = animationKey("boil", { strength: 0.6, speed: 1 });
         expect(ka).not.toBe(kb);
-        for (const r of rules(a)) expect(r.selector).not.toContain(kb);
-        for (const r of rules(b)) expect(r.selector).not.toContain(ka);
-        expect(a.includes(`pi-${kb}`)).toBe(false);
+        expect(a.includes(kb)).toBe(false);
+        expect(b.includes(ka)).toBe(false);
     });
 
     test("normalized: same bucket, same CSS; strength 0 is no CSS", () => {
@@ -101,7 +141,6 @@ describe("animationCss", () => {
     test("boil: three tracks, no delays, exactly one frame opaque at every instant", () => {
         const css = animationCss("boil", ANIMATE_DEFAULTS);
         const key = animationKey("boil", ANIMATE_DEFAULTS);
-        expect(css).toContain("937.5ms step-end infinite");
         expect(animationCss("boil", { strength: 0.25, speed: 2 })).toContain("468.75ms");
         const tracks = ["f0", "f1", "f2"].map((f) => stops(css, `pi-${key}-${f}`));
         // step-end: a stop's value holds until the next stop
@@ -126,54 +165,54 @@ describe("animationCss", () => {
         // the loop boundary: the last instant shows f2, the first f0
         expect(tracks.map((tr) => at(tr, 99.9999))).toEqual([0, 0, 1]);
         expect(tracks.map((tr) => at(tr, 0))).toEqual([1, 0, 0]);
-        for (const r of rules(css)) {
-            expect(r.block).toMatch(/ 937\.5ms step-end infinite$/);
-            expect(r.block).not.toContain("delay");
-        }
+        expect(Object.fromEntries(played(css, key))).toEqual({
+            f0: `pi-${key}-f0 937.5ms step-end infinite`,
+            f1: `pi-${key}-f1 937.5ms step-end infinite`,
+            f2: `pi-${key}-f2 937.5ms step-end infinite`,
+        });
     });
 
-    test("flicker never goes below 1 - strength; twinkle dims to 1 - 0.8 strength", () => {
+    test("flicker never goes below 1 - strength; twinkle dims to 1 - 0.8 strength and hides the rest stars", () => {
         const s = 0.6;
         const flicker = animationCss("flicker", { strength: s, speed: 1 });
         const lows = [...flicker.matchAll(/opacity:([\d.]+)/g)].map((m) => Number(m[1]));
         expect(Math.min(...lows)).toBeCloseTo(1 - s, 6);
         expect(lows.filter((v) => v < 1).length).toBeGreaterThanOrEqual(2);
+        const fk = animationKey("flicker", { strength: s, speed: 1 });
+        expect(Object.fromEntries(played(flicker, fk))).toEqual({
+            glow: `pi-${fk}-glow 2400ms linear infinite`,
+        });
         const twinkle = animationCss("twinkle", { strength: s, speed: 1 });
-        expect(twinkle).toContain(`opacity:${1 - 0.8 * s}`);
+        const tk = animationKey("twinkle", { strength: s, speed: 1 });
         expect(twinkle).toContain(
-            '[data-pi-anim="stars"]:not(svg[data-pi-a]:not([data-pi-animate]) *){opacity:0}',
+            `@keyframes pi-${tk}-tw{0%{opacity:1}50%{opacity:${1 - 0.8 * s}}100%{opacity:1}}`,
         );
+        expect(twinkle).toContain(`@keyframes pi-${tk}-hide{0%{opacity:0}100%{opacity:0}}`);
+        expect(played(twinkle, tk).get("stars")).toBe(`pi-${tk}-hide 1800ms linear infinite`);
     });
 
     test("phase groups: one delay each, a fraction of the cycle apart", () => {
-        const delays = (css: string, re: RegExp, part: string): (string | undefined)[] =>
-            rules(css)
-                .filter((r) => r.selector.includes(part))
-                .map((r) => re.exec(r.block)?.[1]);
-        expect(
-            delays(
-                animationCss("twinkle", ANIMATE_DEFAULTS),
-                /ease-in-out (-?[\d.]+)ms/,
-                'anim="tw',
+        const tk = animationKey("twinkle", ANIMATE_DEFAULTS);
+        const tw = played(animationCss("twinkle", ANIMATE_DEFAULTS), tk);
+        expect([0, 1, 2, 3].map((k) => tw.get(`tw${k}`))).toEqual(
+            ["0", "-450", "-900", "-1350"].map(
+                (d) => `pi-${tk}-tw 1800ms ease-in-out ${d}ms infinite`,
             ),
-        ).toEqual(["0", "-450", "-900", "-1350"]);
-        expect(
-            delays(animationCss("flow", ANIMATE_DEFAULTS), /linear (-?[\d.]+)ms/, 'anim="flow'),
-        ).toEqual(["0", "-400", "-800"]);
+        );
+        const fk = animationKey("flow", ANIMATE_DEFAULTS);
+        const fl = played(animationCss("flow", ANIMATE_DEFAULTS), fk);
+        expect([0, 1, 2].map((k) => fl.get(`flow${k}`))).toEqual(
+            ["0", "-400", "-800"].map((d) => `pi-${fk}-flow 1200ms linear ${d}ms infinite`),
+        );
     });
 
-    test("flow: dash 4, gap 1.6 × strength, offset from dash + gap down to 0 (downwind)", () => {
+    test("flow: dash 4, gap 1.6 × strength, offset from dash + gap down to 0 (downwind); rest streaks hidden", () => {
         // the pattern starts dash + gap behind and ends at 0: it moves forward along each streak
         const k = animationKey("flow", { strength: 0.5, speed: 1 });
-        expect(animationCss("flow", { strength: 0.5, speed: 1 })).toContain(
-            `@keyframes pi-${k}-flow{0%{stroke-dashoffset:4.8}100%{stroke-dashoffset:0}}`,
-        );
         const css = animationCss("flow", { strength: 0.5, speed: 1 });
-        expect(css).toContain("stroke-dasharray:4 0.8");
-        expect(css).toContain("stroke-dashoffset:4.8");
         expect(css).toContain(
-            '[data-pi-anim="streaks"]:not(svg[data-pi-a]:not([data-pi-animate]) *){opacity:0}',
+            `@keyframes pi-${k}-flow{0%{opacity:1;stroke-dasharray:4 0.8;stroke-dashoffset:4.8}100%{opacity:1;stroke-dasharray:4 0.8;stroke-dashoffset:0}}`,
         );
-        expect(css).toContain('[data-pi-anim="flow2"]');
+        expect(played(css, k).get("streaks")).toBe(`pi-${k}-hide 1200ms linear infinite`);
     });
 });

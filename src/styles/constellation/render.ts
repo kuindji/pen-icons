@@ -7,6 +7,7 @@ import { mulberry32, seedOf } from "../../random.js";
 import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
 import { bbox, f, nums } from "../shared/path.js";
 import { simplify, simplifyCap, simplifyRing, simplifyRingCap } from "../shared/simplify.js";
+import { TWINKLE_GROUPS } from "../../animate/css.js";
 
 /** The constellation in the art's units, as `constellationForSize` makes it for one size. */
 export interface Constellation {
@@ -122,9 +123,7 @@ function constellate(
     for (const k of kept) m.stars.push(star(k.x, k.y, k.r));
 }
 
-/** Twinkle's star groups; each star's group comes from its own PRNG, never the canvas's. */
-const TWINKLE_GROUPS = 4;
-
+/** Each star's twinkle group comes from its own PRNG, never the canvas's. */
 function inkArt(c: Canvas, a: Art, p: Constellation, phase: (() => number) | null): string {
     const wk = a.wk ?? 1,
         w = p.width * wk;
