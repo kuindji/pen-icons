@@ -1201,9 +1201,20 @@ label {
 .cell.level-over::after {
     background: #d94a4a;
 }
+/* a drawing out of date dims only when it stays so for a moment: while a slider is dragged, each cell is out
+   of date for a few milliseconds per step, and dimming every time made the grid shimmer */
 .cell.stale .art:not(.compare),
 .cell.compare-stale .art.compare {
-    opacity: 0.36;
+    animation: stale-dim 0.15s ease 0.4s both;
+    --stale-opacity: 0.36;
+}
+@keyframes stale-dim {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: var(--stale-opacity);
+    }
 }
 
 /* borderless corner selection toggle */
@@ -1473,7 +1484,8 @@ label {
     color: var(--text-muted);
 }
 .focus-col.stale .swatch {
-    opacity: 0.4;
+    animation: stale-dim 0.15s ease 0.4s both;
+    --stale-opacity: 0.4;
 }
 
 .swatch {
