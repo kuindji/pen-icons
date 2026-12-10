@@ -175,14 +175,15 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
 
     // ---- animation: on/off, strength, speed, play all
     const animHead = make("div", { className: "section-head anim-head" });
-    const animToggle = make("button", {
-        type: "button",
-        className: "small-btn ghost-btn",
-        textContent: "Off",
-    });
+    // a switch, not a button named after its state: its knob and fill show whether the animation is on
+    const animTitle = make("h3", { className: "section-title", textContent: "Animation" });
+    animTitle.id = "animate-title";
+    const animToggle = make("button", { type: "button", className: "switch" });
     animToggle.id = "animate-toggle";
-    animToggle.setAttribute("aria-pressed", "false");
-    animToggle.title = "Generate the icons' hover animation";
+    animToggle.setAttribute("role", "switch");
+    animToggle.setAttribute("aria-checked", "false");
+    animToggle.setAttribute("aria-labelledby", "animate-title");
+    animToggle.append(make("span", { className: "switch-knob" }));
     const playAll = make("button", {
         type: "button",
         className: "small-btn ghost-btn",
@@ -192,11 +193,10 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
     playAll.setAttribute("aria-pressed", "false");
     playAll.title = "Play every icon's animation at once (hovering an icon plays it)";
     const animActions = make("div", { className: "anim-actions" });
-    animActions.append(playAll, animToggle);
-    animHead.append(
-        make("h3", { className: "section-title", textContent: "Animation" }),
-        animActions,
-    );
+    animActions.append(playAll);
+    const animLabel = make("div", { className: "anim-label" });
+    animLabel.append(animTitle, animToggle);
+    animHead.append(animLabel, animActions);
     const animNote = make("p", { className: "muted anim-note", hidden: true });
     const animBox = make("div", { className: "anim-fields" });
     /** The last values used this session: turning animation back on restores them. */
@@ -408,10 +408,10 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
             reset.disabled = !anyModified;
             const on = p.animate !== undefined;
             if (p.animate !== undefined) lastAnimate = p.animate;
-            animToggle.textContent = on ? "On" : "Off";
-            animToggle.setAttribute("aria-pressed", String(on));
-            animToggle.classList.toggle("active", on);
+            animToggle.setAttribute("aria-checked", String(on));
+            animToggle.title = on ? "Turn the hover animation off" : "Turn the hover animation on";
             playAll.disabled = !on;
+            animBox.classList.toggle("off", !on);
             const still = resolveStyle(p.style, undefined).animation === null;
             animNote.hidden = !still;
             animNote.textContent = still ? `${titleize(p.style)} doesn't animate.` : "";
