@@ -13,8 +13,8 @@
 - Modify: `docs/specs/2026-12-10-pen-icons-animation-design.md` ("Decided by the owner")
 
 - [ ] **Step 1: Measure** before showing anything: draw every Lucide, Tabler and Tabler filled icon with `animate: ANIMATE_DEFAULTS` at sizes `[16, 24, 48]` for every style (one style at a time, heavy runs one at a time) and record per style the median and maximum `animated` length and any dropped animations (Review Focus 5). Any drop means the budget question goes to the owner in Step 2.
-- [ ] **Step 2: Show the owner** the bench over HTTP (`bun run configurator`, registered as a dev server) with animation on and "play all", and ask, one style group at a time (boil, then flicker, twinkle, flow): is the default strength barely noticeable at 16, 24 and 48 px, light and dark? Is the speed right? Does the maximum look like the most anyone would want? Do not change values without the owner's answer.
-- [ ] **Step 3: Apply** the owner's values, update the pinned test values, record each decision with its date in the spec's "Decided by the owner".
+- [ ] **Step 2: Show the owner** the bench over HTTP (`bun run configurator`, registered as a dev server) with animation on and "play all", once with sizes `[16, 24, 48]` (each size its own drawing) and once without sizes (one drawing shown at every size, so boil scales with the display size), and ask, one style group at a time (boil, then flicker, twinkle, flow): is the default strength barely noticeable at 16, 24 and 48 px, light and dark? Is the speed right? Does the maximum look like the most anyone would want? Do not change values without the owner's answer.
+- [ ] **Step 3: Apply** the owner's values, update the pinned test values, record each decision with its date in the spec's "Decided by the owner". If the defaults, ranges or the warp changed, re-run Step 1's survey.
 - [ ] **Step 4: Run** `bun test ./tests && bun run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: animation defaults tuned with the owner`.
 

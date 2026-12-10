@@ -208,8 +208,9 @@ that drawing with a warning; it does not fail. Whether to count frames in
   different settings on one page never match each other's rules, and
   repeated identical CSS costs nothing. The rules are scoped to the
   marker and wrapped in `prefers-reduced-motion: no-preference`. Boil
-  frames are stacked and shown one at a time with `step-end` visibility,
-  as on the site. With `animate` not configured, the component is exactly
+  frames are stacked and shown one at a time with a `step-end` opacity
+  animation (the site uses visibility; opacity keeps an `<svg>` the app
+  hides hidden). With `animate` not configured, the component is exactly
   today's.
 - **React Native:** accepts and ignores `animate`, and emits the rest frame
   only (no frames, no style).

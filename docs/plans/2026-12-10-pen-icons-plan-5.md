@@ -58,13 +58,13 @@ show the owner pages over HTTP, never `file://`.
 - Core modules stay browser-safe (the browser-sandbox test in `tests/package.test.ts`); the configurator imports the core only through `src/index.ts`.
 - Motion is CSS only: no runtime script beyond mapping the prop to an attribute. Every rule sits inside `@media (prefers-reduced-motion: no-preference)`.
 - The generated CSS contains no `<`, `>` or `&` (it is printed as a JSX text child and inside SVG files unescaped).
-- Names fixed for every section: marker attribute `data-pi-animate` (present = playing), animation key attribute `data-pi-a`, part tag attribute `data-pi-anim`.
+- Names fixed for every section: marker attribute `data-pi-animate` (present = playing), animation key attribute `data-pi-a`, part tag attribute `data-pi-anim`. Frame ids are the rest id plus `-f1` / `-f2` (suffix after the local id).
 - Owner's machine rules: heavy runs (all-icons, packed-package tests, the bundler projects) one at a time; no simulators or devices in this plan.
 
 ## Review Focus
 
 1. **Many icons on one page with different settings** (the configurator's compare column, or two apps' icons on one site): each icon plays its own keyframes, never another's. Test: Task 3 (`animationCss` scoping: two keys' rules never match each other's root).
 2. **An icon with clip paths or masks** (Pen and Pencil hatching, Stamp wear, any style with `clear`): every boil frame clips with its own warped clip, and no id repeats in the animated body, including after the React `useId` swap and the configurator's re-prefix. Tests: Task 2 (warp ids), Task 3 (ids unique across frames for every style's case), Task 7 (React output ids).
-3. **A user with reduced motion on**, or CSS not applied (SVG through `<img>`, a sanitizer stripping `<style>`): the icon shows its rest drawing only, never two frames at once. Test: Task 3 (frames 1 and 2 carry `visibility="hidden"` in the markup itself; every rule inside the media query).
+3. **A user with reduced motion on**, or CSS not applied (SVG through `<img>`, a sanitizer stripping `<style>`), or an app hiding the `<svg>`: the icon shows its rest drawing only (or nothing when hidden), never two frames at once. Test: Task 3 (frames 1 and 2 carry `opacity="0"` in the markup itself; every rule inside the media query; boil animates opacity, not visibility), Task 9 (browser: seeking across frame boundaries, marker removal, reduced motion).
 4. **A strict TypeScript app** (`noUnusedLocals`, `noUnusedParameters`, `exactOptionalPropertyTypes`) importing a component generated without `animate` configured: it compiles, and `animate={true}` neither warns in React nor reaches the DOM. Test: Task 7.
 5. **The heaviest icons with animation on** (Tabler filled brand-signal in Wind, Stamp's 53 KB brand-signal): the animated body stays inside `MARKUP_BUDGET`, or that drawing drops only its animation with a warning; generation never fails because of `animate`. Test: Task 3 (a forced small budget) and Task 10's all-icons run.

@@ -17,7 +17,7 @@ classes and layout, no new visual language.
 ### Task 8: `animate` in the page's state, drawing and grid
 
 **Files:**
-- Modify: `configurator/src/draw-job.ts`, `configurator/src/worker.ts` (if it builds requests itself), `configurator/src/main.ts`, `configurator/src/grid.ts`, `configurator/src/focus.ts`, `configurator/src/stats.ts`
+- Modify: `configurator/src/draw-job.ts` (`DrawJob`, `jobConfigInput`), `configurator/src/worker.ts` (if it builds requests itself), `configurator/src/bundle.ts` (`pageConfigInput`, `rawConfig`, the `DrawJob` in `runBundle`), `configurator/src/main.ts` (the compare signature), `configurator/src/grid.ts`, `configurator/src/focus.ts`, `configurator/src/stats.ts`
 - Test: `tests/configurator/*` (the existing draw-job, fragment and grid tests)
 
 **Interfaces:**
@@ -25,10 +25,12 @@ classes and layout, no new visual language.
 - Produces:
   - `DrawJob.animate?: AnimateSettings` — set from `state.payload.animate` for both channels (compare uses the same `animate`); `drawOne` passes it into the request.
   - `drawingSvg(d: Drawing | null, px: number, animation?: { key: string; css: string }): SVGSVGElement` — with `animation` and `d.animated`: sets `data-pi-a`, prepends a `<style>` with the CSS, and uses `reprefixIds(d.animated, …)`; otherwise as today.
-  - Stats' markup figure is `animated.length` when present (the number `generate` writes).
+  - Stats' markup figure is the inner markup length checked against `MARKUP_BUDGET`: `animated.length` when present, else `body.length`.
   - The fragment carries `animate` inside the payload (no new fragment parameter); an old fragment without it opens with animation off.
+  - Downloads: `pageConfigInput`, `rawConfig`, `jobConfigInput` and the `DrawJob` that `runBundle` builds all carry `animate` when it is set (and only then), so the ZIP and the config download match the preview.
+  - The compare column's signature in `main.ts` includes `state.payload.animate ?? null`, so turning animation on or off, or moving a slider, redraws the compare column too.
 
-- [ ] **Step 1: Write failing tests:** `drawOne` for a job with `animate` returns drawings with `animated`, and the same job without it returns none; a fragment round trip keeps `animate`; an old fragment (encoded before, no `animate`) decodes with it absent; `drawingSvg` with an animated drawing (in the test DOM the suite already uses) has `data-pi-a`, one `<style>`, and ids prefixed `g<serial>` including the frames' (`g<serial>-f1-…`).
+- [ ] **Step 1: Write failing tests:** `drawOne` for a job with `animate` returns drawings with `animated`, and the same job without it returns none; a fragment round trip keeps `animate`; an old fragment (encoded before, no `animate`) decodes with it absent; a ZIP from `runBundle` for page state with `animate` holds the same files (and manifest hash) as `generate` with the equivalent config, and the config download text contains `animate`; the compare signature changes when `animate` is turned on, changed, or turned off. `drawingSvg` needs a DOM the unit suite doesn't have, so its checks (`data-pi-a`, one `<style>`, ids prefixed `g<serial>` including the frames' `…-f1`) go into Task 9's browser check.
 - [ ] **Step 2: Run** `bun test ./tests/configurator`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `bun test ./tests/configurator && bun run typecheck`. Expected: PASS.
@@ -51,5 +53,5 @@ classes and layout, no new visual language.
 - [ ] **Step 2: Run** `bun test ./tests/configurator`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `bun test ./tests/configurator && bun run typecheck && bun run build`. Expected: PASS.
-- [ ] **Step 5: Browser check** with the Playwright MCP tools on the bench: turn animation on, hover a Pen cell and take two screenshots ~300 ms apart (the frames differ), hover a Neon, a Constellation and a Wind cell (motion visible across screenshots), Pixelate shows the note, "play all" animates every cell, reduced motion emulated (`browser_emulate_media` with `reducedMotion: "reduce"`) stops all motion. Note in the handoff anything that looked off.
+- [ ] **Step 5: Browser check** with the Playwright MCP tools on the bench: turn animation on, hover a Pen cell and take two screenshots ~300 ms apart (the frames differ), hover a Neon, a Constellation and a Wind cell (motion visible across screenshots), Pixelate shows the note, "play all" animates every cell. With `browser_evaluate`: a drawn svg has `data-pi-a`, one `<style>`, unique ids on the page and every `url(#…)` resolving; pausing the boil animations (`document.getAnimations()`) and seeking `currentTime` to just before and after each third shows exactly one frame at computed opacity 1; removing `data-pi-animate` returns f1 and f2 to opacity 0; with reduced motion emulated (`browser_emulate_media`, `reducedMotion: "reduce"`) `document.getAnimations()` on the svg is empty. Note in the handoff anything that looked off.
 - [ ] **Step 6: Commit** `feat: configurator Animation section, hover playback and play all`.
