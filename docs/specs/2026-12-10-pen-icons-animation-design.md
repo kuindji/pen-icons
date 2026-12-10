@@ -1,6 +1,6 @@
 # Pen Icons animation: design
 
-Date: 2026-12-10. Status: design, not yet approved.
+Date: 2026-12-10. Status: design approved by the owner (2026-12-10).
 
 An experiment the owner chose on 2026-12-10, after the configurator. It is not
 on the main spec's roadmap. The npm release still waits for other apps
@@ -200,11 +200,13 @@ that drawing with a warning; it does not fail. Whether to count frames in
   React warns. So `types.ts`, the component files and their goldens change
   once for everyone. Without `animate` configured the prop does nothing.
 - **React:** with `animate` configured, the
-  component writes a marker attribute on the root `<svg>` while
-  `animate` is true, and the drawing holds its frames or tagged parts plus
-  a `<style>` element with the keyframes and rules. Rule names are unique
-  per drawing (from the id variable), so many icons on a page don't clash.
-  Repeated identical keyframes cost nothing. The rules are scoped to the
+  component writes a marker attribute (`data-pi-animate`) on the root
+  `<svg>` while `animate` is true. The root always carries an animation key
+  (`data-pi-a`, from the kind and the settings), the drawing holds its
+  frames or tagged parts, and one `<style>` element holds the keyframes and
+  rules. Keyframe names and selectors are scoped by the key, so icons with
+  different settings on one page never match each other's rules, and
+  repeated identical CSS costs nothing. The rules are scoped to the
   marker and wrapped in `prefers-reduced-motion: no-preference`. Boil
   frames are stacked and shown one at a time with `step-end` visibility,
   as on the site. With `animate` not configured, the component is exactly
