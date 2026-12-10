@@ -6,7 +6,7 @@ import type { P } from "../geom/types.js";
 import { cos, PI, sin } from "../math.js";
 import { mulberry32, seedOf } from "../random.js";
 import { nums } from "../styles/shared/path.js";
-import { Scanner } from "../svg/number.js";
+import { numberList, Scanner } from "../svg/number.js";
 import { writeSvgNode } from "../svg/write.js";
 import { parseSvg, type SvgNode } from "../svg/xml.js";
 
@@ -54,9 +54,13 @@ const ARITY: Readonly<Record<string, number>> = { M: 2, L: 2, H: 1, V: 1, C: 6, 
 
 const bad = (why: string): Error => new Error(`warpMarkup: ${why}`);
 
+/** A coordinate on the written grid (two decimals, as `nums` writes it). */
+const grid = (v: number): number => Math.round(v * 100) / 100;
+
 /**
  * Path data with every point moved by `warp`, written absolute (curves kept as curves, `H`/`V` as `L`). An arc's
- * endpoint moves by the displacement its start point got, so a disc drawn as two arcs is translated whole.
+ * endpoint is its written start plus the source arc's own offset, on the written grid, so a disc drawn as two arcs
+ * is translated whole and its chord stays exactly its diameter.
  */
 export function warpPath(d: string, warp: Warp): string {
     const sc = new Scanner(d);
@@ -78,22 +82,22 @@ export function warpPath(d: string, warp: Warp): string {
         return c === "1" ? 1 : 0;
     };
     let out = "";
-    // the current point as written in the source, and the displacement applied to it
+    // the current point as the source has it, and as written; the same for the subpath's start
     let x = 0,
         y = 0,
-        dx = 0,
-        dy = 0;
+        wx = 0,
+        wy = 0;
     let sx = 0,
         sy = 0,
-        sdx = 0,
-        sdy = 0;
+        swx = 0,
+        swy = 0;
     const moved = (px: number, py: number): P => warp(px, py);
     const land = (px: number, py: number): P => {
-        const [wx, wy] = moved(px, py);
+        const [mx, my] = moved(px, py);
         x = px;
         y = py;
-        dx = wx - px;
-        dy = wy - py;
+        wx = grid(mx);
+        wy = grid(my);
         return [wx, wy];
     };
     sc.wsp();
@@ -106,7 +110,7 @@ export function warpPath(d: string, warp: Warp): string {
         fresh = true;
         const rel = letter !== upper;
         let cmd = upper;
-        do {
+        for (;;) {
             const ox = rel ? x : 0,
                 oy = rel ? y : 0;
             switch (cmd) {
@@ -114,8 +118,8 @@ export function warpPath(d: string, warp: Warp): string {
                     const p = land(num() + ox, num() + oy);
                     sx = x;
                     sy = y;
-                    sdx = dx;
-                    sdy = dy;
+                    swx = wx;
+                    swy = wy;
                     out += `M${nums(p)}`;
                     cmd = "L";
                     break;
@@ -143,29 +147,46 @@ export function warpPath(d: string, warp: Warp): string {
                         sweep = flag();
                     const ex = num() + ox,
                         ey = num() + oy;
-                    // the endpoint keeps the start's displacement: the arc moves rigidly
+                    // the source arc's offset from the written start: the arc moves rigidly
+                    wx = grid(wx + (ex - x));
+                    wy = grid(wy + (ey - y));
                     x = ex;
                     y = ey;
-                    out += `A${nums([rx, ry, rot])} ${large} ${sweep} ${nums([ex + dx, ey + dy])}`;
+                    out += `A${nums([rx, ry, rot])} ${large} ${sweep} ${nums([wx, wy])}`;
                     break;
                 }
                 case "Z":
                     out += "Z";
                     x = sx;
                     y = sy;
-                    dx = sdx;
-                    dy = sdy;
+                    wx = swx;
+                    wy = swy;
                     break;
             }
-            sc.wsp();
+            // another argument group of the same command, after optional comma-whitespace
+            const comma = sc.sep();
             fresh = true;
-        } while (cmd !== "Z" && sc.startsNumber());
+            if (cmd !== "Z" && sc.startsNumber()) continue;
+            if (comma) throw bad(`a comma with no arguments after it at ${sc.pos} in "${d}"`);
+            break;
+        }
     }
     return out;
 }
 
-const TRANSLATE = /^translate\(\s*([^\s,)]+)(?:[\s,]+([^\s,)]+))?\s*\)$/;
-const ROTATE = /^rotate\(\s*([^\s,)]+)[\s,]+([^\s,)]+)[\s,]+([^\s,)]+)\s*\)$/;
+/** The numbers of `transform="<name>(…)"`, read with the SVG number grammar; undefined for anything else. */
+function transformArgs(
+    transform: string,
+    name: string,
+    counts: readonly number[],
+): number[] | undefined {
+    const m = new RegExp(`^\\s*${name}\\(([^)]*)\\)\\s*$`).exec(transform);
+    if (m === null) return undefined;
+    const args = numberList(m[1] ?? "");
+    if (args === undefined || !counts.includes(args.length) || !args.every(Number.isFinite))
+        return undefined;
+    return args;
+}
 
 const numberAttr = (n: SvgNode, key: string): number => {
     const v = Number(n.attrs[key] ?? "0");
@@ -220,23 +241,34 @@ function renamed(value: string, prefix: string, suffix: string): string {
     );
 }
 
-function warpNode(n: SvgNode, warp: Warp, ids: { prefix: string; suffix: string }): SvgNode {
+/** Where translate() may appear (Cut paper's shadow is a translated path). */
+const TRANSLATABLE = new Set(["path", "g"]);
+
+function warpNode(
+    n: SvgNode,
+    warp: Warp,
+    ids: { prefix: string; suffix: string },
+    offset: P,
+): SvgNode {
     const attrs: Record<string, string> = {};
     for (const [k, v] of Object.entries(n.attrs)) {
         if (k === "id") attrs[k] = v.startsWith(`${ids.prefix}-`) ? `${v}-${ids.suffix}` : v;
         else attrs[k] = renamed(v, ids.prefix, ids.suffix);
     }
     let w = warp;
+    let at = offset;
     const transform = n.attrs.transform;
     if (transform !== undefined && n.name !== "ellipse") {
-        const t = TRANSLATE.exec(transform);
-        if (t === null) throw bad(`unsupported transform "${transform}" on <${n.name}>`);
-        const tx = Number(t[1]),
-            ty = Number(t[2] ?? "0");
-        if (!Number.isFinite(tx) || !Number.isFinite(ty)) throw bad(`transform "${transform}"`);
+        const t = TRANSLATABLE.has(n.name)
+            ? transformArgs(transform, "translate", [1, 2])
+            : undefined;
+        if (t === undefined) throw bad(`unsupported transform "${transform}" on <${n.name}>`);
+        const tx = t[0] ?? 0,
+            ty = t[1] ?? 0;
         w = translated(warp, tx, ty);
+        at = [offset[0] + tx, offset[1] + ty];
     }
-    const children = (): SvgNode[] => n.children.map((c) => warpNode(c, w, ids));
+    const children = (): SvgNode[] => n.children.map((c) => warpNode(c, w, ids, at));
     switch (n.name) {
         case "path":
             attrs.d = warpPath(n.attrs.d ?? "", w);
@@ -252,15 +284,16 @@ function warpNode(n: SvgNode, warp: Warp, ids: { prefix: string; suffix: string 
             attrs.cx = nums([cx]);
             attrs.cy = nums([cy]);
             if (transform !== undefined) {
-                const r = ROTATE.exec(transform);
-                if (r === null) throw bad(`unsupported transform "${transform}" on <ellipse>`);
-                attrs.transform = `rotate(${r[1]} ${nums([cx])} ${nums([cy])})`;
+                const r = transformArgs(transform, "rotate", [3]);
+                if (r === undefined) throw bad(`unsupported transform "${transform}" on <ellipse>`);
+                attrs.transform = `rotate(${nums([r[0] ?? 0])} ${nums([cx])} ${nums([cy])})`;
             }
             return { name: "ellipse", attrs, children: children() };
         }
         case "rect": {
-            const x = numberAttr(n, "x"),
-                y = numberAttr(n, "y");
+            // a mask background covering the whole canvas (where it lands, translations included) stays as is
+            const x = numberAttr(n, "x") + at[0],
+                y = numberAttr(n, "y") + at[1];
             if (
                 x <= 0 &&
                 y <= 0 &&
@@ -291,5 +324,5 @@ export function warpMarkup(
     ids: { prefix: string; suffix: string },
 ): string {
     const root = parseSvg(`<svg>${body}</svg>`);
-    return root.children.map((c) => writeSvgNode(warpNode(c, warp, ids))).join("");
+    return root.children.map((c) => writeSvgNode(warpNode(c, warp, ids, [0, 0]))).join("");
 }

@@ -201,3 +201,82 @@ describe("warpMarkup", () => {
         expect(shared).toEqual([]);
     });
 });
+
+describe("the warp, checked against a known field", () => {
+    // a shear: every expected coordinate is exact on the written grid
+    const shear = (x: number, y: number): [number, number] => [x + 0.1 * y, y + 0.2 * x];
+
+    test("repeated argument groups after commas; a dangling comma throws", () => {
+        expect(warpPath("M1,2,3,4", identity)).toBe("M1 2L3 4");
+        expect(warpPath("M0 0L1,1,2,2", identity)).toBe("M0 0L1 1L2 2");
+        expect(() => warpPath("M0 0L1 1,", identity)).toThrow();
+    });
+
+    test("a disc's written chord is exactly its diameter, even for tiny discs", () => {
+        const d = discs([[0.04, 5, 0.02]]);
+        const out = warpPath(d, (x, y) => [x + 0.125, y]);
+        const n = [...out.matchAll(/-?\d*\.?\d+/g)].map((m) => Number(m[0]));
+        const [sx, , , , , , , ex] = n;
+        expect((ex ?? 0) - (sx ?? 0)).toBeCloseTo(0.04, 9);
+        expect(warpPath(discs([[6, 6, 1]]), shear)).toBe("M5.6 7A1 1 0 1 0 7.6 7A1 1 0 1 0 5.6 7");
+    });
+
+    test("translated paths, circles, ellipse pivots and references, exactly", () => {
+        const out = warpMarkup(BODY, shear, { prefix: "pi-x", suffix: "f1" });
+        expect(out).toContain('<path transform="translate(0.5 0.75)" d="M');
+        expect(
+            warpMarkup('<path transform="translate(1 2)" d="M1 1L5 5"/>', shear, {
+                prefix: "pi-x",
+                suffix: "f1",
+            }),
+        ).toBe('<path transform="translate(1 2)" d="M1.3 1.4L5.7 6.2"/>');
+        expect(out).toContain('<circle cx="3.4" cy="4.6" r="1"/>');
+        expect(out).toContain('cx="11.1" cy="13" rx="2" ry="1" transform="rotate(30 11.1 13)"');
+        expect(out).toContain('mask="url(#pi-x-m2-f1)"');
+        expect(out).toContain('clip-path="url(#pi-x-c1-f1)"');
+        expect(refs(out).sort()).toEqual(["pi-x-c1-f1", "pi-x-m2-f1"]);
+    });
+
+    test("a clip rect's edges are cut into pieces of at most 1 unit", () => {
+        const out = warpMarkup('<rect x="3" y="4" width="10" height="6"/>', identity, {
+            prefix: "pi-x",
+            suffix: "f1",
+        });
+        const [sub] = flattenPath(nodes(out)[0]?.attrs.d ?? "");
+        const pts = sub?.pts ?? [];
+        expect(pts.length).toBeGreaterThanOrEqual(32);
+        pts.forEach((p, i) => {
+            const q = pts[(i + 1) % pts.length] ?? p;
+            expect(Math.hypot(q[0] - p[0], q[1] - p[1])).toBeLessThanOrEqual(1 + 1e-9);
+        });
+    });
+
+    test("a canvas-sized rect moved by a translation is a clip like any other", () => {
+        const out = warpMarkup(
+            '<g transform="translate(1 0)"><rect x="0" y="0" width="24" height="24"/></g>',
+            identity,
+            { prefix: "pi-x", suffix: "f1" },
+        );
+        expect(out).not.toContain("<rect");
+    });
+
+    test("different seeds, different fields", () => {
+        const a = boilWarp("a", 1, 0.3),
+            b = boilWarp("b", 1, 0.3);
+        expect(a(7, 9)).not.toEqual(b(7, 9));
+    });
+
+    test("transforms outside the emitted set throw", () => {
+        const opts = { prefix: "pi-x", suffix: "f1" };
+        expect(() =>
+            warpMarkup('<circle transform="translate(3 4)" r="1"/>', identity, opts),
+        ).toThrow();
+        expect(() =>
+            warpMarkup(
+                '<ellipse cx="1" cy="2" rx="1" ry="1" transform="rotate(oops 1 2)"/>',
+                identity,
+                opts,
+            ),
+        ).toThrow();
+    });
+});

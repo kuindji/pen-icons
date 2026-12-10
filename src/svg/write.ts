@@ -2,10 +2,19 @@
 
 import type { SvgNode } from "./xml.js";
 
+const ESCAPES: Readonly<Record<string, string>> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "\t": "&#9;",
+    "\n": "&#10;",
+    "\r": "&#13;",
+};
+
+/** Escaped so parseSvg reads back the same value: markup characters, and whitespace the parser would normalize. */
 const escapeAttr = (v: string): string =>
-    v.replace(/[&<>"]/g, (c) =>
-        c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;",
-    );
+    v.replace(/[&<>"\t\n\r]/g, (c) => ESCAPES[c] ?? c).replace(/^ | $/g, "&#32;");
 
 /** One element and its children as markup. */
 export function writeSvgNode(n: SvgNode): string {
