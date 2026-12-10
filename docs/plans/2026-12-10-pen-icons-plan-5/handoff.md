@@ -13,3 +13,8 @@ Plan 3's in-advance style sign-offs (Stamp, Pixelate, Wind, Brush) still
 await the owner's look; this plan does not touch their drawings.
 
 <!-- Section entries go below. -->
+
+**Section 1 (config and the warp), done 2026-12-10, last code commit `793399b`.** Landed: `src/animate/settings.ts` (`AnimateSettings`, `AnimationKind`, `ANIMATE_DEFAULTS`, `ANIMATE_RANGES`, `normalizeAnimate`, `validateAnimate`), `animate` through schema, hash (only when set), tune URL (optional key), `withTuned`/`configSource` (written after `sizes`); `src/animate/warp.ts` (`boilWarp`, `warpPath`, `warpMarkup`), `src/svg/write.ts` (`writeSvgNode`). Baseline fixture `tests/fixtures/baseline/{pen,stamp}` (excluded from `tsconfig.json`), captured at `43d1a26`.
+Deviations: all Task 1 tests live in `tests/animate/settings.test.ts`. The warp writes points on the two-decimal grid and moves an arc's endpoint by the source arc's offset from the written start (discs stay exact); `translate()` only on `path`/`g`, `rotate()` only on `ellipse`, both read with `numberList`.
+Formatting: `bun fmt` also reformats eight configurator files from the design session (not ours; it reflows button text in `index.html`), so after each `bun fmt` run `git checkout configurator/` unless a section changed them on purpose.
+Sol review: fixed all 5 findings and the test gaps it found by mutation.
