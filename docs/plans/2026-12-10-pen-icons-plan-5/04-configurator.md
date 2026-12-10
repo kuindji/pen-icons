@@ -25,7 +25,7 @@ classes and layout, no new visual language.
 - Produces:
   - `DrawJob.animate?: AnimateSettings` — set from `state.payload.animate` for both channels (compare uses the same `animate`); `drawOne` passes it into the request.
   - `drawingSvg(d: Drawing | null, px: number, animation?: { key: string; css: string }): SVGSVGElement` — with `animation` and `d.animated`: sets `data-pi-a`, prepends a `<style>` with the CSS, and uses `reprefixIds(d.animated, …)`; otherwise as today.
-  - Stats' markup figure is the inner markup length checked against `MARKUP_BUDGET`: `animated.length` when present, else `body.length`.
+  - Stats' markup figure is the inner markup length checked against `MARKUP_BUDGET`: `animated.length` when present, else `body.length`. A drawing with `animationDropped` shows the budget mark as "high" with the reason in its title, and the focus drawer lists "animation dropped at <size> px" under the stats; the ZIP result notice lists the same lines (from `animationWarnings`, exported from `src/index.ts` for this).
   - The fragment carries `animate` inside the payload (no new fragment parameter); an old fragment without it opens with animation off.
   - Downloads: `pageConfigInput`, `rawConfig`, `jobConfigInput` and the `DrawJob` that `runBundle` builds all carry `animate` when it is set (and only then), so the ZIP and the config download match the preview.
   - The compare column's signature in `main.ts` includes `state.payload.animate ?? null`, so turning animation on or off, or moving a slider, redraws the compare column too.

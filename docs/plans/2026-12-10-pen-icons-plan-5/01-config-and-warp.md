@@ -24,12 +24,14 @@ Core only: browser-safe, exported from `src/index.ts`. No drawing changes.
   - `type AnimationKind = "boil" | "flicker" | "twinkle" | "flow"`
   - `const ANIMATE_DEFAULTS: AnimateSettings = { strength: 0.25, speed: 1 }` (starting values; Task 10 may retune them with the owner)
   - `const ANIMATE_RANGES: { strength: readonly [0, 1]; speed: readonly [0.25, 4] }` — `speed` multiplies each animation's base rate (1 = the base cycle, 2 = twice as fast).
+  - `normalizeAnimate(a: AnimateSettings): AnimateSettings` — both values rounded to three decimals (`Math.round(v * 1000) / 1000`). Every entry point that takes `AnimateSettings` (`validateAnimate`, `drawIcon`, `animationKey`, `animationCss`) normalizes first, so the key, the CSS and the frames always come from the same values.
   - `validateAnimate(raw: unknown, path: string): AnimateSettings` — `raw` a plain object with only `strength`/`speed` (each optional, finite number in range) merged over the defaults, each **normalized to three decimals** (`Math.round(v * 1000) / 1000`), so the animation key (Task 3) and the CSS always come from the same values; otherwise `ConfigError` naming `<path>.<key>` (or `<path>` for a non-object).
 - `ConfigCommon.animate?: Partial<AnimateSettings>`; `ResolvedConfig.animate: AnimateSettings | undefined` (undefined when the key is absent; `{}` resolves to the defaults).
 - `TunePayload.animate?: AnimateSettings` — optional key, complete when present; `tunePayload(c)` sets it only when `c.animate` is defined.
 - `configHashInput(c)` adds `animate` only when defined, so existing digests stay the same.
 - `withTuned(c, p, custom)` takes `animate` from `p` (absent in `p` → absent in the result); `configSource` writes `animate` (both fields) right after `sizes`, only when defined.
 
+- [ ] **Step 0: Capture the compatibility baseline** before any code change (at `e319acb` or the section's starting commit, which must not yet contain plan 5 code): generate the `tests/projects/shared` config (no `animate`) with targets `svg`, `react`, `react-native` into `tests/fixtures/baseline/` (full files, headers included), plus one Pen and one Stamp custom icon at sizes `[16, 24]`. Commit it as `test: pre-animation output baseline`. Task 6 compares SVG files byte for byte with it; Task 7 allows only the prop changes in the component files.
 - [ ] **Step 1: Write failing tests:**
   - `validateAnimate({}, "animate")` equals the defaults; `{ strength: 0.6 }` keeps the default speed; `{ strength: 2 }` throws with path `animate.strength`; `{ speed: 0.1 }` throws `animate.speed`; `{ wobble: 1 }` throws `animate.wobble`; `"yes"` throws `animate`.
   - `resolveConfig({})`: `animate === undefined`. `resolveConfig({ animate: {} })`: `animate` deep-equals the defaults.
