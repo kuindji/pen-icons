@@ -85,6 +85,16 @@ export async function expectedResults(
     const results = m.results();
     const keys: readonly string[] = CASE_KEYS[cases];
     for (const key of Object.keys(results)) if (!keys.includes(key)) delete results[key];
+    // checked here, not only against another server's output: the shared config animates
+    const calendar = String(results.calendar),
+        animated = String(results.calendarAnimated);
+    if (
+        !animated.includes('data-pi-animate=""') ||
+        !animated.includes("<style>") ||
+        !calendar.includes("data-pi-a=") ||
+        calendar.includes('data-pi-animate=""')
+    )
+        throw new Error("the shared cases do not render the animation markers as expected");
     return results;
 }
 

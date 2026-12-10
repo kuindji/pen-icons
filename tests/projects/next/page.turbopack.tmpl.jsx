@@ -11,6 +11,9 @@ export default function Page() {
             <div data-case="calendar16">
                 <Cal size={16} />
             </div>
+            <div data-case="calendarAnimated">
+                <Cal animate />
+            </div>
             <div data-case="ring">
                 <Ring />
             </div>

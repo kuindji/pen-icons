@@ -118,8 +118,11 @@ export function describeComponent(icon: DrawnIcon, mode: JsxMode): ComponentDesc
     const root = ROOT[mode];
     const used = new Set<string>();
     let usesId = false;
+    // React plays the animation; React Native draws the rest frame (it accepts `animate` and ignores it)
+    const animation = mode === "react" ? icon.animation : undefined;
     const drawings = bySize(icon).map((d) => {
-        const tree = markupTree(d.body, { mode, idPrefix: d.idPrefix, idVar: ID_VAR });
+        const body = animation === undefined ? d.body : (d.animated ?? d.body);
+        const tree = markupTree(body, { mode, idPrefix: d.idPrefix, idVar: ID_VAR });
         for (const e of tree.elements) used.add(e);
         if (tree.usesIdVar) usesId = true;
         return { size: d.size, nodes: tree.nodes };
@@ -127,11 +130,36 @@ export function describeComponent(icon: DrawnIcon, mode: JsxMode): ComponentDesc
     return {
         name: componentName(icon.pack, icon.name),
         mode,
-        params: `{ size = 24, color = ${JSON.stringify(root.color)}, title, ...props }`,
+        // `animate` is always taken out of `props`, so it never reaches the root element
+        params: `{ size = 24, color = ${JSON.stringify(root.color)}, title, animate, ...props }`,
         idLine: usesId ? ID_LINE : undefined,
         elements: mode === "react-native" ? [...used].sort() : [],
-        root: { tag: root.tag, component: mode === "react-native", props: root.props },
-        lead: root.lead,
+        root: {
+            tag: root.tag,
+            component: mode === "react-native",
+            // after the spread, so a caller's props can't replace the markers
+            props:
+                animation === undefined
+                    ? root.props
+                    : [
+                          ...root.props,
+                          { name: "data-pi-a", value: { kind: "string", value: animation.key } },
+                          { name: "data-pi-animate", value: code('animate ? "" : undefined') },
+                      ],
+        },
+        lead:
+            animation === undefined
+                ? root.lead
+                : [
+                      ...root.lead,
+                      {
+                          kind: "element",
+                          tag: "style",
+                          component: false,
+                          props: [],
+                          children: [{ kind: "code", code: JSON.stringify(animation.css) }],
+                      },
+                  ],
         drawings,
     };
 }
@@ -209,6 +237,8 @@ export interface PenIconProps extends Omit<SVGProps<SVGSVGElement>, "color"> {
     color?: string;
     /** An accessible name; without it the icon is hidden from assistive technology. */
     title?: string;
+    /** While true, loops the icon's animation (set \`animate\` in the config; otherwise ignored). Stays still when the user prefers reduced motion. */
+    animate?: boolean;
 }
 `,
     "react-native": `// ${HEADER_TEXT}
@@ -221,6 +251,8 @@ export interface PenIconProps extends Omit<SvgProps, "color"> {
     color?: string;
     /** An accessibility label; the icon is accessible only with one. */
     title?: string;
+    /** Accepted so shared code type-checks; React Native icons don't animate yet. */
+    animate?: boolean;
 }
 `,
 };

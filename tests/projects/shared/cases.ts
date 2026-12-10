@@ -14,8 +14,18 @@ export interface CaseOptions {
 
 /** The keys `results()` returns for a case set. */
 export const CASE_KEYS = {
-    full: ["calendar", "calendar16", "ring", "heart", "sameModule", "svg", "svg16", "url"],
-    listed: ["calendar", "calendar16", "ring", "heart", "sameModule", "svg"],
+    full: [
+        "calendar",
+        "calendar16",
+        "calendarAnimated",
+        "ring",
+        "heart",
+        "sameModule",
+        "svg",
+        "svg16",
+        "url",
+    ],
+    listed: ["calendar", "calendar16", "calendarAnimated", "ring", "heart", "sameModule", "svg"],
 } as const;
 
 /** The source of `cases.mjs` / `cases.cjs`. */
@@ -75,6 +85,7 @@ export function casesModule(format: CaseFormat, opts: CaseOptions = {}): string 
     if (raw) {
         lines.push(exportName("calendar", "Cal"));
         lines.push(exportName("calendar16", "Cal"));
+        lines.push(exportName("calendarAnimated", "Cal"));
         lines.push(exportName("ring", "Ring"));
         lines.push(exportName("heart", "TablerFilledHeart"));
         lines.push(exportName("sameModule", same));
@@ -87,6 +98,7 @@ export function casesModule(format: CaseFormat, opts: CaseOptions = {}): string 
     const entries = [
         `calendar: ${render("createElement(Cal)")}`,
         `calendar16: ${render("createElement(Cal, { size: 16 })")}`,
+        `calendarAnimated: ${render("createElement(Cal, { animate: true })")}`,
         `ring: ${render("createElement(Ring)")}`,
         `heart: ${render("createElement(TablerFilledHeart)")}`,
         `sameModule: ${same}`,

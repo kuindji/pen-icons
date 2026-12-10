@@ -161,3 +161,160 @@ describe("the markup tree", () => {
         expect(() => markupTree('<g data-x="1"/>', { ...opts, mode: "react" })).toThrow();
     });
 });
+
+import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { createElement, Fragment, type FunctionComponent } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+    type OutputFile,
+    reactFile,
+    reactNativeFile,
+    supportFiles,
+} from "../../src/generate/targets.js";
+import { iconModule } from "../../src/plugin/modules.js";
+import { TABLER_FILLED_HEART } from "../styles/cases.js";
+
+const temp = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "pen-icons-anim-out-"));
+    temps.push(dir);
+    symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
+    return dir;
+};
+const writeAll = (root: string, out: OutputFile[]): void => {
+    for (const f of out) {
+        mkdirSync(dirname(join(root, f.path)), { recursive: true });
+        writeFileSync(join(root, f.path), f.content);
+    }
+};
+
+describe("components", () => {
+    for (const style of ["pen", "stamp"])
+        test(`${style} without animate: only the params line and the prop type differ from the baseline`, async () => {
+            const out = await generateBaseline(style);
+            const base = join(BASELINE, style, "out");
+            const components = files(base).filter((f) => /^react(-native)?\/.*\.tsx$/.test(f));
+            expect(components.length).toBe(6);
+            for (const f of components) {
+                const before = readFileSync(join(base, f), "utf8");
+                const params = "title, ...props }";
+                expect(before.split(params).length).toBe(2);
+                expect({ f, text: readFileSync(join(out, f), "utf8") }).toEqual({
+                    f,
+                    text: before.replace(params, "title, animate, ...props }"),
+                });
+            }
+            for (const target of ["react", "react-native"]) {
+                const before = readFileSync(join(base, target, "types.ts"), "utf8");
+                const now = readFileSync(join(out, target, "types.ts"), "utf8");
+                const added = now.split("\n").filter((l) => !before.split("\n").includes(l));
+                expect(added.length).toBe(2);
+                expect(added[1]?.trim()).toBe("animate?: boolean;");
+                expect(readFileSync(join(out, target, "index.ts"), "utf8")).toBe(
+                    readFileSync(join(base, target, "index.ts"), "utf8"),
+                );
+            }
+        });
+
+    const heart = drawn(TABLER_FILLED_HEART, "pen", true);
+
+    test("React with animate: markers after the spread, the CSS, the animated bodies", async () => {
+        const dir = temp();
+        writeAll(dir, [reactFile(heart), ...supportFiles("react", [heart])]);
+        const mod = (await import(join(dir, "react/tabler-filled/heart.tsx"))) as Record<
+            string,
+            FunctionComponent<Record<string, unknown>>
+        >;
+        const C = mod.TablerFilledHeart as FunctionComponent<Record<string, unknown>>;
+        const on = renderToStaticMarkup(createElement(C, { animate: true }));
+        const off = renderToStaticMarkup(createElement(C, { animate: false }));
+        const plain = renderToStaticMarkup(createElement(C));
+        for (const html of [on, off, plain]) {
+            expect(html).toContain('data-pi-a="boil-250-1000"');
+            expect(html).toContain("<style>");
+            expect(html).toContain('data-pi-anim="f2"');
+            expect(html).not.toMatch(/ animate=/);
+        }
+        expect(on).toContain('data-pi-animate=""');
+        expect(off).not.toContain('data-pi-animate=""');
+        expect(plain).not.toContain('data-pi-animate=""');
+        // a caller's props can't replace the markers
+        const forced = renderToStaticMarkup(
+            createElement(C, { "data-pi-a": "x", "data-pi-animate": "" }),
+        );
+        expect(forced).toContain('data-pi-a="boil-250-1000"');
+        expect(forced).not.toContain('data-pi-animate=""');
+        // two instances: every id unique, every reference resolving
+        const two = renderToStaticMarkup(
+            createElement(Fragment, null, createElement(C, { animate: true }), createElement(C)),
+        );
+        const ids = [...two.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
+        expect(ids.length).toBeGreaterThan(0);
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const m of two.matchAll(/url\(#([^)]*)\)/g)) expect(ids).toContain(m[1]);
+        // the plugin-served module renders the same markup
+        writeFileSync(
+            join(dir, "served.mjs"),
+            iconModule(heart, "react", { format: "esm", licence: "/*! x */" }),
+        );
+        const served = (await import(join(dir, "served.mjs"))) as {
+            default: FunctionComponent<Record<string, unknown>>;
+        };
+        expect(renderToStaticMarkup(createElement(served.default, { animate: true }))).toBe(on);
+    });
+
+    test("React Native with animate: the rest bodies, no markers, no CSS", () => {
+        const rn = reactNativeFile(heart).content;
+        expect(rn).not.toContain("data-pi");
+        expect(rn).not.toContain("<style");
+        expect(rn).toContain("animate, ...props }");
+        expect(reactNativeFile(drawn(TABLER_FILLED_HEART, "pen", false)).content).toBe(rn);
+    });
+
+    test("strict TypeScript accepts both, with and without animate configured", () => {
+        const plainHeart = drawn(TABLER_FILLED_HEART, "pen", false);
+        for (const target of ["react", "react-native"] as const) {
+            for (const icon of [heart, plainHeart]) {
+                const dir = temp();
+                const file = target === "react" ? reactFile : reactNativeFile;
+                writeAll(dir, [file(icon), ...supportFiles(target, [icon])]);
+                writeFileSync(
+                    join(dir, "tsconfig.json"),
+                    JSON.stringify({
+                        compilerOptions: {
+                            noEmit: true,
+                            target: "ES2023",
+                            lib: target === "react" ? ["ES2023", "DOM"] : ["ES2023"],
+                            module: "ESNext",
+                            moduleResolution: "bundler",
+                            jsx: "react-jsx",
+                            strict: true,
+                            noUnusedLocals: true,
+                            noUnusedParameters: true,
+                            skipLibCheck: true,
+                            // React Native's components predate this flag's support (accessibilityLabel={title})
+                            ...(target === "react"
+                                ? { exactOptionalPropertyTypes: true }
+                                : { types: [] }),
+                        },
+                        include: ["**/*.ts", "**/*.tsx"],
+                        exclude: ["node_modules"],
+                    }),
+                );
+                writeFileSync(
+                    join(dir, "consumer.tsx"),
+                    `import { TablerFilledHeart } from "./${target}/index";\nexport const App = () => <TablerFilledHeart animate={true} size={16} />;\n`,
+                );
+                const r = spawnSync(join(repo, "node_modules/.bin/tsc"), ["-p", dir], {
+                    encoding: "utf8",
+                });
+                expect({ target, out: r.stdout + r.stderr, status: r.status }).toEqual({
+                    target,
+                    out: "",
+                    status: 0,
+                });
+            }
+        }
+    }, 120_000);
+});

@@ -5,4 +5,6 @@ export default {
     sizes: [16, 24],
     icons: { lucide: ["calendar"], "tabler-filled": ["heart"], custom: ["ring"] },
     custom: { dir: "./custom" },
+    // every project builds animated components; `calendarAnimated` renders one playing
+    animate: {},
 };

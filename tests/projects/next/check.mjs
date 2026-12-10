@@ -41,7 +41,7 @@ import {
 const NEXT_BIN = join(project, "node_modules/next/dist/bin/next");
 const CLI = join(project, "node_modules/pen-icons/dist/cli/bin.js");
 const EXPECTED_URL = read(project, "expected-url.svg");
-const LISTED = ["calendar", "calendar16", "ring", "heart", "sameModule", "svg"];
+const LISTED = ["calendar", "calendar16", "calendarAnimated", "ring", "heart", "sameModule", "svg"];
 const FULL = [...LISTED, "svg16"];
 const QUERY_MESSAGE =
     "under Next with Turbopack, Pen Icons serves the icons listed in the config's icons without queries";
