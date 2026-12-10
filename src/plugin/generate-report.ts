@@ -14,7 +14,7 @@ export function generateOutcome(
     const warnings = report.warnings.map((w) => `\nPen Icons: warning: ${w}`).join("");
     if (report.failures.length > 0)
         return {
-            error: `Pen Icons: generate failed; nothing was written.\n${report.failures.map(failureLine).join("\n")}`,
+            error: `Pen Icons: generate failed; nothing was written.\n${report.failures.map(failureLine).join("\n")}${warnings}`,
         };
     if (checkOnly) {
         const differ = [
@@ -26,7 +26,7 @@ export function generateOutcome(
         ];
         if (differ.length > 0)
             return {
-                error: `Pen Icons: generated files are out of date (run pen-icons generate):\n${differ.map((p) => `  differs: ${p}`).join("\n")}`,
+                error: `Pen Icons: generated files are out of date (run pen-icons generate):\n${differ.map((p) => `  differs: ${p}`).join("\n")}${warnings}`,
             };
         return { line: `Pen Icons: checked ${report.total} files in ${outDir}${warnings}` };
     }

@@ -65,10 +65,15 @@ describe("animationCss", () => {
             expect(css.match(/@media/g)?.length).toBe(1);
             const rs = rules(css);
             expect(rs.length).toBeGreaterThan(0);
-            for (const r of rs)
+            for (const r of rs) {
                 expect(r.selector.startsWith(`svg[data-pi-a="${key}"][data-pi-animate] `)).toBe(
                     true,
                 );
+                // a nested icon that isn't playing is left alone
+                expect(r.selector.endsWith(":not(svg[data-pi-a]:not([data-pi-animate]) *)")).toBe(
+                    true,
+                );
+            }
             expect(css).not.toContain("animation-delay:-0");
         });
 
@@ -113,8 +118,18 @@ describe("animationCss", () => {
         ]
             .filter((t) => t >= 0 && t < 100)
             .concat(Array.from({ length: 100 }, (_, i) => i + 0.5));
-        for (const t of instants) expect(tracks.filter((tr) => at(tr, t) === 1).length).toBe(1);
-        for (const r of rules(css)) expect(r.block).not.toContain("delay");
+        for (const tr of tracks) {
+            expect(tr[0]?.[0]).toBe(0);
+            expect(tr[tr.length - 1]?.[0]).toBe(100);
+        }
+        for (const t of instants) expect(tracks.map((tr) => at(tr, t)).sort()).toEqual([0, 0, 1]);
+        // the loop boundary: the last instant shows f2, the first f0
+        expect(tracks.map((tr) => at(tr, 99.9999))).toEqual([0, 0, 1]);
+        expect(tracks.map((tr) => at(tr, 0))).toEqual([1, 0, 0]);
+        for (const r of rules(css)) {
+            expect(r.block).toMatch(/ 937\.5ms step-end infinite$/);
+            expect(r.block).not.toContain("delay");
+        }
     });
 
     test("flicker never goes below 1 - strength; twinkle dims to 1 - 0.8 strength", () => {
@@ -125,14 +140,40 @@ describe("animationCss", () => {
         expect(lows.filter((v) => v < 1).length).toBeGreaterThanOrEqual(2);
         const twinkle = animationCss("twinkle", { strength: s, speed: 1 });
         expect(twinkle).toContain(`opacity:${1 - 0.8 * s}`);
-        expect(twinkle).toContain('[data-pi-anim="stars"]{opacity:0}');
+        expect(twinkle).toContain(
+            '[data-pi-anim="stars"]:not(svg[data-pi-a]:not([data-pi-animate]) *){opacity:0}',
+        );
     });
 
-    test("flow: dash 4, gap 1.6 × strength, offset from dash + gap to 0", () => {
+    test("phase groups: one delay each, a fraction of the cycle apart", () => {
+        const delays = (css: string, re: RegExp, part: string): (string | undefined)[] =>
+            rules(css)
+                .filter((r) => r.selector.includes(part))
+                .map((r) => re.exec(r.block)?.[1]);
+        expect(
+            delays(
+                animationCss("twinkle", ANIMATE_DEFAULTS),
+                /ease-in-out (-?[\d.]+)ms/,
+                'anim="tw',
+            ),
+        ).toEqual(["0", "-450", "-900", "-1350"]);
+        expect(
+            delays(animationCss("flow", ANIMATE_DEFAULTS), /linear (-?[\d.]+)ms/, 'anim="flow'),
+        ).toEqual(["0", "-400", "-800"]);
+    });
+
+    test("flow: dash 4, gap 1.6 × strength, offset from dash + gap down to 0 (downwind)", () => {
+        // the pattern starts dash + gap behind and ends at 0: it moves forward along each streak
+        const k = animationKey("flow", { strength: 0.5, speed: 1 });
+        expect(animationCss("flow", { strength: 0.5, speed: 1 })).toContain(
+            `@keyframes pi-${k}-flow{0%{stroke-dashoffset:4.8}100%{stroke-dashoffset:0}}`,
+        );
         const css = animationCss("flow", { strength: 0.5, speed: 1 });
         expect(css).toContain("stroke-dasharray:4 0.8");
         expect(css).toContain("stroke-dashoffset:4.8");
-        expect(css).toContain('[data-pi-anim="streaks"]{opacity:0}');
+        expect(css).toContain(
+            '[data-pi-anim="streaks"]:not(svg[data-pi-a]:not([data-pi-animate]) *){opacity:0}',
+        );
         expect(css).toContain('[data-pi-anim="flow2"]');
     });
 });

@@ -34,3 +34,33 @@ describe("generateOutcome", () => {
         });
     });
 });
+
+describe("generateOutcome errors", () => {
+    const w =
+        "lucide/bell at 24 px: animation dropped (300000 characters, over the budget of 262144)";
+    test("warnings follow a failure and a stale check too", () => {
+        const failed = generateOutcome(
+            { ...report([w]), failures: [{ kind: "pack", pack: "lucide", message: "gone" }] },
+            "/app",
+            false,
+        );
+        expect("error" in failed && failed.error.endsWith(`\nPen Icons: warning: ${w}`)).toBe(true);
+        const stale = generateOutcome(report([w]), "/app", true);
+        expect("error" in stale && stale.error.endsWith(`\nPen Icons: warning: ${w}`)).toBe(true);
+    });
+});
+
+describe("generateOutcome errors", () => {
+    const w =
+        "lucide/bell at 24 px: animation dropped (300000 characters, over the budget of 262144)";
+    test("warnings follow a failure and a stale check too", () => {
+        const failed = generateOutcome(
+            { ...report([w]), failures: [{ kind: "pack", pack: "lucide", message: "gone" }] },
+            "/app",
+            false,
+        );
+        expect("error" in failed && failed.error.endsWith(`\nPen Icons: warning: ${w}`)).toBe(true);
+        const stale = generateOutcome(report([w]), "/app", true);
+        expect("error" in stale && stale.error.endsWith(`\nPen Icons: warning: ${w}`)).toBe(true);
+    });
+});

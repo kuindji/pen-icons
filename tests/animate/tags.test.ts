@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Art } from "../../src/geom/types.js";
 import { bindStyle, type StyleName } from "../../src/index.js";
+import { mulberry32, seedOf } from "../../src/random.js";
 import { importSvg } from "../../src/svg/import.js";
 import { parseSvg, type SvgNode } from "../../src/svg/xml.js";
 import { LAYERED_ART, STYLE_GOLDEN_CASES } from "../styles/cases.js";
@@ -168,4 +169,50 @@ describe("Wind flow", () => {
         }
         expect(tagged).toBeGreaterThan(0);
     });
+});
+
+describe("phase groups follow their own seeded sequence, in emission order", () => {
+    /** Each tagged merged path's subpaths dealt into `n` groups by the `<seed>/<name>` PRNG, level after level. */
+    function expectedGroups(anim: string, tag: string, n: number, seed: string): string[][] {
+        const rnd = mulberry32(seedOf(seed));
+        return all(anim)
+            .filter((m) => m.attrs["data-pi-anim"] === tag)
+            .map((m) => {
+                const groups: string[] = new Array<string>(n).fill("");
+                for (const s of subpaths(m.attrs.d ?? "")) groups[Math.floor(rnd() * n)] += s;
+                return groups;
+            });
+    }
+    /** The phase paths after each merged path: group index → d ("" when omitted). */
+    function actualGroups(anim: string, tag: string, prefix: string, n: number): string[][] {
+        const nodes = all(anim);
+        return nodes
+            .filter((m) => m.attrs["data-pi-anim"] === tag)
+            .map((m) => {
+                const groups: string[] = new Array<string>(n).fill("");
+                for (let j = nodes.indexOf(m) + 1; j < nodes.length; j++) {
+                    const t = nodes[j]?.attrs["data-pi-anim"] ?? "";
+                    if (!t.startsWith(prefix)) break;
+                    groups[Number(t.slice(prefix.length))] = nodes[j]?.attrs.d ?? "";
+                }
+                return groups;
+            });
+    }
+    for (const [style, tag, prefix, n, name] of [
+        ["constellation", "stars", "tw", 4, "twinkle"],
+        ["wind", "streaks", "flow", 3, "flow"],
+    ] as const)
+        test(style, () => {
+            let checked = 0;
+            for (const d of drawings(style)) {
+                const what = d.what.replace(/ at .*$/, "");
+                const groups = expectedGroups(d.anim, tag, n, `tags/${what}/${name}`);
+                checked += groups.length;
+                expect({ what: d.what, groups: actualGroups(d.anim, tag, prefix, n) }).toEqual({
+                    what: d.what,
+                    groups,
+                });
+            }
+            expect(checked).toBeGreaterThan(0);
+        });
 });

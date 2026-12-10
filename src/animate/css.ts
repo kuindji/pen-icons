@@ -42,7 +42,9 @@ export function animationCss(kind: AnimationKind, settings: AnimateSettings): st
     if (a.strength === 0) return "";
     const key = animationKey(kind, a);
     const root = `svg[data-pi-a="${key}"][data-pi-animate]`;
-    const part = (tag: string): string => `${root} [data-pi-anim="${tag}"]`;
+    // never a part of another icon nested inside this one that isn't playing
+    const part = (tag: string): string =>
+        `${root} [data-pi-anim="${tag}"]:not(svg[data-pi-a]:not([data-pi-animate]) *)`;
     const name = (s: string): string => `pi-${key}-${s}`;
     const dur = BASE_CYCLE_MS[kind] / a.speed;
     const s = a.strength;

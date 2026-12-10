@@ -63,7 +63,7 @@ describe("animated drawings", () => {
             for (const c of STYLE_GOLDEN_CASES) {
                 const plain = draw(style, c);
                 const anim = draw(style, c, ANIMATE_DEFAULTS);
-                expect(plain.animation).toBeUndefined();
+                expect(Object.hasOwn(plain, "animation")).toBe(false);
                 expect(anim.drawings.map((d) => d.body)).toEqual(plain.drawings.map((d) => d.body));
                 for (const d of plain.drawings) {
                     expect("animated" in d).toBe(false);
