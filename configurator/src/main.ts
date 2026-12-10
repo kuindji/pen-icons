@@ -7,7 +7,7 @@ import { type DownloadResult, downloadAll } from "./download.js";
 import type { DrawJob, Drawn } from "./draw-job.js";
 import { type BandId, renderFocus } from "./focus.js";
 import { decodeFragment, encodeFragment } from "./fragment.js";
-import { BANDS, type GridEmpty, renderGrid } from "./grid.js";
+import { BANDS, type GridEmpty, renderGrid, setPlayAll, wirePlayback } from "./grid.js";
 import { glyph, titleize } from "./icons.js";
 import { jobIcons } from "./job-icons.js";
 import { createOutputsPanel } from "./outputs-panel.js";
@@ -496,7 +496,11 @@ async function start(): Promise<void> {
         compare(c) {
             setView({ compare: c }, "compare");
         },
+        playAll(on) {
+            setPlayAll(on);
+        },
     });
+    wirePlayback(document);
 
     // ---- the selection: the config's icons and the custom ones (in memory only)
     const selection = (): Selection => ({ icons: state.payload.icons, custom: state.custom });

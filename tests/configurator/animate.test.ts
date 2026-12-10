@@ -10,6 +10,7 @@ import {
 } from "../../configurator/src/bundle.js";
 import { type DrawJob, drawOne } from "../../configurator/src/draw-job.js";
 import { decodeFragment, encodeFragment } from "../../configurator/src/fragment.js";
+import { withAnimate } from "../../configurator/src/panel.js";
 import { defaultView, type PageState } from "../../configurator/src/state.js";
 import { compareSignature } from "../../configurator/src/stats.js";
 import { fixtureSvg } from "../../scripts/fixture.js";
@@ -144,5 +145,16 @@ describe("the fragment and the compare column", () => {
             keys,
         );
         expect(new Set([off, on, moved]).size).toBe(3);
+    });
+});
+
+describe("the panel's toggle", () => {
+    test("on sets animate; off removes the key", () => {
+        const p = state(false).payload;
+        const on = withAnimate(p, ANIMATE_DEFAULTS);
+        expect(on.animate).toEqual(ANIMATE_DEFAULTS);
+        const off = withAnimate(on, undefined);
+        expect(Object.hasOwn(off, "animate")).toBe(false);
+        expect(off).toEqual(p);
     });
 });

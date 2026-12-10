@@ -17,6 +17,54 @@ export const BANDS = [
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/** "Play all": every animated drawing plays; new ones start playing. */
+let playingAll = false;
+/** Where hovering (or keyboard focus) plays the animations inside: grid cells and the focus drawer's columns. */
+const PLAY_HOSTS = ".cell, .focus-col";
+const pointed = new Set<Element>();
+const focused = new Set<Element>();
+
+function playHost(host: Element): void {
+    const on = playingAll || pointed.has(host) || focused.has(host);
+    for (const svg of host.querySelectorAll("svg[data-pi-a]"))
+        svg.toggleAttribute("data-pi-animate", on);
+}
+
+/** Turns "play all" on or off for every animated drawing on the page. */
+export function setPlayAll(on: boolean): void {
+    playingAll = on;
+    for (const svg of document.querySelectorAll("svg[data-pi-a]")) {
+        const host = svg.closest(PLAY_HOSTS);
+        svg.toggleAttribute(
+            "data-pi-animate",
+            on || (host !== null && (pointed.has(host) || focused.has(host))),
+        );
+    }
+}
+
+/** Plays a cell's (or a drawer column's) animations while the pointer is over it or it has keyboard focus. */
+export function wirePlayback(doc: Document): void {
+    const hostOf = (t: EventTarget | null): Element | null =>
+        t instanceof Element ? t.closest(PLAY_HOSTS) : null;
+    const track = (set: Set<Element>, enter: string, leave: string): void => {
+        doc.addEventListener(enter, (e) => {
+            const host = hostOf(e.target);
+            if (host === null || set.has(host)) return;
+            set.add(host);
+            playHost(host);
+        });
+        doc.addEventListener(leave, (e) => {
+            const host = hostOf(e.target);
+            const to = hostOf((e as PointerEvent | FocusEvent).relatedTarget);
+            if (host === null || host === to) return;
+            set.delete(host);
+            playHost(host);
+        });
+    };
+    track(pointed, "pointerover", "pointerout");
+    track(focused, "focusin", "focusout");
+}
+
 /** Every copy of a drawing on the page gets its own id prefix from here. */
 let serial = 0;
 
@@ -41,6 +89,7 @@ export function drawingSvg(
         const body = reprefixIds(animated ? (d.animated ?? "") : d.body, d.idPrefix, `g${serial}`);
         if (animated) {
             svg.setAttribute("data-pi-a", animation.key);
+            if (playingAll) svg.setAttribute("data-pi-animate", "");
             svg.innerHTML = `<style>${animation.css}</style>${body}`;
         } else svg.innerHTML = body;
     }

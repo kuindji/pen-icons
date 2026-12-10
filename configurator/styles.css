@@ -787,6 +787,29 @@ label {
     line-height: 15px;
 }
 
+/* ---- animation */
+.anim-section {
+    margin-top: var(--space-5);
+}
+.anim-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.anim-actions .ghost-btn.active {
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+.anim-note {
+    margin: 0 0 8px;
+    font-size: 12px;
+}
+.anim-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
 /* ---- stray overrides alert */
 .rail-alert {
     margin: 0 var(--space-4);
