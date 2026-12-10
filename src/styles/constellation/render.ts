@@ -8,6 +8,7 @@ import { type Canvas, finish, layered, newCanvas } from "../shared/canvas.js";
 import { bbox, f, nums } from "../shared/path.js";
 import { simplify, simplifyCap, simplifyRing, simplifyRingCap } from "../shared/simplify.js";
 import { TWINKLE_GROUPS } from "../../animate/css.js";
+import { HIDDEN } from "../../animate/draw.js";
 
 /** The constellation in the art's units, as `constellationForSize` makes it for one size. */
 export interface Constellation {
@@ -159,7 +160,7 @@ function inkArt(c: Canvas, a: Art, p: Constellation, phase: (() => number) | nul
         for (const s of m.stars) groups[Math.floor(phase() * TWINKLE_GROUPS)]?.push(s);
         groups.forEach((g, k) => {
             if (g.length > 0)
-                out += `<path d="${g.join("")}" fill="currentColor" stroke="none" opacity="0" data-pi-anim="tw${k}"/>`;
+                out += `<path d="${g.join("")}" fill="currentColor" stroke="none" ${HIDDEN} data-pi-anim="tw${k}"/>`;
         });
     }
     return layered(c, a, out, (over) => inkArt(c, over, p, phase));

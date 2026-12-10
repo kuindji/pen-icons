@@ -93,6 +93,7 @@ describe("Constellation twinkle", () => {
                 expect(groups.length).toBeGreaterThan(0);
                 for (const g of groups) {
                     expect(g.attrs.opacity).toBe("0");
+                    expect(g.attrs.style).toBe("opacity:0");
                     expect(g.attrs.fill).toBe("currentColor");
                 }
                 expect(sorted(groups.flatMap((g) => subpaths(g.attrs.d ?? "")))).toEqual(
@@ -104,7 +105,7 @@ describe("Constellation twinkle", () => {
             const stripped = anim
                 .replaceAll(' data-pi-anim="stars"', "")
                 .replace(
-                    /<path d="[^"]*" fill="currentColor" stroke="none" opacity="0" data-pi-anim="tw\d"\/>/g,
+                    /<path d="[^"]*" fill="currentColor" stroke="none" opacity="0" style="opacity:0" data-pi-anim="tw\d"\/>/g,
                     "",
                 );
             expect({ what, body: stripped }).toEqual({ what, body: rest });
@@ -140,6 +141,7 @@ describe("Wind flow", () => {
                 expect(groups.length).toBeGreaterThan(0);
                 for (const g of groups) {
                     expect(g.attrs.opacity).toBe("0");
+                    expect(g.attrs.style).toBe("opacity:0");
                     expect(g.attrs["stroke-width"]).toBe(m.attrs["stroke-width"]);
                     expect(g.attrs["stroke-opacity"]).toBe(m.attrs["stroke-opacity"]);
                 }
@@ -162,7 +164,7 @@ describe("Wind flow", () => {
             const stripped = anim
                 .replaceAll(' data-pi-anim="streaks"', "")
                 .replace(
-                    /<path d="[^"]*" stroke-width="[^"]*"( stroke-opacity="[^"]*")? opacity="0" data-pi-anim="flow\d"\/>/g,
+                    /<path d="[^"]*" stroke-width="[^"]*"( stroke-opacity="[^"]*")? opacity="0" style="opacity:0" data-pi-anim="flow\d"\/>/g,
                     "",
                 );
             expect({ what, body: stripped }).toEqual({ what, body: rest });

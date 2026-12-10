@@ -84,6 +84,12 @@ describe("animated drawings", () => {
                     const groups = tree(a).children;
                     expect(groups.map((g) => g.attrs["data-pi-anim"])).toEqual(["f0", "f1", "f2"]);
                     expect(groups.map((g) => g.attrs.opacity)).toEqual([undefined, "0", "0"]);
+                    // a page's own CSS can't show a hidden frame: the inline style beats it
+                    expect(groups.map((g) => g.attrs.style)).toEqual([
+                        undefined,
+                        "opacity:0",
+                        "opacity:0",
+                    ]);
                     const ids = idsOf(a);
                     expect(new Set(ids).size).toBe(ids.length);
                     for (const r of refsOf(a)) expect(ids).toContain(r);

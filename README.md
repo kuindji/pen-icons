@@ -835,7 +835,8 @@ Without `animate` in the config the prop does nothing, so components can pass it
 
 A plain SVG file plays while its `<svg>` element has the `data-pi-animate` attribute. Put the
 file's markup in the page (inline) and toggle the attribute yourself. An SVG shown through `<img>`,
-or a `?url` asset used as an image, stays still: the browser runs no CSS inside it there.
+or a `?url` asset used as an image, stays still: the page can't reach inside an image to set the
+attribute.
 
 Nothing moves when the visitor asks for reduced motion (`prefers-reduced-motion: reduce`). React
 Native takes the `animate` prop but draws the still icon for now. Icons nested in one another each
@@ -844,8 +845,9 @@ follow their own `data-pi-animate` and settings.
 Animation costs markup. Boil carries three copies of the drawing, so about three times the size;
 the other animations add little. Only icons drawn with `animate` pay. A drawing whose animated
 markup would pass the markup budget (262,144 characters) is written still, and `generate` and the
-bundler plugins print a warning naming it. With every Lucide and Tabler icon at 16, 24 and 48 px,
-that is at most two icons per style, mostly `tabler-filled/brand-signal`.
+bundler plugins print a warning naming it. With each style's default settings and every Lucide and
+Tabler icon at 16, 24 and 48 px, that happened to at most two icons per style, mostly
+`tabler-filled/brand-signal`. Denser settings (closer hatching, more coverage) push more icons over.
 
 The configurator (`pen-icons tune`) has an Animation switch, the two sliders and "Play all".
 Hovering an icon there plays it.

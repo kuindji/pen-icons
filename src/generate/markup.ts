@@ -183,6 +183,12 @@ export function markupTree(body: string, opts: JsxOptions): MarkupTree {
                 if (opts.mode === "react") props.push({ name, value: { kind: "string", value } });
                 continue;
             }
+            // an animated part that starts hidden (HIDDEN): an object in React; React Native keeps `opacity` only
+            if (name === "style" && value === "opacity:0" && n.attrs[ANIM_TAG] !== undefined) {
+                if (opts.mode === "react")
+                    props.push({ name, value: { kind: "code", code: "{ opacity: 0 }" } });
+                continue;
+            }
             if (
                 !ATTR_NAME.test(name) ||
                 name === "style" ||

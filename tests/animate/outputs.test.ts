@@ -157,6 +157,28 @@ describe("the markup tree", () => {
         expect(rn.nodes[0]).toMatchObject({ props: [{ name: "opacity" }] });
     });
 
+    test("a hidden part's inline opacity: an object in React, dropped in React Native; any other style throws", () => {
+        const hidden = '<g data-pi-anim="f1" opacity="0" style="opacity:0"/>';
+        const react = markupTree(hidden, { ...opts, mode: "react" });
+        expect(react.nodes[0]).toMatchObject({
+            props: [
+                { name: "data-pi-anim" },
+                { name: "opacity", value: { kind: "string", value: "0" } },
+                { name: "style", value: { kind: "code", code: "{ opacity: 0 }" } },
+            ],
+        });
+        const rn = markupTree(hidden, { ...opts, mode: "react-native" });
+        expect(rn.nodes[0]).toMatchObject({ props: [{ name: "opacity" }] });
+        expect(JSON.stringify(rn.nodes[0])).not.toContain("style");
+        // only on an animated part, only that value
+        expect(() =>
+            markupTree('<g opacity="0" style="opacity:0"/>', { ...opts, mode: "react" }),
+        ).toThrow();
+        expect(() =>
+            markupTree('<g data-pi-anim="f1" style="opacity:0.5"/>', { ...opts, mode: "react" }),
+        ).toThrow();
+    });
+
     test("any other data attribute throws", () => {
         expect(() => markupTree('<g data-x="1"/>', { ...opts, mode: "react" })).toThrow();
     });

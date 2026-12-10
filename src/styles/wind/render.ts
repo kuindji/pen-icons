@@ -8,6 +8,7 @@ import { type BoxTests, inkCoverage, inkCoverageWork } from "../shared/coverage.
 import { f, nums } from "../shared/path.js";
 import { plainBody, plainWork, scaleArt } from "../shared/plain.js";
 import { FLOW_GROUPS } from "../../animate/css.js";
+import { HIDDEN } from "../../animate/draw.js";
 
 /** The gust in the art's units, as `windForSize` makes it for one size. */
 export interface Wind {
@@ -239,7 +240,7 @@ function streaks(
         const groups: string[] = new Array<string>(FLOW_GROUPS).fill("");
         for (const part of parts) groups[Math.floor(phase() * FLOW_GROUPS)] += part;
         groups.forEach((g, k) => {
-            if (g !== "") out += `<path d="${g}" ${paint} opacity="0" data-pi-anim="flow${k}"/>`;
+            if (g !== "") out += `<path d="${g}" ${paint} ${HIDDEN} data-pi-anim="flow${k}"/>`;
         });
     }
     return out === ""
