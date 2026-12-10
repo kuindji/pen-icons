@@ -1,7 +1,7 @@
 # Pen Icons animation: design
 
 Date: 2026-12-10. Status: built in plan 5 (design approved by the owner on
-2026-12-10; last code commit `488e5e5`).
+2026-12-10; last code commit `7197009`).
 
 An experiment the owner chose on 2026-12-10, after the configurator. It is not
 on the main spec's roadmap. The npm release still waits for other apps
