@@ -258,6 +258,12 @@ that drawing with a warning; it does not fail. Whether to count frames in
   `<X animate={isHovered} />`; add it to the configurator.
 - 2026-12-10: the per-style table above (flicker, twinkle, flow, boil,
   none for Pixelate).
+- 2026-12-10, on the bench: the defaults stay (strength 0.25, speed 1;
+  ranges strength 0–1, speed 0.25–4; boil at most 1 px at the drawn size)
+  and the markup budget stays 262,144 characters. Over it, at most two
+  icons per boil style draw still with a warning (mostly
+  `tabler-filled/brand-signal`). The on/off control became a switch: the
+  owner read an "Off" button as the way to turn it off.
 
 ## Claude's calls (for the owner to check)
 
