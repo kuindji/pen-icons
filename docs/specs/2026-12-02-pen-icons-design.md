@@ -459,6 +459,11 @@ Each is its own plan:
 6. **BearingKind adopts the package** for its own icons, in BearingKind's
    repo, verified by its existing `export.ts --check`.
 
+Off the list: **hover animation** (plan 5, an experiment the owner chose on
+2026-12-10), done, designed in
+[the animation spec](2026-12-10-pen-icons-animation-design.md). The `animate`
+config key and the React `animate` prop; React Native stays still for now.
+
 First npm release after plans 1–5, and after the React Native output has
 been seen on a device (clip paths with holes are the risk; tests can only
 type-check that target): the generated React Native component for the

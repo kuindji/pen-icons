@@ -791,6 +791,65 @@ style: "wind",
 settings: { direction: 45, streaks: { density: 0.4 } },
 ```
 
+## Animation
+
+An icon can move a little while you hover it. Turn it on in the config:
+
+```ts
+animate: {},                              // the defaults
+animate: { strength: 0.4, speed: 1.5 },
+```
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `strength` | 0.25 | 0 to 1 | How much the icon moves. 0 is still. |
+| `speed` | 1 | 0.25 to 4 | How fast it loops. 2 is twice as fast. |
+
+Each style has one animation. It loops for as long as the icon plays, with no start or end effect.
+
+| Style | Animation |
+|---|---|
+| `neon` | Flicker: the glow dips twice per cycle. |
+| `constellation` | Twinkle: the stars dim and brighten, in four groups out of step. |
+| `wind` | Flow: dashes run along the streaks, downwind. |
+| `pixelate` | None. A grid has nothing to move. |
+| every other style | Boil: three slightly warped copies of the drawing take turns, like a hand-drawn cartoon. At strength 1 a line moves at most 1 px at the size it was drawn for. |
+
+In React, the `animate` prop plays it:
+
+```tsx
+import { useState } from "react";
+import { LucideBell } from "pen-icons/react";
+
+function Notifications() {
+    const [hover, setHover] = useState(false);
+    return (
+        <button onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+            <LucideBell animate={hover} /> Notifications
+        </button>
+    );
+}
+```
+
+Without `animate` in the config the prop does nothing, so components can pass it either way.
+
+A plain SVG file plays while its `<svg>` element has the `data-pi-animate` attribute. Put the
+file's markup in the page (inline) and toggle the attribute yourself. An SVG shown through `<img>`,
+or a `?url` asset used as an image, stays still: the browser runs no CSS inside it there.
+
+Nothing moves when the visitor asks for reduced motion (`prefers-reduced-motion: reduce`). React
+Native takes the `animate` prop but draws the still icon for now. Icons nested in one another each
+follow their own `data-pi-animate` and settings.
+
+Animation costs markup. Boil carries three copies of the drawing, so about three times the size;
+the other animations add little. Only icons drawn with `animate` pay. A drawing whose animated
+markup would pass the markup budget (262,144 characters) is written still, and `generate` and the
+bundler plugins print a warning naming it. With every Lucide and Tabler icon at 16, 24 and 48 px,
+that is at most two icons per style, mostly `tabler-filled/brand-signal`.
+
+The configurator (`pen-icons tune`) has an Animation switch, the two sliders and "Play all".
+Hovering an icon there plays it.
+
 ## Sizes
 
 Without `sizes`, each icon has one drawing, scaled to whatever size you show it at. Small icons
