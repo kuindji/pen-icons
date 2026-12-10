@@ -1,0 +1,1 @@
+{ "style": "stamp", "seed": "projects", "sizes": [16, 24], "icons": { "lucide": ["calendar"], "tabler-filled": ["heart"], "custom": ["ring"] }, "custom": { "dir": "./custom" }, "out": { "dir": "out", "targets": ["svg", "react", "react-native"] }, "types": false }
