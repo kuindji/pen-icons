@@ -20,9 +20,13 @@ export function budgetLevel(value: number, budget: number): BudgetLevel {
     return value >= 0.8 * budget ? "high" : "ok";
 }
 
-/** The worst level among a reply's drawings, markup and work. */
-export function worstLevel(r: { markup: number[]; work: number[] }): BudgetLevel {
-    let worst = 0;
+/** The worst level among a reply's drawings, markup and work; a drawing whose animation was dropped is at least "high". */
+export function worstLevel(r: {
+    markup: number[];
+    work: number[];
+    icon?: { drawings: readonly { animationDropped?: string }[] } | null;
+}): BudgetLevel {
+    let worst = r.icon?.drawings.some((d) => d.animationDropped !== undefined) === true ? 1 : 0;
     for (const m of r.markup)
         worst = Math.max(worst, LEVELS.indexOf(budgetLevel(m, MARKUP_BUDGET)));
     for (const w of r.work) worst = Math.max(worst, LEVELS.indexOf(budgetLevel(w, WORK_BUDGET)));

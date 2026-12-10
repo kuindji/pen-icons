@@ -182,6 +182,13 @@ function column(
             meter(reply.markup[i], MARKUP_BUDGET, "Markup"),
             meter(reply.work[i], WORK_BUDGET, "Work"),
         );
+        if (d?.animationDropped !== undefined)
+            facts.append(
+                make("p", {
+                    className: "drawing-note",
+                    textContent: `Still: ${d.animationDropped}.`,
+                }),
+            );
         row.append(facts);
         table.append(row);
     }

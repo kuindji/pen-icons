@@ -239,6 +239,10 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks): Panel {
             typing = null;
             const v = clampValue(control, number.valueAsNumber);
             if (!Number.isNaN(v)) set(v);
+            // the field always ends on the value in effect (out of range or blank shows it again)
+            number.value = String(
+                (payload?.animate ?? lastAnimate)[control.path as keyof AnimateSettings],
+            );
         });
         const row = make("div", { className: "row" });
         row.append(label, slider, number);

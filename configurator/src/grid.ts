@@ -2,7 +2,13 @@
 // with the compare drawing beside it when compare is on. Cells are kept by key and redrawn only when their
 // drawings changed, so a reply costs one cell, not the grid.
 
-import { type Drawing, type DrawnIcon, pickDrawing, reprefixIds } from "../../src/index.js";
+import {
+    animationWarnings,
+    type Drawing,
+    type DrawnIcon,
+    pickDrawing,
+    reprefixIds,
+} from "../../src/index.js";
 import type { Drawn } from "./draw-job.js";
 import type { IconRef } from "./sets.js";
 import type { Theme } from "./state.js";
@@ -21,48 +27,62 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 let playingAll = false;
 /** Where hovering (or keyboard focus) plays the animations inside: grid cells and the focus drawer's columns. */
 const PLAY_HOSTS = ".cell, .focus-col";
-const pointed = new Set<Element>();
-const focused = new Set<Element>();
 
-function playHost(host: Element): void {
-    const on = playingAll || pointed.has(host) || focused.has(host);
-    for (const svg of host.querySelectorAll("svg[data-pi-a]"))
-        svg.toggleAttribute("data-pi-animate", on);
+/** Plays `svg` when "play all" is on or its host is hovered or holds focus (the browser's live state, not ours). */
+function syncSvg(svg: Element): void {
+    const host = svg.closest(PLAY_HOSTS);
+    const on =
+        playingAll || (host !== null && (host.matches(":hover") || host.matches(":focus-within")));
+    svg.toggleAttribute("data-pi-animate", on);
+}
+
+function syncWithin(root: ParentNode): void {
+    for (const svg of root.querySelectorAll("svg[data-pi-a]")) syncSvg(svg);
 }
 
 /** Turns "play all" on or off for every animated drawing on the page. */
 export function setPlayAll(on: boolean): void {
     playingAll = on;
-    for (const svg of document.querySelectorAll("svg[data-pi-a]")) {
-        const host = svg.closest(PLAY_HOSTS);
-        svg.toggleAttribute(
-            "data-pi-animate",
-            on || (host !== null && (pointed.has(host) || focused.has(host))),
-        );
-    }
+    syncWithin(document);
 }
 
-/** Plays a cell's (or a drawer column's) animations while the pointer is over it or it has keyboard focus. */
+/**
+ * Plays a cell's (or a drawer column's) animations while the pointer is over it or it holds keyboard focus,
+ * including drawings that arrive while it is: pointer and focus changes and inserted drawings are synced on the
+ * next frame, once the browser's hover and focus state has settled.
+ */
 export function wirePlayback(doc: Document): void {
-    const hostOf = (t: EventTarget | null): Element | null =>
-        t instanceof Element ? t.closest(PLAY_HOSTS) : null;
-    const track = (set: Set<Element>, enter: string, leave: string): void => {
-        doc.addEventListener(enter, (e) => {
-            const host = hostOf(e.target);
-            if (host === null || set.has(host)) return;
-            set.add(host);
-            playHost(host);
-        });
-        doc.addEventListener(leave, (e) => {
-            const host = hostOf(e.target);
-            const to = hostOf((e as PointerEvent | FocusEvent).relatedTarget);
-            if (host === null || host === to) return;
-            set.delete(host);
-            playHost(host);
+    const pending = new Set<Element>();
+    let scheduled = false;
+    const schedule = (el: Element): void => {
+        pending.add(el);
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+            scheduled = false;
+            const els = [...pending];
+            pending.clear();
+            for (const e of els) {
+                if (!e.isConnected) continue;
+                if (e.matches("svg[data-pi-a]")) syncSvg(e);
+                else syncWithin(e);
+            }
         });
     };
-    track(pointed, "pointerover", "pointerout");
-    track(focused, "focusin", "focusout");
+    for (const type of ["pointerover", "pointerout", "focusin", "focusout"])
+        doc.addEventListener(type, (e) => {
+            const host = e.target instanceof Element ? e.target.closest(PLAY_HOSTS) : null;
+            if (host !== null) schedule(host);
+        });
+    new MutationObserver((records) => {
+        for (const r of records)
+            for (const n of r.addedNodes)
+                if (
+                    n instanceof Element &&
+                    (n.matches("svg[data-pi-a]") || n.querySelector("svg[data-pi-a]") !== null)
+                )
+                    schedule(n);
+    }).observe(doc.body, { childList: true, subtree: true });
 }
 
 /** Every copy of a drawing on the page gets its own id prefix from here. */
@@ -210,6 +230,9 @@ function fillCell(cell: HTMLElement, icon: IconRef, before: Shown | undefined, n
         }
     }
     const level = cellLevel(now);
+    const key = cell.dataset.key ?? "";
+    const drops = now.main?.icon == null ? [] : animationWarnings(now.main.icon);
+    cell.title = drops.length === 0 ? key : [key, ...drops].join("\n");
     cell.classList.toggle("level-high", level === "high");
     cell.classList.toggle("level-over", level === "over");
     cell.classList.toggle("failed", now.main?.error != null);
