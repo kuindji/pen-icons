@@ -1,5 +1,6 @@
 // The tune URL: style, settings, seed, sizes and pack icon lists in a fragment the website reads (core).
 
+import { type AnimateSettings, validateAnimate } from "../animate/settings.js";
 import { base64ToUtf8, utf8ToBase64 } from "../base64.js";
 import type { PackId } from "../packs/ids.js";
 import type { StyleName } from "../styles/index.js";
@@ -24,11 +25,13 @@ export interface TunePayload {
     settings: unknown;
     seed: string;
     sizes?: number[];
+    /** Complete when present; absent means no animation (and in every link made before it existed). */
+    animate?: AnimateSettings;
     /** Never custom icons: their names and SVGs stay on the user's machine. */
     icons: Partial<Record<Exclude<PackId, "custom">, string[] | "*">>;
 }
 
-const PAYLOAD_KEYS = ["style", "settings", "seed", "sizes", "icons"];
+const PAYLOAD_KEYS = ["style", "settings", "seed", "sizes", "animate", "icons"];
 /** Everything but `sizes` is on the wire; `settings` may still be partial (merged over the defaults). */
 const REQUIRED_KEYS = ["style", "settings", "seed", "icons"];
 
@@ -37,6 +40,7 @@ export function tunePayload(c: ResolvedConfig): TunePayload {
     const { custom: _, ...icons } = c.icons ?? {};
     const p: TunePayload = { style: c.style.name, settings: c.style.settings, seed: c.seed, icons };
     if (c.sizes !== undefined) p.sizes = c.sizes;
+    if (c.animate !== undefined) p.animate = c.animate;
     return p;
 }
 
@@ -59,6 +63,8 @@ export function validateTunePayload(raw: unknown): TunePayload {
     };
     const sizes = resolveSizes(get("sizes"));
     if (sizes !== undefined) p.sizes = sizes;
+    const animate = get("animate");
+    if (animate !== undefined) p.animate = validateAnimate(animate, "animate");
     return p;
 }
 

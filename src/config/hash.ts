@@ -4,10 +4,12 @@ import { canonicalJson, type ResolvedConfig } from "./schema.js";
 
 /**
  * The canonical JSON of every field that changes output; unset `sizes`, `customDir`, `icons` and `out.targets` are
- * null. `out.dir` and `types` are not in it. `configHash` is its SHA-256.
+ * null; `animate` is there only when set (so hashes from before it existed stay the same). `out.dir` and `types`
+ * are not in it. `configHash` is its SHA-256.
  */
 export function configHashInput(c: ResolvedConfig): string {
     return canonicalJson({
+        ...(c.animate === undefined ? {} : { animate: c.animate }),
         style: c.style.name,
         settings: c.style.settings,
         seed: c.seed,

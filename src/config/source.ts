@@ -1,5 +1,6 @@
 // Writing a config file from a resolved config (core): the text `tune` saves, in the file's own format.
 
+import { validateAnimate } from "../animate/settings.js";
 import { PACK_IDS } from "../packs/ids.js";
 import { ConfigError } from "./errors.js";
 import { isPlainRecord } from "./plain.js";
@@ -62,6 +63,7 @@ export function withTuned(
         style: resolveStyle(p.style, p.settings),
         seed: resolveSeed(p.seed),
         sizes: resolveSizes(p.sizes),
+        animate: p.animate === undefined ? undefined : validateAnimate(p.animate, "animate"),
         icons,
     };
 }
@@ -74,6 +76,8 @@ function fileObject(c: ResolvedConfig): Record<string, unknown> {
         seed: c.seed,
     };
     if (c.sizes !== undefined) obj.sizes = c.sizes;
+    if (c.animate !== undefined)
+        obj.animate = { strength: c.animate.strength, speed: c.animate.speed };
     if (c.icons !== undefined) {
         const icons: Record<string, unknown> = {};
         for (const pack of PACK_IDS) {

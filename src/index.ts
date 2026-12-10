@@ -1,5 +1,13 @@
 // pen-icons: the browser-safe core. Node-only APIs are in `pen-icons/node`.
 
+export {
+    ANIMATE_DEFAULTS,
+    ANIMATE_RANGES,
+    type AnimateSettings,
+    type AnimationKind,
+    normalizeAnimate,
+    validateAnimate,
+} from "./animate/settings.js";
 export { ConfigError } from "./config/errors.js";
 export { configHashInput, sha256Hex } from "./config/hash.js";
 export {

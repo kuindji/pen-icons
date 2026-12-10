@@ -1,5 +1,6 @@
 // The config file's shape, and resolving a raw config into checked, defaulted values (core).
 
+import { type AnimateSettings, validateAnimate } from "../animate/settings.js";
 import { validateSizes } from "../draw.js";
 import { ICON_NAME, PACK_IDS, type PackId } from "../packs/ids.js";
 import {
@@ -38,6 +39,8 @@ export interface ConfigCommon {
     schema?: 1;
     seed?: string;
     sizes?: number[];
+    /** Loop each icon's animation while its `animate` prop (or the inline SVG's `data-pi-animate`) is set. */
+    animate?: Partial<AnimateSettings>;
     /** Needed by `generate`, `preview`, `tune`, the barrel and mode B; per-icon imports draw any icon. */
     icons?: IconLists;
     custom?: { dir: string };
@@ -54,6 +57,8 @@ export interface ResolvedConfig {
     style: BoundStyle;
     seed: string;
     sizes: number[] | undefined;
+    /** Undefined when the config has no `animate` key: then no animation markup is generated at all. */
+    animate: AnimateSettings | undefined;
     /** Names de-duplicated and sorted; undefined when the config lists none. */
     icons: IconLists | undefined;
     /** As written: relative to the config file's directory, or absolute. */
@@ -255,6 +260,7 @@ const CONFIG_KEYS = [
     "settings",
     "seed",
     "sizes",
+    "animate",
     "icons",
     "custom",
     "overrides",
@@ -273,6 +279,8 @@ export function resolveConfig(raw: unknown): ResolvedConfig {
     const style = resolveStyle(get("style"), get("settings"));
     const seed = resolveSeed(get("seed"));
     const sizes = resolveSizes(get("sizes"));
+    const animateRaw = get("animate");
+    const animate = animateRaw === undefined ? undefined : validateAnimate(animateRaw, "animate");
     const iconsRaw = get("icons");
     const icons =
         iconsRaw === undefined ? undefined : resolveIcons(iconsRaw, { allowCustom: true });
@@ -291,7 +299,7 @@ export function resolveConfig(raw: unknown): ResolvedConfig {
             ? { dir: undefined, targets: undefined, idPrefix: DEFAULT_ID_PREFIX }
             : resolveOut(outRaw);
     const types = resolveTypes(get("types"));
-    return { schema: 1, style, seed, sizes, icons, customDir, overrides, out, types };
+    return { schema: 1, style, seed, sizes, animate, icons, customDir, overrides, out, types };
 }
 
 /** The config's icon lists; a ConfigError at `icons` saying `purpose` needs them. */
