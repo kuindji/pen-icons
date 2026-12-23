@@ -22,3 +22,10 @@ Remaining in Section 1 (owner, tomorrow): run `npm publish`, `git tag v0.1.0 && 
 **Section 2 (BearingKind renderer, Rookshade pilot), done 2026-12-23.** BearingKind/main `28abda6e9` (local, not pushed): `render.ts` draws through `penBody`; `pen-icons` is pinned to `0.1.0` (the repo pins exact versions). 222 drawings × 8 pens × 2 seeds are byte-equal; Rookshade's app files did not change.
 Codex (`gpt-6.2-sol`): two findings. Fixed: importing `pen-icons` in browser code adds about 75 KiB gzipped, so the site's story addresses moved to `stories/files.ts` and `build.test.ts` guards it. Left: a seed with an emoji draws differently from the old renderer; no seed has one.
 For Sections 3, 5 and 6: keep `render.ts` and `pen-icons` out of anything a browser or app bundles. Known failures that are not ours: `artwork > is current` (`cards/rookshade.png`) and `themes.css > is current`. Under load, 5 s test limits fail; rerun with `--timeout=120000`.
+
+**Section 3 (BST, Journal), closed 2026-12-23 without a redraw: owner decision.** The owner compared 61 pack redraws with the current drawings side by side and kept ours ("ours are better"). BST, Journal and Rookshade already draw through `penBody` since Section 2, so no app changes. No `pen-icons.config.ts`, `lucide-static` or `NOTICE.md` in BearingKind.
+If a redraw comes up again: Lucide's `flip-horizontal-2` now mirrors top to bottom (use `flip-vertical-2`), and stars, play, pause, record and contrast need `tabler-filled` with `hatch: "none"`.
+
+**Section 4 (Taskflow), done 2026-12-23.** taskflow `bac7f7d0` (local, not pushed): `pen-icons` pinned to `0.1.0` from npm, `packages/ui/vendor/` gone; all 65 drawings byte-equal; build emits `pen-icons-NOTICE.md`. UI tests fail in bulk with or without the change (files interfere); run file by file, all 211 pass.
+
+**Sections 5 and 6 (TaskTray, MailTray), waiting on the owner:** both sets are hand-drawn too, so the Section 3 decision probably covers them. Do not redraw without a yes.
