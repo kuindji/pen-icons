@@ -522,6 +522,19 @@ label {
     font-weight: 600;
     letter-spacing: -0.02em;
 }
+.brand-link {
+    display: block;
+    width: fit-content;
+    font-size: var(--fs-xs);
+    line-height: 16px;
+    color: var(--text-muted);
+    text-decoration: none;
+    white-space: nowrap;
+}
+.brand-link:hover {
+    color: var(--primary);
+    text-decoration: underline;
+}
 #top > header .spacer {
     flex: 1;
 }
@@ -1774,6 +1787,13 @@ label {
         grid-template-columns: minmax(0, 1fr);
     }
     #scheme-group button span {
+        display: none;
+    }
+}
+
+/* the smallest phones: the name and its link take the mark's room */
+@media (max-width: 359px) {
+    .brand-mark {
         display: none;
     }
 }
