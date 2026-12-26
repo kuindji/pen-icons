@@ -1,6 +1,6 @@
 {
     "name": "pen-icons",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Redraw the icon packs you already use, and your own SVGs, in a hand-drawn style you tune.",
     "type": "module",
     "license": "MIT",
