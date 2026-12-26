@@ -521,6 +521,11 @@ label {
     line-height: 22px;
     font-weight: 600;
     letter-spacing: -0.02em;
+    white-space: nowrap;
+}
+.brand-links {
+    display: flex;
+    gap: 10px;
 }
 .brand-link {
     display: block;
@@ -1787,6 +1792,13 @@ label {
         grid-template-columns: minmax(0, 1fr);
     }
     #scheme-group button span {
+        display: none;
+    }
+}
+
+/* phones have room for one link; the page it opens links to BearingKind */
+@media (max-width: 479px) {
+    .brand-by {
         display: none;
     }
 }
